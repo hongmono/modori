@@ -88,16 +88,13 @@ void main() {
           await tester.tap(find.byTooltip('메뉴'));
           await tester.pumpAndSettle();
         }
-        await tester.ensureVisible(find.text(label));
+        await tester.scrollUntilVisible(find.text(label), 60, scrollable: find.descendant(of: find.byKey(const ValueKey('sidebar')), matching: find.byType(Scrollable)).first);
         await tester.pumpAndSettle();
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
       }
 
       await open('자동으로 하는 일');
-      for (final key in ['tabbar', 'rail', 'mac-channel-tabs']) {
-        expect(find.byKey(ValueKey(key), skipOffstage: false), findsNothing);
-      }
       expect(find.textContaining('12월 14일 (월) 07:00 예상'), findsOneWidget);
       expect(find.textContaining('19:00'), findsOneWidget);
       await tester.binding.handlePopRoute();

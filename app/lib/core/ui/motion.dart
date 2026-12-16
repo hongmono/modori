@@ -1,6 +1,9 @@
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 
+/// Shared by the panels that push the Mac conversation from either side.
+final macSpring = SpringDescription.withDampingRatio(mass: 1.0, stiffness: 360.0, ratio: 1.0);
+
 /// Motion tokens. Everything collapses to zero when the system asks for reduced motion.
 abstract final class Motion {
   static const quick = Duration(milliseconds: 150);
@@ -49,40 +52,6 @@ class SharedAxisSwitcher extends StatelessWidget {
         ),
         child: child,
       );
-}
-
-/// A selection highlight that slides between [count] equal cells along [axis] and fades out when
-/// [selected] is null. The cells are drawn on top by [child].
-class SlidingHighlight extends StatelessWidget {
-  const SlidingHighlight({super.key, required this.count, required this.selected, required this.highlight, required this.child, this.axis = Axis.horizontal});
-  final int count;
-  final int? selected;
-  final Widget highlight;
-  final Widget child;
-  final Axis axis;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = Motion.of(context, Motion.standard);
-    final i = selected ?? 0;
-    final at = count < 2 ? 0.0 : -1 + 2 * i / (count - 1);
-    final horizontal = axis == Axis.horizontal;
-    return Stack(children: [
-      Positioned.fill(
-        child: AnimatedAlign(
-          duration: d,
-          curve: Motion.move,
-          alignment: horizontal ? Alignment(at, 0) : Alignment(0, at),
-          child: FractionallySizedBox(
-            widthFactor: horizontal ? 1 / count : 1,
-            heightFactor: horizontal ? 1 : 1 / count,
-            child: AnimatedOpacity(duration: d, opacity: selected == null ? 0 : 1, child: highlight),
-          ),
-        ),
-      ),
-      child,
-    ]);
-  }
 }
 
 /// Fades and lifts its child in once, on first mount, when [animate] is true.

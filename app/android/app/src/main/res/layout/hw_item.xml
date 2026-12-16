@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="44dp">
+    <TextView android:id="@+id/hw_time" style="@style/HwMuted" android:textSize="14sp" android:layout_width="wrap_content" android:minWidth="56dp" android:paddingEnd="8dp" android:fontFeatureSettings="tnum"/>
+    <TextView android:id="@+id/hw_text" style="@style/HwText" android:layout_width="0dp" android:layout_weight="1"/>
+    <TextView android:id="@+id/hw_value" style="@style/HwMuted" android:layout_width="wrap_content" android:maxWidth="120dp" android:paddingStart="8dp"/>
+</LinearLayout>

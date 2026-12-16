@@ -62,13 +62,10 @@ void main() {
     });
   }
 
-  testWidgets('portrait puts tabs below the pane and wide windows keep the sidebar', (tester) async {
+  testWidgets('only the phone puts the sidebar in a drawer', (tester) async {
     for (final MapEntry(key: name, value: size) in postures.entries) {
       await pumpApp(tester, size);
       final phone = name == 'cover-portrait';
-      final portrait = name.endsWith('-portrait');
-      expect(find.byKey(const ValueKey('tabbar')), portrait ? findsOneWidget : findsNothing, reason: name);
-      expect(find.byKey(const ValueKey('rail')), portrait ? findsNothing : findsOneWidget, reason: name);
       expect(find.byKey(const ValueKey('sidebar')), phone ? findsNothing : findsOneWidget, reason: name);
     }
   });

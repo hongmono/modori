@@ -63,7 +63,7 @@ void main() {
   });
 
   for (final size in const [Size(410, 920), Size(880, 900), Size(920, 410)]) {
-    testWidgets('owner album and bordered document chips share one block above the text in $size', (tester) async {
+    testWidgets('owner album and document cards share one block above the text in $size', (tester) async {
       final hub = ChatHub()..fillChat(1);
       final row = hub.contract['pages']['chat']['messages'].first;
       row['author'] = 'owner';
@@ -83,9 +83,8 @@ void main() {
       expect(find.descendant(of: bundle, matching: find.byType(Attachment)), findsNWidgets(2));
       expect(tester.getBottomLeft(bundle).dy, lessThan(tester.getTopLeft(find.text('대화 1')).dy));
       for (final name in ['안내.pdf', '작업 화면.mp4']) {
-        final shape =
-            tester.widget<Material>(find.ancestor(of: find.text(name), matching: find.byType(Material)).first).shape! as RoundedRectangleBorder;
-        expect(shape.side.color.a, greaterThan(.2));
+        final card = find.ancestor(of: find.text(name), matching: find.byType(Material)).first;
+        expect(tester.widget<Material>(card).color, isNot(Theme.of(tester.element(card)).scaffoldBackgroundColor));
       }
       expect(find.byIcon(Icons.download_outlined), findsNothing);
       if (size.width == 410) {

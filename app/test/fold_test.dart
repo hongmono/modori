@@ -9,7 +9,7 @@ void main() {
   testWidgets('fold → unfold → fold keeps the selected task, the draft and back-to-list', (tester) async {
     final state = await pumpApp(tester, const Size(410, 920), draft: '접기 전에 쓰던 글');
 
-    await tester.tap(find.text('작업').last);
+    state.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('task-mcp:lane-photo')));
     await tester.pumpAndSettle();
@@ -38,10 +38,10 @@ void main() {
     expect(state.tab, AppTab.chat);
   });
 
-  testWidgets('channel tabs retain chat and kanban positions and the approval section independently', (tester) async {
-    await pumpApp(tester, const Size(410, 920), hub: _LongTabs());
-    Future<void> tab(String name) async {
-      await tester.tap(find.byKey(ValueKey('tab-$name')));
+  testWidgets('chat and tasks keep their own scroll positions', (tester) async {
+    final state = await pumpApp(tester, const Size(410, 920), hub: _LongTabs());
+    Future<void> tab(AppTab tab) async {
+      state.selectTab(tab);
       await tester.pumpAndSettle();
     }
 
@@ -51,20 +51,15 @@ void main() {
 
     position('chat').jumpTo(375);
     await tester.pumpAndSettle();
-    await tab('tasks');
+    await tab(AppTab.tasks);
     await tester.tap(find.byKey(const ValueKey('lane-running')));
     await tester.pumpAndSettle();
     position('cards-running').jumpTo(284);
     await tester.pumpAndSettle();
-    await tab('approvals');
-    await tester.tap(find.text('기록'));
-    await tester.pumpAndSettle();
-    await tab('chat');
+    await tab(AppTab.chat);
     expect(position('chat').pixels, closeTo(375, 1));
     expect(find.byKey(const ValueKey('to-bottom')).hitTestable(), findsOneWidget);
-    await tab('approvals');
-    expect(find.text('승인 기록 없음'), findsOneWidget);
-    await tab('tasks');
+    await tab(AppTab.tasks);
     expect(position('cards-running').pixels, closeTo(284, 1));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

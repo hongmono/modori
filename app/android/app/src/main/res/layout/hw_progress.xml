@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="4dp">
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="6dp">
+        <TextView android:id="@+id/hw_text" style="@style/HwMuted" android:layout_width="0dp" android:layout_weight="1"/>
+        <TextView android:id="@+id/hw_value" style="@style/HwText" android:textSize="13sp" android:layout_width="wrap_content" android:textFontWeight="500"/>
+    </LinearLayout>
+    <ProgressBar android:id="@+id/hw_bar" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:progressDrawable="@drawable/hw_bar"
+        android:layout_width="match_parent" android:layout_height="6dp" android:max="100"/>
+</LinearLayout>

@@ -2,7 +2,7 @@ use super::*;
 use chrono::{Datelike, Timelike};
 use std::collections::{HashMap, HashSet};
 
-fn bounded(v: &V, max: usize) -> Result<()> {
+pub(super) fn bounded(v: &V, max: usize) -> Result<()> {
     fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         *count += 1;
         check(depth <= 16 && *count <= 8192, 400)?;
@@ -23,7 +23,7 @@ fn bounded(v: &V, max: usize) -> Result<()> {
     visit(v, 0, &mut 0)?;
     check(v.to_string().len() <= max, 400)
 }
-fn patch(base: &mut V, delta: &V) -> Result<()> {
+pub(super) fn patch(base: &mut V, delta: &V) -> Result<()> {
     let obj = delta.as_object().ok_or(fail(400, "invalid patch"))?;
     if !base.is_object() {
         *base = json!({})
@@ -289,9 +289,9 @@ impl Store {
     }
     pub fn spaces(&self, archived: bool) -> Result<Vec<V>> {
         if archived {
-            return self.rows("SELECT id,json_extract(data,'$.title') title,json_extract(data,'$.revision') revision FROM spaces WHERE archived=1 ORDER BY rowid", []);
+            return self.rows("SELECT id,json_extract(data,'$.title') title,json_extract(data,'$.revision') revision FROM spaces WHERE archived=1 AND coalesce(json_extract(data,'$.kind'),'')<>'widget' ORDER BY rowid", []);
         }
-        self.rows("SELECT json_remove(s.data,'$.screen','$.data') data,contentVersion,attempted,failed FROM spaces s LEFT JOIN navigation n ON n.id=s.id WHERE archived=0 ORDER BY n.position IS NULL,n.position,s.rowid", [])?.iter().map(|r| self.present(r)).collect()
+        self.rows("SELECT json_remove(s.data,'$.screen','$.data') data,contentVersion,attempted,failed FROM spaces s LEFT JOIN navigation n ON n.id=s.id WHERE archived=0 AND coalesce(json_extract(s.data,'$.kind'),'')<>'widget' ORDER BY n.position IS NULL,n.position,s.rowid", [])?.iter().map(|r| self.present(r)).collect()
     }
     pub fn show(&mut self, id: &str, q: &V, engine: bool) -> Result<V> {
         let mut d = if self.c.managed(id) {
@@ -347,7 +347,7 @@ impl Store {
         }
         self.query_row("SELECT source FROM space_html h JOIN spaces d ON d.id=h.id WHERE d.id=? AND archived=0 AND json_extract(d.data,'$.kind')='html' AND h.version=coalesce(?,json_extract(d.data,'$.htmlVersion'))", params![id, version], |r| r.get(0)).optional()?.ok_or(fail(404, "not found"))
     }
-    fn save_html(&self, id: &str, html: &str) -> Result<i64> {
+    pub(super) fn save_html(&self, id: &str, html: &str) -> Result<i64> {
         check(
             !html.trim().is_empty() && !html.contains('\0') && html.len() <= 1048576,
             400,
@@ -526,6 +526,8 @@ impl Store {
             let rev = positive(&b["revision"])?;
             check(d["revision"] == rev, 409)?;
             let html = d["kind"] == "html";
+            let widget = d["kind"] == "widget";
+            check(!widget || engine && matches!(cmd, "data" | "archive" | "restore"), 404)?;
             let attached = flag(&d["attached"]) && !flag(&d["forum"]);
             if cmd == "archive" {
                 fields(b, "revision")?;
@@ -556,7 +558,7 @@ impl Store {
                     self.space_event(&d, json!({"action":"html","name":name,"payload":b["payload"],"wake":true,"requiresApproval":true}))?;
                     return self.show_native(id);
                 }
-                "data" if html => {
+                "data" if html || widget => {
                     fields(b, "revision contentVersion patch")?;
                     check(b["contentVersion"].is_u64(), 400)?;
                     check(b["contentVersion"] == row["contentVersion"], 409)?;
@@ -626,7 +628,7 @@ impl Store {
                 }
                 _ => return Err(fail(400, "invalid action")),
             }
-            validate(&mut d["screen"])?;
+            if widget { widgets::validate_doc(&d)? } else { validate(&mut d["screen"])? }
             self.execute("UPDATE spaces SET data=? WHERE id=?", params![d, id])?;
             self.change(id, "space.updated")?;
             self.show_native(id)

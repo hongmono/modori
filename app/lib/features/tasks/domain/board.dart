@@ -57,6 +57,14 @@ class BoardItem {
     };
     return session == null && mins > 0 ? '$value 전' : value;
   }
+
+  /// For work in progress. Only a session knows when it started; a plain task
+  /// only has its last activity.
+  String ongoing(DateTime now) {
+    final value = elapsed(now);
+    if (session == null || updated == null) return value;
+    return value == '방금' ? '방금 시작' : '$value째';
+  }
 }
 
 Map<Lane, List<BoardItem>> buildBoard({

@@ -13,10 +13,10 @@ import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/network/alert_socket.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/overview_controller.dart';
-import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/settings/data/updater.dart';
+import 'package:modori/features/settings/presentation/home_widgets.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
@@ -59,6 +59,7 @@ class AppState {
 
     repository = connect(serverUrl);
     container = ProviderContainer(overrides: [appProvider.overrideWithValue(this)]);
+    character.active.addListener(_syncAlertAvatar);
   }
 
   static const defaultServer = defaultHubUrl;
@@ -125,7 +126,6 @@ class AppState {
         unawaited(_alerts.invokeMethod<void>('profile', {'name': profile.name}).catchError((Object _) {}));
       }
       if ((tab == AppTab.tasks && !profile.tasks) ||
-          (tab == AppTab.approvals && !profile.approvals) ||
           !profile.hasChannel(chat.room?.forum ?? chat.roomId)) {
         goHome();
       }
@@ -157,7 +157,7 @@ class AppState {
       final selected = chat.roomId == space.id || chat.room?.forum == space.id;
       boards.removeArchivedSpace(space.id);
       unawaited(refreshChannels());
-      chat.directory = RoomDirectory(chat.rooms, chat.channels.where((c) => c.id != space.id).toList());
+      chat.directory = chat.directory.copyWith(channels: chat.channels.where((c) => c.id != space.id).toList());
       if (selected && tab == AppTab.chat) {
         chat.openRoom('chat', conversation: true);
       } else {
@@ -211,14 +211,14 @@ class AppState {
   }
 
   void selectTab(AppTab t) {
-    // Tabs belong to the assistant channel. Switching tabs is not a room-open
+    // Tasks sit over the assistant channel. Switching is not a room-open
     // event: keep the current chat viewport even when unread messages arrive.
     if (!inHomeChannel) {
       chat.openRoom('chat', conversation: true);
       if (t == AppTab.chat) return;
     }
     if (tab == AppTab.tasks && t != AppTab.tasks) work.selectTask(null);
-    if (t == AppTab.tasks && !assistant.value.tasks || t == AppTab.approvals && !assistant.value.approvals) return;
+    if (t == AppTab.tasks && !assistant.value.tasks) return;
     if (t == AppTab.tasks) {
       work.selectTask(null);
       unawaited(work.syncTasks());
@@ -246,13 +246,17 @@ class AppState {
       (event) {
         if (_disposed || !_receiveChat || api != repository) return;
 
-        if (!active && event != ScreenChange.chat) return;
+        if (!active && event != ScreenChange.chat) {
+          if (Platform.isMacOS && event == ScreenChange.spaces) character.refresh(background: true);
+          return;
+        }
         switch (event) {
           case ScreenChange.chat:
             unawaited(chat.syncChat(chatOnly: true));
           case ScreenChange.spaces:
             character.refresh();
             screenRevision.value++;
+            unawaited(homeWidgets.invokeMethod<void>('changed'));
             unawaited(
               refreshChannels().then((_) {
                 if (!_disposed) return boards.syncSpaces();
@@ -261,6 +265,7 @@ class AppState {
           case ScreenChange.tasks:
             if (!assistant.value.tasks) return;
             unawaited(work.syncTasks());
+            unawaited(overview.readCounts(api));
             unawaited(work.syncSessions(quiet: true));
             unawaited(work.refreshSelection());
           case ScreenChange.sessions:
@@ -282,13 +287,20 @@ class AppState {
     // Delivery batches also wake on read changes and after a hub reconnect.
     unawaited(chat.syncChat(chatOnly: true));
     if (!active) return;
-    if (tab == AppTab.tasks) unawaited(work.syncSessions(quiet: true));
+    if (work.showing) unawaited(work.syncSessions(quiet: true));
     if (requests?.any((r) => r.source == 'app' && r.state == RequestState.queued) == true) unawaited(overview.readAnswers(repository));
   }
 
   VoidCallback? revealRoom;
+  bool Function({bool force})? focusComposer;
   ValueChanged<bool>? composerShortcut, jumpChat;
   final compose = ValueNotifier<int>(0);
+
+  void _syncAlertAvatar() {
+    if (_disposed || !Platform.isMacOS) return;
+    final rig = character.active.value;
+    unawaited(_alerts.invokeMethod<void>('avatar', {'id': rig?.id, 'bytes': rig?.portrait.bytes}).catchError((Object _) {}));
+  }
 
   Future<void> initNotifications() async {
     _alerts.setMethodCallHandler((call) async {
@@ -298,12 +310,16 @@ class AppState {
       }
       if (call.method == 'openRoom') {
         revealRoom?.call();
-        chat.openRoom(call.arguments as String, conversation: true);
+        final String room = call.arguments;
+        // A notification can outlive the alerts extension it came from.
+        if (room == 'alerts' && !assistant.value.alerts) return goHome();
+        chat.openRoom(room, conversation: true);
       }
     });
     if ((Platform.isMacOS || Platform.isAndroid) && repository is HttpHubRepository) {
       _socket ??= AlertSocket(mac: Platform.isMacOS, onBatch: _onBatch);
     }
+    _syncAlertAvatar();
     final start = await _alerts.invokeMethod<String>('initialRoom');
     if (_disposed) return;
     if (start != null) chat.openRoom(start, conversation: true);
@@ -339,6 +355,7 @@ class AppState {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    character.active.removeListener(_syncAlertAvatar);
     if (_socket != null) _alerts.setMethodCallHandler(null);
     _socket?.close();
     _stopEvents();

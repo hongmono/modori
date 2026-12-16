@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 
 const _reactions = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
-const _panel = Color(0xff222222);
 
 Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Object heroTag, Widget preview, {Offset? at}) {
   final box = context.findRenderObject()! as RenderBox;
@@ -49,6 +49,9 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
     transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation.drive(CurveTween(curve: Motion.enter)), child: child),
     pageBuilder: (context, _, _) {
       void choose(String action) => Navigator.pop(context, action);
+      final p = context.palette;
+      // A light page stays light behind the menu; a dark one needs more dimming.
+      final scrim = Theme.of(context).brightness == Brightness.dark ? const Color(0x99000000) : const Color(0x3d000000);
       return Stack(
         children: [
           Positioned.fill(
@@ -57,25 +60,28 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
               onTap: () => Navigator.pop(context),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
-                child: const ColoredBox(color: Color(0x99000000)),
+                child: ColoredBox(color: scrim),
               ),
             ),
           ),
-          SafeArea(
-            minimum: const EdgeInsets.all(10),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final w = math.min(284.0, constraints.maxWidth);
-                final compact = constraints.maxHeight < 370;
-                final bar = writable ? (compact ? 46.0 : 56.0) : 0.0;
-                final row = compact ? 40.0 : 48.0;
-                final remaining = constraints.maxHeight - bar - actions.length * row - 32;
-                final shape = RoundedRectangleBorder(
-                  side: const BorderSide(color: Color(0xff393939)),
-                  borderRadius: BorderRadius.circular(18),
-                );
-                return CustomSingleChildLayout(
-                  delegate: _NearMessage(anchor - Offset(10, bar + 20 + MediaQuery.paddingOf(context).top)),
+          ValueListenableBuilder<bool>(
+            valueListenable: MacWindow.fullScreen,
+            builder: (context, fullScreen, _) {
+              final topInset = math.max(10.0, MacWindow.topInset(fullScreen));
+              return SafeArea(
+                minimum: EdgeInsets.fromLTRB(10, topInset, 10, 10),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final w = math.min(284.0, constraints.maxWidth);
+                    final compact = constraints.maxHeight < 370;
+                    final bar = writable ? (compact ? 46.0 : 56.0) : 0.0;
+                    final row = compact ? 40.0 : 48.0;
+                    final remaining = constraints.maxHeight - bar - actions.length * row - 32;
+                    final shadow = BoxDecoration(borderRadius: BorderRadius.circular(18), boxShadow: p.floatShadow);
+                    return CustomSingleChildLayout(
+                      delegate: _NearMessage(
+                        anchor - Offset(10, bar + 10 + math.max(topInset, MediaQuery.paddingOf(context).top)),
+                      ),
                   child: Material(
                     type: MaterialType.transparency,
                     child: SingleChildScrollView(
@@ -86,8 +92,8 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                         children: [
                           if (writable) ...[
                             Material(
-                              color: _panel,
-                              shape: const StadiumBorder(side: BorderSide(color: Color(0xff393939))),
+                              color: p.raised,
+                              shape: const StadiumBorder(),
                               child: SizedBox(
                                 width: w,
                                 height: bar,
@@ -106,7 +112,7 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                                               child: DecoratedBox(
                                                 decoration: BoxDecoration(
                                                   shape: BoxShape.circle,
-                                                  color: message.ownerReactions.contains(emoji) ? Colors.white24 : Colors.transparent,
+                                                  color: message.ownerReactions.contains(emoji) ? p.selected : Colors.transparent,
                                                 ),
                                                 child: Padding(
                                                   padding: const EdgeInsets.all(5),
@@ -140,9 +146,11 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                             ),
                           ),
                           const SizedBox(height: 12),
-                          Material(
-                            color: _panel,
-                            shape: shape,
+                          DecoratedBox(
+                            decoration: shadow,
+                            child: Material(
+                            color: p.raised,
+                            borderRadius: shadow.borderRadius,
                             clipBehavior: Clip.antiAlias,
                             child: SizedBox(
                               width: w,
@@ -162,10 +170,10 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                                                   label,
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(color: Color(0xffeeeeee), fontWeight: FontWeight.w500, fontSize: 17),
+                                                  style: TextStyle(color: p.text, fontWeight: FontWeight.w500, fontSize: 17),
                                                 ),
                                               ),
-                                              Icon(icon, color: const Color(0xffeeeeee), size: 22),
+                                              Icon(icon, color: p.text, size: 22),
                                             ],
                                           ),
                                         ),
@@ -173,6 +181,7 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                                     ),
                                 ],
                               ),
+                            ),
                             ),
                           ),
                         ],
@@ -182,6 +191,8 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
                 );
               },
             ),
+          );
+            },
           ),
         ],
       );

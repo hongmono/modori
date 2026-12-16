@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:modori/features/chat/presentation/character.dart';
@@ -41,13 +42,9 @@ class _CharacterPreviewState extends State<CharacterPreview> {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580),
-        child: Container(
+        child: SoftCard(
+          radius: 22,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: p.line),
-          ),
           child: LayoutBuilder(
             builder: (context, bounds) {
               final scale = MediaQuery.textScalerOf(context).scale(13) / 13;

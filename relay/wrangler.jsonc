@@ -1,0 +1,18 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "modori-push-relay",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"send_metrics": false,
+	// New Workers store every request, headers included, for days unless this is off.
+	"observability": { "enabled": false },
+	"preview_urls": false,
+	"workers_dev": true,
+	// Set these with `wrangler secret put`. Never write their values in a file here.
+	"secrets": { "required": ["SEAL_KEY", "FCM_SERVICE_ACCOUNT"] },
+	"durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
+	// The free plan has only the SQLite kind.
+	"exports": { "Phone": { "type": "durable-object", "storage": "sqlite" } },
+	// Registrations per network and minute. Nothing else is open to strangers.
+	"ratelimits": [{ "name": "REGISTER_LIMIT", "namespace_id": "17861", "simple": { "limit": 10, "period": 60 } }]
+}

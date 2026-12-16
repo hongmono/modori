@@ -8,6 +8,8 @@ app/test/failures/
 key.properties
 google-services.json
 *.apk
+*.provisionprofile
+*.mobileprovision
 .env*
 
 fcm-service-account.json

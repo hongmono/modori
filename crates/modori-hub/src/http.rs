@@ -1,15 +1,16 @@
-use super::*;
+use super::{tailnet::Conn, *};
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
     extract::{
-        DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Query, Request, State,
+        ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Query, Request,
+        State,
         ws::{Message, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response, Sse, sse::Event},
 };
-use modori_protocol::{APP_HEADER, LOGIN_HEADER};
+use modori_protocol::APP_HEADER;
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::convert::Infallible;
 use tokio::net::TcpListener;
@@ -93,10 +94,14 @@ pub async fn serve(hub: Hub) -> Result<()> {
             if h.run(|st| {
                 if !st.c.dev {
                     st.poll_screens()?;
+                    st.widget_expire()?;
                     st.tick()?
                 }
                 if st.plugin.is_some() {
                     st.refresh()?
+                }
+                if !st.c.dev {
+                    st.widget_signal()?
                 }
                 Ok(())
             })
@@ -108,11 +113,15 @@ pub async fn serve(hub: Hub) -> Result<()> {
             tokio::time::sleep(delay).await;
         }
     });
-    println!(
-        "{PRODUCT} hub listening on http://{}",
-        listener.local_addr()?
-    );
-    axum::serve(listener, router(hub, false, None)).await?;
+    let address = listener.local_addr()?;
+    println!("{PRODUCT} hub listening on http://{address}");
+    if cfg!(feature = "test-serve") {
+        eprintln!("TEST BUILD: every local program is trusted");
+    } else if !hub.c.dev {
+        tokio::spawn(hub.tailnet.clone().watch(address.port(), tailnet::CHECK));
+    }
+    let app = router(hub, false, None).into_make_service_with_connect_info::<Conn>();
+    axum::serve(listener, app).await?;
     Ok(())
 }
 fn header<'a>(h: &'a HeaderMap, k: &str) -> Option<&'a str> {
@@ -159,7 +168,10 @@ async fn handler(State(ep): State<Endpoint>, Query(q): Query<V>, req: Request) -
             };
             (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                Json(json!({"error":msg})),
+                Json(match tailnet::explain(msg) {
+                    Some(text) => json!({"error":msg,"message":text}),
+                    None => json!({"error":msg}),
+                }),
             )
                 .into_response()
         }
@@ -180,7 +192,7 @@ async fn input(req: Request) -> Result<(V, Vec<(String, Vec<u8>)>)> {
         .unwrap_or("")
         .starts_with("multipart/form-data")
     {
-        let avatar = req.uri().path() == "/v1/profile/avatar";
+        let bare = matches!(req.uri().path(), "/v1/profile/avatar" | "/v1/channel-icons");
         let mut form = Multipart::from_request(req, &())
             .await
             .map_err(|_| invalid())?;
@@ -196,7 +208,7 @@ async fn input(req: Request) -> Result<(V, Vec<(String, Vec<u8>)>)> {
                 _ => (),
             }
         }
-        if avatar {
+        if bare {
             return Ok((V::Null, files));
         }
         body.ok_or_else(invalid)?
@@ -222,8 +234,13 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
     let path = req.uri().path();
     let headers = req.headers();
     let app = header(headers, APP_HEADER) == Some("1");
-    let owner = header(headers, LOGIN_HEADER) == Some(c.owner.as_str()) && !c.owner.is_empty();
-    if !engine && get && path == "/v1/health" {
+    let health = get && path == "/v1/health";
+    if !engine {
+        let conn = req.extensions().get::<ConnectInfo<Conn>>().map(|c| &c.0);
+        h.tailnet.admit(c, conn, headers, health).await?;
+    }
+    // From here on the caller is the owner, the engine or a read-only developer.
+    if !engine && health {
         let mut info = json!({"ok":true,"service":"modori-hub"});
         if let Some(token) = envvar("MODORI_WORKER_PROBE")
             && header(headers, "x-hub-probe") == Some(&token)
@@ -237,8 +254,8 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
     }
     #[cfg(unix)]
     if !engine && path == "/v1/session-requests" {
-        check(owner && !c.dev, 401)?;
-        check(app && !headers.contains_key("origin"), 403)?;
+        check(!c.dev, 401)?;
+        check(app, 403)?;
         check(post && envvar("MODORI_SUPERVISOR").is_some(), 404)?;
         let body = serde_json::from_slice(
             &to_bytes(req.into_body(), 65536)
@@ -252,8 +269,8 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         );
     }
     if !engine && path == "/v1/hub-update" {
-        check(owner && !c.dev, 401)?;
-        check(app && !headers.contains_key("origin"), 403)?;
+        check(!c.dev, 401)?;
+        check(app, 403)?;
         if get {
             return Ok(Json(update::status(c).await).into_response());
         }
@@ -268,10 +285,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         return Ok(Json(update::request(h, s(&body["version"])).await?).into_response());
     }
     if !engine && path == "/v1/alerts" {
-        check(
-            get && app && owner && !c.dev && !headers.contains_key("origin"),
-            403,
-        )?;
+        check(get && app && !c.dev, 403)?;
         let since = q.get("since").map(|v| num(s(v))).transpose()?;
         let (mut parts, _) = req.into_parts();
         let ws = WebSocketUpgrade::from_request_parts(&mut parts, &())
@@ -320,9 +334,6 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         path.strip_prefix('/').unwrap_or(path)
     } else {
         let path = path.strip_prefix("/v1/").ok_or(fail(404, "not found"))?;
-        if !owner && !c.dev {
-            return Err(fail(401, "unauthorized"));
-        }
         if matches!(
             path,
             "watchers" | "extensions" | "profile" | "profile/avatar" | "character"
@@ -429,7 +440,16 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         h.notify();
         return Ok(Json(result).into_response());
     }
+    if post && !engine && route == ["channel-icons"] {
+        check(files.len() == 1, 400)?;
+        let data = files.into_iter().next().unwrap().1;
+        let icon = tokio::task::spawn_blocking(move || looks::prepare(data)).await??;
+        return Ok(Json(h.run(move |st| st.save_icon(icon)).await?).into_response());
+    }
     let created = post && route == ["requests"];
+    let drawn = post && !c.dev && matches!(route[0], "widgets" | "spaces");
+    let tapped =
+        !engine && post && route[0] == "widgets" && route.last().is_some_and(|r| *r == "actions");
     let result = h
         .run(move |st| {
             let path = parts.iter().map(String::as_str).collect::<Vec<_>>();
@@ -444,6 +464,11 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     ["rooms", id, "messages"] => st.page(id, num(q["before"].as_str().unwrap_or("9007199254740991"))?),
                     ["spaces"] => Ok(json!({"spaces":st.spaces(engine&&q["archived"]=="1")?})),
                     ["spaces", id] => st.show(id, &q, engine),
+                    ["widgets"] if engine => st.widget_index(q["archived"] == "1"),
+                    ["widgets", id] if engine => st.widget_show(id),
+                    ["widgets", id, "art"] if engine => st.widget_art_preview(id, &q),
+                    ["widgets", id, "art", key] if !st.c.dev => st.widget_art(id, key),
+                    ["widgets"] if !st.c.dev => st.widget_feed(q["refresh"] == "1"),
                     ["events"] if !engine => Ok(json!({"events":st.events(num(q["since"].as_str().unwrap_or("0"))?)?})),
                     _ if !engine => st.dashboard(path, &q),
                     _ => Err(fail(404, "not found")),
@@ -458,6 +483,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 [target @ ("extensions" | "watchers")] if !engine => {
                     check(files.is_empty(),400)?;
                     st.control(target, body)
+                }
+                ["channels", id] if !engine => {
+                    check(files.is_empty(),400)?;
+                    st.save_look(id, &body)
                 }
                 ["events"] if engine => {
                     let channel = body.get("channelId").and_then(V::as_str).unwrap_or("chat");
@@ -480,6 +509,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     check(!st.c.transcript(id) && if engine { !matches!(*cmd, "actions" | "send") } else { matches!(*cmd, "place" | "actions" | "archive" | "data" | "send") }, 403)?;
                     st.edit_space(id, cmd, &body, engine, !engine && q["paged"] == "1")
                 }
+                ["widgets"] if engine => st.widget_create(&body),
+                ["widgets", id, "actions"] if !engine => st.widget_action(id, &body),
+                ["widgets", id, "style"] if !engine => st.widget_style(id, &body),
+                ["widgets", id, cmd] if engine => st.widget_edit(id, cmd, &body),
                 ["requests"] if !engine => st.rpc("enqueue", body),
                 ["devices"] if !engine => {
                     if !flag(&st.rpc("push", V::Null)?["enabled"]) {
@@ -502,6 +535,22 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         .await?;
     if post {
         h.notify()
+    }
+    if drawn {
+        let _ = h.run(|st| st.widget_signal()).await;
+    }
+    if tapped {
+        let h = h.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(widgets::ACTION_MS as u64 + 100)).await;
+            let _ = h
+                .run(|st| {
+                    st.widget_expire()?;
+                    st.widget_signal()
+                })
+                .await;
+            h.notify()
+        });
     }
     Ok((
         if created {

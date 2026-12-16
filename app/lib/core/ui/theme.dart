@@ -1,4 +1,5 @@
 import 'package:modori/core/product.dart';
+import 'package:modori/core/ui/mac_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
@@ -28,8 +29,10 @@ class Palette extends ThemeExtension<Palette> {
     required this.shadow,
     required this.circle,
     required this.inputFill,
-    required this.tabSelected,
-    required this.tabSelectedBorder,
+    required this.raised,
+    required this.glass,
+    required this.floatShadow,
+    required this.cardShadow,
     required this.send,
     required this.onSend,
   });
@@ -37,16 +40,23 @@ class Palette extends ThemeExtension<Palette> {
   final Color background, sidebar, selected, card, line, text, textMuted;
   final Color userBubble, userBubbleText, botBubble, accent, ink, onInk;
   final Color needsInput, danger, done, progress, shadow;
-  final Color circle, inputFill, tabSelected, tabSelectedBorder, send, onSend;
+  final Color circle, inputFill, raised, send, onSend;
+
+  /// Opacity of a floating surface where the backdrop may show through.
+  final double glass;
+
+  /// A floating surface has the wide shadow, a card the small one. Dark
+  /// palettes have neither: there the fill is lighter than what lies below.
+  final List<BoxShadow> floatShadow, cardShadow;
 
   static const light = Palette(
     background: Color(0xFFFCFAF7),
-    sidebar: Color(0xFFF5F3EE),
+    sidebar: Color(0xFFF4F1EC),
     selected: Color(0xFFE6E4DF),
     card: Color(0xFFFFFFFF),
-    line: Color(0xFFE5E2DC),
+    line: Color(0xFFECE8E2),
     text: Color(0xFF1B1B1B),
-    textMuted: Color(0xFF6B6862),
+    textMuted: Color(0xFF66635D),
     userBubble: Color(0xFFF8CFBD),
     userBubbleText: Color(0xFF1B1B1B),
     botBubble: Color(0xFFF0EFEC),
@@ -57,23 +67,25 @@ class Palette extends ThemeExtension<Palette> {
     danger: Color(0xFFC0453A),
     done: Color(0xFF3F7F4A),
     progress: Color(0xFF3C6FB0),
-    shadow: Color(0x14000000),
+    shadow: Color(0x40000000),
     circle: Color(0xFFFFFFFF),
     inputFill: Color(0xFFF0EEEA),
-    tabSelected: Color(0xFFEAE7E2),
-    tabSelectedBorder: Color(0xFFD6D2CB),
+    raised: Color(0xFFFFFFFF),
+    glass: .72,
+    floatShadow: [BoxShadow(color: Color(0x1A000000), blurRadius: 28, offset: Offset(0, 8))],
+    cardShadow: [BoxShadow(color: Color(0x0F000000), blurRadius: 16, offset: Offset(0, 4))],
     send: Color(0xFF141414),
     onSend: Color(0xFFFFFFFF),
   );
 
   static const dark = Palette(
     background: Color(0xFF0B0B0B),
-    sidebar: Color(0xFF111111),
+    sidebar: Color(0xFF141413),
     selected: Color(0xFF343434),
-    card: Color(0xFF151515),
+    card: Color(0xFF1C1C1B),
     line: Color(0xFF292929),
     text: Color(0xFFF0EFEC),
-    textMuted: Color(0xFF96958D),
+    textMuted: Color(0xFFA3A29A),
     userBubble: Color(0xFF502717),
     userBubbleText: Color(0xFFF0EFEC),
     botBubble: Color(0xFF242424),
@@ -85,16 +97,18 @@ class Palette extends ThemeExtension<Palette> {
     done: Color(0xFF73B57E),
     progress: Color(0xFF7CA6DE),
     shadow: Color(0x00000000),
-    circle: Color(0xFF151515),
-    inputFill: Color(0xFF20201F),
-    tabSelected: Color(0xFF2D2D2D),
-    tabSelectedBorder: Color(0xFF404040),
+    circle: Color(0xFF2A2A29),
+    inputFill: Color(0xFF2C2C2B),
+    raised: Color(0xFF2A2A29),
+    glass: .8,
+    floatShadow: [],
+    cardShadow: [],
     send: Color(0xFFFFFFFF),
     onSend: Color(0xFF0B0B0B),
   );
 
   @override
-  Palette copyWith({Color? accent}) => accent == null ? this : Palette(background:background,sidebar:sidebar,selected:selected,card:card,line:line,text:text,textMuted:textMuted,userBubble:userBubble,userBubbleText:userBubbleText,botBubble:botBubble,accent:accent,ink:ink,onInk:onInk,needsInput:needsInput,danger:danger,done:done,progress:progress,shadow:shadow,circle:circle,inputFill:inputFill,tabSelected:tabSelected,tabSelectedBorder:tabSelectedBorder,send:send,onSend:onSend);
+  Palette copyWith({Color? accent}) => accent == null ? this : Palette(background:background,sidebar:sidebar,selected:selected,card:card,line:line,text:text,textMuted:textMuted,userBubble:userBubble,userBubbleText:userBubbleText,botBubble:botBubble,accent:accent,ink:ink,onInk:onInk,needsInput:needsInput,danger:danger,done:done,progress:progress,shadow:shadow,circle:circle,inputFill:inputFill,raised:raised,glass:glass,floatShadow:floatShadow,cardShadow:cardShadow,send:send,onSend:onSend);
 
   @override
   Palette lerp(Palette? other, double t) => t < 0.5 || other == null ? this : other;
@@ -145,7 +159,6 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
   final dark = brightness == Brightness.dark;
   final dialogShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(mac ? 14 : 28),
-    side: dark ? BorderSide(color: p.line) : BorderSide.none,
   );
   final cancel = TextButton.styleFrom(foregroundColor: p.textMuted);
   final confirm = TextButton.styleFrom(
@@ -153,6 +166,10 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
     foregroundColor: p.onInk,
     shape: mac ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)) : const StadiumBorder(),
     minimumSize: Size(64, mac ? 36 : 44),
+  );
+  // Without an outline the keyboard focus needs a ring of its own.
+  final focusSide = WidgetStateProperty.resolveWith(
+    (Set<WidgetState> st) => st.contains(WidgetState.focused) ? BorderSide(color: p.link, width: 2) : BorderSide.none,
   );
   final pickerFill = WidgetStateColor.resolveWith((states) => states.contains(WidgetState.selected) ? p.selected : p.inputFill);
   final theme = ThemeData(
@@ -168,15 +185,43 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
     dialogTheme: DialogThemeData(
       backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
-      elevation: dark ? 0 : 6,
+      elevation: dark ? 0 : 12,
       shadowColor: p.shadow,
       shape: dialogShape,
     ),
     popupMenuTheme: PopupMenuThemeData(
+      color: p.raised,
+      surfaceTintColor: Colors.transparent,
+      elevation: dark ? 0 : 12,
+      shadowColor: p.shadow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(mac ? 10 : 16)),
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(p.raised),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: WidgetStatePropertyAll(dark ? 0 : 12),
+        shadowColor: WidgetStatePropertyAll(p.shadow),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(mac ? 10 : 16))),
+      ),
+    ),
+    cardTheme: CardThemeData(
       color: p.card,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(mac ? 8 : 12), side: dialogShape.side),
+      elevation: dark ? 0 : 3,
+      shadowColor: p.shadow,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(mac ? 14 : 18)),
     ),
+    chipTheme: ChipThemeData(
+      backgroundColor: p.card,
+      selectedColor: p.selected,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      elevation: dark ? 0 : 2,
+      shadowColor: p.shadow,
+    ),
+    // ExpansionTile draws a line above and below itself while open.
+    expansionTileTheme: const ExpansionTileThemeData(shape: Border(), collapsedShape: Border()),
     datePickerTheme: DatePickerThemeData(
       backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
@@ -210,17 +255,37 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(backgroundColor: p.ink, foregroundColor: p.onInk, minimumSize: const Size(44, 44), shape: const StadiumBorder()),
     ),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.link)),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: p.text,
+        backgroundColor: p.circle,
+        disabledBackgroundColor: p.circle,
         minimumSize: const Size(44, 44),
-        side: BorderSide(color: p.text.withValues(alpha: 0.6)),
         shape: const StadiumBorder(),
+      ).copyWith(
+        side: focusSide,
+        elevation: WidgetStateProperty.resolveWith((st) => dark || st.contains(WidgetState.disabled) ? 0 : 5),
+        shadowColor: WidgetStatePropertyAll(p.shadow),
+      ),
+    ),
+    searchBarTheme: SearchBarThemeData(
+      backgroundColor: WidgetStatePropertyAll(p.circle),
+      elevation: WidgetStatePropertyAll(dark ? 0 : 5),
+      shadowColor: WidgetStatePropertyAll(p.shadow),
+      side: focusSide,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        side: focusSide,
+        backgroundColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? p.selected : p.circle),
+        foregroundColor: WidgetStatePropertyAll(p.text),
       ),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? p.onInk : p.textMuted),
       trackColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? p.accent : p.selected),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
   );
   return mac ? _macTheme(theme, p) : theme;

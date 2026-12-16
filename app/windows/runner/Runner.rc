@@ -89,11 +89,11 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "omo-dori" "\0"
+            VALUE "CompanyName", "org.example" "\0"
             VALUE "FileDescription", "Modori" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "Modori" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 omo-dori. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 hongmono. All rights reserved." "\0"
             VALUE "OriginalFilename", "modori.exe" "\0"
             VALUE "ProductName", "Modori" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

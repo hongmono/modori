@@ -19,23 +19,20 @@ import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/blocks.dart';
-import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, ownerInsets;
 import 'package:modori/features/chat/presentation/html_card.dart';
 
 const _mono = 'JetBrainsMono';
 
 /// Renders an assistant answer: markdown, HTML cards and A2UI surfaces, in message order.
 /// Only explicit taps on HTTP(S) links leave the app.
-/// With [bubble], text goes in grey bubbles and each A2UI surface stands as its own card beside them,
-/// never nested in a bubble (an A2UI card is its own bubble).
+/// The text lies flat on the page. Cards, code and A2UI surfaces are white cards between the paragraphs.
 class RichMessage extends StatefulWidget {
-  const RichMessage(this.text, {super.key, required this.style, this.bubble, this.htmlCards = const [], this.server, this.app});
+  const RichMessage(this.text, {super.key, required this.style, this.htmlCards = const [], this.server, this.app});
   final AppState? app;
   final List<Json> htmlCards;
   final String? server;
   final String text;
   final TextStyle style;
-  final Color? bubble;
 
   @override
   State<RichMessage> createState() => _RichMessageState();
@@ -109,49 +106,13 @@ class _RichMessageState extends State<RichMessage> {
       HtmlBlock(:final html) => _card(html, htmlIndex++),
       A2uiBlock(:final messages, :final source) => surface(messages, source),
     };
-    // Consecutive text blocks share one bubble; an A2UI block breaks the run and stands alone.
-    final runs = <List<Block>>[];
-    for (final b in _blocks) {
-      if (b is A2uiBlock || runs.isEmpty || runs.last.first is A2uiBlock) {
-        runs.add([b]);
-      } else {
-        runs.last.add(b);
-      }
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, run) in runs.indexed)
-          Padding(
-            padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-            child: run.first is A2uiBlock
-                ? one(run.first)
-                : _wrap(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final (j, b) in run.indexed)
-                          Padding(
-                            padding: EdgeInsets.only(top: j == 0 ? 0 : 10),
-                            child: one(b),
-                          ),
-                      ],
-                    ),
-                  ),
-          ),
-      ],
+      spacing: 12,
+      children: [for (final b in _blocks) one(b)],
     );
   }
-
-  Widget _wrap(Widget child) => widget.bubble == null
-      ? child
-      : Container(
-          padding: ownerInsets,
-          decoration: BoxDecoration(color: widget.bubble, borderRadius: BorderRadius.circular(bubbleRadius)),
-          child: child,
-        );
 }
 
 class MarkdownText extends StatelessWidget {
@@ -171,14 +132,16 @@ class MarkdownText extends StatelessWidget {
       h2: style.copyWith(fontSize: style.fontSize! * 1.18, fontWeight: FontWeight.w700),
       h3: style.copyWith(fontWeight: FontWeight.w700),
       code: code.copyWith(backgroundColor: Colors.transparent),
-      codeblockDecoration: BoxDecoration(color: p.background.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(12)),
+      codeblockDecoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14), boxShadow: p.cardShadow),
       blockquote: style.copyWith(color: p.textMuted),
-      blockquoteDecoration: BoxDecoration(color: p.background.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(12)),
-      blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      blockquoteDecoration: BoxDecoration(
+        border: Border(left: BorderSide(color: p.textMuted.withValues(alpha: .4), width: 3)),
+      ),
+      blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
       tableHead: style.copyWith(fontWeight: FontWeight.w700),
       tableBody: style,
-      tableBorder: TableBorder.all(color: p.line),
-      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      tableBorder: TableBorder(horizontalInside: BorderSide(color: p.line)),
+      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       horizontalRuleDecoration: BoxDecoration(
         border: Border(top: BorderSide(color: p.line)),
       ),
@@ -310,19 +273,12 @@ class _A2uiState extends State<_A2ui> {
   @override
   Widget build(BuildContext context) {
     if (_error != null) return Text(_error!, style: widget.style.copyWith(color: context.palette.textMuted));
-    final p = context.palette;
     final theme = Theme.of(context);
-    // Card is a Material, which resets text to bodyMedium; match the bubble's text. The card is the
-    // surface's own bubble, so it takes the bubble's colour and corners.
+    // Card is a Material, which resets text to bodyMedium; match the message's text.
     return Theme(
       data: theme.copyWith(
         textTheme: theme.textTheme.copyWith(bodyMedium: widget.style),
-        cardTheme: CardThemeData(
-          color: p.botBubble,
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        ),
+        cardTheme: theme.cardTheme.copyWith(margin: EdgeInsets.zero),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

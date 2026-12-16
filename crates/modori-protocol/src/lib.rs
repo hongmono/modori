@@ -1,4 +1,6 @@
 //! Wire types for v1. Keep extension fields across app cache and hub round trips.
+pub mod rive;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

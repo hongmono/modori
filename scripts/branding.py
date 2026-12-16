@@ -19,8 +19,13 @@ def read_brand():
         'name': r'[^\x00-\x1f"\\]{1,60}',
         'nameEn': r'[A-Za-z][A-Za-z0-9 -]{0,59}',
         'androidApplicationId': r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+',
+        # Package of the Android code. Placed home-screen widgets remember it, so it never changes after a release.
+        'androidNamespace': r'[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+',
         'bundleId': r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+',
         'appleTeamId': r'[A-Z0-9]{10}',
+        'copyright': r'[^\x00-\x1f"\\$]{1,60}',
+        # Folder inside a Mac update archive. Empty means the app's own name.
+        'macUpdateBundle': r'(?:[A-Za-z0-9][A-Za-z0-9 -]*\.app)?',
         'slug': r'[a-z][a-z0-9-]*',
         'color': r'#[0-9a-fA-F]{6}', 'notificationColor': r'#[0-9a-fA-F]{6}',
         # Where a build looks for updates. Empty means it never looks.
@@ -31,12 +36,22 @@ def read_brand():
             raise ValueError(f'Invalid branding.json field: {key}')
     if bool(data['hubReleases']) != bool(data['hubUpdateKey']):
         raise ValueError('Set both hubReleases and hubUpdateKey, or neither')
-    url = data['defaultHubUrl']
-    if url:
+    # pushRelay wakes phones for this build's hubs. Empty means no background alerts.
+    for key in ('defaultHubUrl', 'pushRelay'):
+        url = data[key]
+        if not url:
+            continue
         parsed = urlsplit(url)
         if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
                 or parsed.query or parsed.fragment or parsed.path not in ('', '/') or re.search(r'\s', url)):
-            raise ValueError('defaultHubUrl must be an HTTPS origin without credentials, or empty')
+            raise ValueError(f'{key} must be an HTTPS origin without credentials, or empty')
+        _ = parsed.port
+    # The page settings opens to support the developer. Empty hides the row.
+    if url := data['sponsorUrl']:
+        parsed = urlsplit(url)
+        if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
+                or re.search(r'[\s\x00-\x1f\x7f]', url)):
+            raise ValueError('sponsorUrl must be an HTTPS address without credentials, or empty')
         _ = parsed.port
     for key in ('icon', 'notificationIcon'):
         path = (ROOT / data[key]).resolve()
@@ -60,6 +75,30 @@ def replace(file, pattern, value):
     write(file, result)
 
 
+def android_package(new):
+    gradle = 'android/app/build.gradle.kts'
+    old = re.search(r'^    namespace = "([^"]+)"$', (APP / gradle).read_text(encoding='utf8'), re.M)[1]
+    if new == old:
+        return
+    src = APP / 'android/app/src'
+    for file in src.rglob('*'):
+        if file.suffix in ('.kt', '.xml'):
+            text = file.read_text(encoding='utf8')
+            write(file.relative_to(APP), re.sub(rf'(?<![\w.]){re.escape(old)}(?!\w)', lambda m: new, text))
+    for root in src.glob('*/kotlin'):
+        files = list((root / old.replace('.', '/')).iterdir())
+        folder = root / new.replace('.', '/')
+        folder.mkdir(parents=True, exist_ok=True)
+        for file in files:
+            file.rename(folder / file.name)
+        for empty in sorted((p for p in root.rglob('*') if p.is_dir()), reverse=True):
+            if not any(empty.iterdir()):
+                empty.rmdir()
+    # Android finds the app core's functions by this name.
+    replace('../crates/modori-core/src/android.rs', rf"\bJava_{old.replace('.', '_')}_", f"Java_{new.replace('.', '_')}_")
+    replace(gradle, r'^    namespace = "[^"]+"$', f'    namespace = "{new}"')
+
+
 def generate(b):
     ko, en, bundle = b['name'], b['nameEn'], b['bundleId']
     def dart(s):
@@ -71,9 +110,11 @@ const productNameKo = {dart(ko)};
 const productNameEn = {dart(en)};
 const brandColor = 0xFF{b['color'][1:]};
 const defaultHubUrl = {dart(b['defaultHubUrl'].rstrip('/'))};
+const sponsorUrl = {dart(b['sponsorUrl'])};
 
 String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo : productNameEn;
 """)
+    android_package(b['androidNamespace'])
     write('android/app/application-id.txt', b['androidApplicationId'] + '\n')
     res = 'android/app/src/main/res'
     write(f'{res}/values/brand.xml', f"""<resources>
@@ -104,6 +145,9 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
         for lang, name in [('en', en), ('ko', ko)]:
             write(f'{os}/Runner/{lang}.lproj/InfoPlist.strings',
                   f'"CFBundleName" = "{name}";\n"CFBundleDisplayName" = "{name}";\n')
+    replace('macos/Runner/Configs/AppInfo.xcconfig', r'(?<=© \d{4} ).+(?=\. All rights)', b['copyright'])
+    replace('windows/runner/Runner.rc', r'(?<=\(C\) \d{4} ).+(?=\. All rights)', b['copyright'])
+    replace('macos/Runner/MacUpdate.swift', r'updateBundle = "[^"]+"', f'updateBundle = "{b["macUpdateBundle"] or en + ".app"}"')
     replace('macos/Runner/MacUpdate.swift', r'anchor apple generic and identifier "[^"]+"',
             f'anchor apple generic and identifier "{bundle}"')
     replace('macos/Runner/MacUpdate.swift', r'certificate leaf\[subject\.OU\] = "[A-Z0-9]{10}"',
@@ -112,6 +156,8 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
     for target in ('header_bar', 'window'):
         replace('linux/runner/my_application.cc', rf'set_title\({target}, "[^"]+"', f'set_title({target}, "{en}"')
     replace('windows/runner/main.cpp', r'window.Create\(L"[^"]+"', f'window.Create(L"{en}"')
+    # Windows keeps app data in %APPDATA%/CompanyName/ProductName, so the company follows the app id.
+    replace('windows/runner/Runner.rc', 'VALUE "CompanyName", "[^"]+"', f'VALUE "CompanyName", "{bundle.rpartition(".")[0]}"')
     for key in ('ProductName', 'FileDescription', 'InternalName'):
         replace('windows/runner/Runner.rc', f'VALUE "{key}", "[^"]+"', f'VALUE "{key}", "{en}"')
 

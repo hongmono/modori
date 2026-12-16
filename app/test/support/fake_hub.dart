@@ -16,7 +16,7 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/runtime.dart';
 import 'package:modori/core/ui/extension_icon.dart';
 
-// Serves the JSON the hub exported (hub/scripts/export-contract.ts), so these tests use the real contract.
+// Serves what a real hub answers. scripts/app-fixtures.py compares these files with the hub.
 class FixtureHub implements HubRepository, ScreenEvents {
   final events=StreamController<ScreenChange>.broadcast(sync:true);
   @override

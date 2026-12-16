@@ -201,11 +201,7 @@ pub async fn request(h: Hub, target: &str) -> Result<V> {
     Ok(json!({"version":VERSION,"phase":"downloading","target":target,"managed":true}))
 }
 async fn apply(h: &Hub, dir: &Path, pkg: &Package) -> Result<()> {
-    let bytes = download(
-        &format!("download/hub-v{}/{}", pkg.version, asset()?),
-        pkg.size,
-    )
-    .await?;
+    let bytes = download(&format!("download/v{}/{}", pkg.version, asset()?), pkg.size).await?;
     progress(dir, "verifying", &pkg.version)?;
     pkg.stage(dir, &bytes)?;
     progress(dir, "draining", &pkg.version)?;

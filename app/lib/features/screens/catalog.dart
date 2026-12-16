@@ -7,6 +7,7 @@ import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:modori/core/network/attachments.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
 
@@ -234,14 +235,7 @@ CatalogImplementation _catalog(String server) {
                 );
                 return name == 'Column'
                     ? column
-                    : Material(
-                        color: colors.card,
-                        shape: RoundedRectangleBorder(
-                          side: BorderSide(color: colors.line),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Padding(padding: const EdgeInsets.all(16), child: column),
-                      );
+                    : SoftCard(padding: const EdgeInsets.all(16), child: column);
               case 'List':
                 return ListView.separated(
                   primary: false,

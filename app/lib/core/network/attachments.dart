@@ -17,6 +17,9 @@ Future<Uint8List> readAttachment(Uri url, {bool excerpt = false, int limit = 110
   return override?.call(url, excerpt, limit) ?? core.attachment(url: url.toString(), excerpt: excerpt, limit: limit);
 }
 
+/// Why a Rive file must not reach the renderer, in words for the owner.
+Future<String?> riveProblem(Uint8List bytes) => core.checkRive(bytes: bytes);
+
 Stream<Uint8List> exportAttachment(Uri url) async* {
   if (Zone.current[AttachmentReader] != null) {
     yield await readAttachment(url);
@@ -54,11 +57,13 @@ class HubImage extends ImageProvider<HubImage> {
       try {
         final file = File('${dir.path}/image');
         var total = 0;
-        await exportAttachment(Uri.parse(url)).map<List<int>>((chunk) {
-          total += chunk.length;
-          if (total > 110 << 20) throw const FormatException();
-          return chunk;
-        }).pipe(file.openWrite());
+        await exportAttachment(Uri.parse(url))
+            .map<List<int>>((chunk) {
+              total += chunk.length;
+              if (total > 110 << 20) throw const FormatException();
+              return chunk;
+            })
+            .pipe(file.openWrite());
         return await decode(await ui.ImmutableBuffer.fromFilePath(file.path));
       } finally {
         await dir.delete(recursive: true);

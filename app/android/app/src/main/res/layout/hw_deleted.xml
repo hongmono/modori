@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <TextView style="@style/HwText" android:text="삭제된 위젯이에요" android:layout_width="0dp" android:layout_weight="1" android:maxLines="2"/>
+    <TextView style="@style/HwText" android:text="다른 위젯 고르기" android:textColor="@color/hw_accent" android:textSize="14sp" android:textFontWeight="500" android:layout_width="wrap_content" android:paddingStart="8dp"/>
+</LinearLayout>

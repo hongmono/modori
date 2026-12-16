@@ -2,7 +2,7 @@ use super::*;
 use std::io::Read;
 
 const AVATAR_LIMIT: usize = 10 * 1024 * 1024;
-fn image_type(data: &[u8]) -> Result<&'static str> {
+pub(super) fn image_type(data: &[u8]) -> Result<&'static str> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Ok("png")
     } else if data.starts_with(b"\xff\xd8\xff") {
@@ -68,15 +68,20 @@ impl Store {
         let (_, data) = files.pop().unwrap();
         check(data.len() <= AVATAR_LIMIT, 400)?;
         let kind = image_type(&data)?;
-        let mut upload = content::Uploads::new(self, vec![(format!("avatar.{kind}"), data)], "")?;
+        let id = self.save_upload(format!("avatar.{kind}"), data)?;
+        Ok(json!({"avatar":format!("/v1/files/{id}")}))
+    }
+    /// Store one checked file without a message.
+    pub(super) fn save_upload(&mut self, name: String, data: Vec<u8>) -> Result<String> {
+        let mut upload = content::Uploads::new(self, vec![(name, data)], "")?;
         let meta = &upload.meta[0];
-        let id = s(&meta["id"]);
+        let id = s(&meta["id"]).to_owned();
         self.execute(
             "INSERT INTO attachments(id,data) VALUES(?,?)",
             params![id, meta],
         )?;
         upload.saved = true;
-        Ok(json!({"avatar":format!("/v1/files/{id}")}))
+        Ok(id)
     }
     fn validate_avatar(&self, url: &str) -> Result<()> {
         let invalid = || fail(400, "invalid action");

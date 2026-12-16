@@ -14,19 +14,27 @@ with tempfile.TemporaryDirectory() as directory:
                  'app/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
                  'app/linux/CMakeLists.txt', 'app/linux/runner/my_application.cc',
                  'app/windows/runner/main.cpp', 'app/windows/runner/Runner.rc',
+                 'app/android/app/build.gradle.kts', 'crates/modori-core/src/android.rs',
                  *(f'app/{os}/{part}' for os in ('macos', 'ios') for part in
                    ('Runner/Configs/AppInfo.xcconfig', 'Runner.xcodeproj/project.pbxproj'))]:
         (dest / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root / file, dest / file)
     shutil.copytree(root / 'branding', dest / 'branding')
+    shutil.copytree(root / 'app/android/app/src', dest / 'app/android/app/src')
     config = dest / 'branding.json'
     data = json.loads(config.read_text())
+    original = dict(data)
     data.update(name='달 & 별', nameEn='Moon Star', androidApplicationId='org.example.moon',
-                bundleId='org.example.star', appleTeamId='AA01112223', color='#123ABC', defaultHubUrl='https://example.org')
+                bundleId='org.example.star',
+                androidNamespace='org.example.moon', copyright='Moon & Co', macUpdateBundle='', appleTeamId='AA01112223', color='#123ABC', defaultHubUrl='https://example.org',
+                sponsorUrl='https://example.org/sponsors/moon')
     config.write_text(json.dumps(data))
     def generate():
         subprocess.run(['python3', dest / 'scripts/branding.py'], check=True)
         return {p: p.read_bytes() for p in (dest / 'app').rglob('*') if p.is_file()}
+    committed = {p: p.read_bytes() for p in (dest / 'app/android/app/src').rglob('*') if p.is_file()}
+    rust = dest / 'crates/modori-core/src/android.rs'
+    committed_rust = rust.read_bytes()
     first = generate()
     assert first == generate()
     app = dest / 'app'
@@ -41,14 +49,42 @@ with tempfile.TemporaryDirectory() as directory:
     assert 'Moon Star.app' in (app / 'macos/Runner.xcodeproj/project.pbxproj').read_text()
     assert 'identifier "org.example.star"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
     assert 'subject.OU] = "AA01112223"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
+    # Each app id keeps its own data folder on Linux and Windows too.
+    assert 'APPLICATION_ID "org.example.star"' in (app / 'linux/CMakeLists.txt').read_text()
+    assert 'VALUE "CompanyName", "org.example"' in (app / 'windows/runner/Runner.rc').read_text()
+    assert 'updateBundle = "Moon Star.app"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
+    assert 'Copyright © 2026 Moon & Co. All' in (app / 'macos/Runner/Configs/AppInfo.xcconfig').read_text()
+    assert '(C) 2026 Moon & Co. All' in (app / 'windows/runner/Runner.rc').read_text()
+    # The Android code, its layouts and the app core agree on the package.
+    old = original['androidNamespace']
+    code = list((app / 'android/app/src').rglob('*.kt'))
+    assert code and all(p.parent.as_posix().endswith('kotlin/org/example/moon') for p in code)
+    for path in [*code, *(app / 'android/app/src').rglob('*.xml'), app / 'android/app/build.gradle.kts']:
+        assert old not in path.read_text(), path
+    assert 'fn Java_org_example_moon_' in rust.read_text() and old.replace('.', '_') not in rust.read_text()
+    # Going back restores every file, so the owner's app can be built from a neutral source.
+    config.write_text(json.dumps({**data, **{k: original[k] for k in ('name', 'nameEn', 'androidNamespace', 'notificationColor')}}))
+    generate()
+    assert committed == {p: p.read_bytes() for p in committed if p.exists()} and rust.read_bytes() == committed_rust
     dart = (app / 'lib/core/product.dart').read_text()
     assert '0xFF123ABC' in dart and 'https://example.org' in dart
-    # A fork names its own update sources. A hub address without its key is refused.
+    assert 'const sponsorUrl = "https://example.org/sponsors/moon";' in dart
+    # A fork names its own update sources and push relay. A hub address without its key is refused.
     for change, accepted in [
         (dict(appReleases='example/moon', hubReleases='example/moon-hub', hubUpdateKey='A' * 43 + '='), True),
         (dict(appReleases='', hubReleases='', hubUpdateKey=''), True),
         (dict(hubReleases='example/moon-hub', hubUpdateKey=''), False),
         (dict(appReleases='https://example.org/moon', hubReleases='', hubUpdateKey=''), False),
+        (dict(pushRelay=''), True),
+        (dict(pushRelay='https://push.example.org'), True),
+        (dict(pushRelay='http://push.example.org'), False),
+        (dict(pushRelay='https://push.example.org/v1'), False),
+        (dict(sponsorUrl=''), True),
+        (dict(sponsorUrl='http://example.org/sponsors/moon'), False),
+        (dict(sponsorUrl='example.org/sponsors/moon'), False),
+        (dict(sponsorUrl='https://'), False),
+        (dict(sponsorUrl='https://user:secret@example.org/moon'), False),
+        (dict(sponsorUrl='https://example.org/a b'), False),
     ]:
         config.write_text(json.dumps({**data, **change}))
         result = subprocess.run(['python3', dest / 'scripts/branding.py'], capture_output=True)

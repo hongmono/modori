@@ -1,0 +1,16 @@
+<!-- No viewBox on the outside: the panel fills any widget, and each lamp keeps its own shape. -->
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="light"><stop offset="0" stop-color="#FFE2A0"/><stop offset="1" stop-color="#FFC65A" stop-opacity="0"/></radialGradient>
+    <path id="cord" d="M50 0V30" stroke="#FFFFFF" stroke-opacity=".7"/>
+  </defs>
+  <rect width="100%" height="100%" fill="#1C2233" fill-opacity=".45"/>
+  <svg width="50%" height="80%" viewBox="0 0 100 80" preserveAspectRatio="xMidYMin meet">
+    <circle cx="50" cy="44" r="36" fill="url(#light)" opacity="{{livingGlow}}"/>
+    <use href="#cord"/><path d="M30 54Q32 30 50 30T70 54Z" fill="{{living}}"/><circle cx="50" cy="57" r="5" fill="#FFFFFF" fill-opacity=".8"/>
+  </svg>
+  <svg x="50%" width="50%" height="80%" viewBox="0 0 100 80" preserveAspectRatio="xMidYMin meet">
+    <circle cx="50" cy="44" r="36" fill="url(#light)" opacity="{{kitchenGlow}}"/>
+    <use href="#cord"/><path d="M28 54L40 30H60L72 54Z" fill="{{kitchen}}"/><circle cx="50" cy="57" r="5" fill="#FFFFFF" fill-opacity=".8"/>
+  </svg>
+</svg>

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/files.dart';
@@ -18,8 +19,6 @@ class NativeBlocks extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     constraints: const BoxConstraints(maxWidth: 600),
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-    decoration: BoxDecoration(color: context.palette.botBubble, borderRadius: BorderRadius.circular(22)),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -58,7 +57,7 @@ Widget catalogBlock(BuildContext context, Json b, {ChatMessage? message, String 
             minHeight: 8,
             borderRadius: BorderRadius.circular(8),
             color: p.accent,
-            backgroundColor: p.line,
+            backgroundColor: p.selected,
           ),
         ],
       );
@@ -195,10 +194,8 @@ class _GridState extends State<_Grid> {
       builder: (context, bounds) {
         final minWidth =
             MediaQuery.textScalerOf(context).scale(14) * (defaultTargetPlatform == TargetPlatform.macOS ? 6 : 7) * columns.length;
-        return Material(
-          color: p.card,
-          clipBehavior: Clip.antiAlias,
-          borderRadius: BorderRadius.circular(13),
+        return SoftCard(
+          radius: 14,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             primary: false,
@@ -209,7 +206,7 @@ class _GridState extends State<_Grid> {
                 border: TableBorder(horizontalInside: BorderSide(color: p.line)),
                 children: [
                   TableRow(
-                    decoration: BoxDecoration(color: p.accent.withValues(alpha: .1)),
+                    decoration: BoxDecoration(color: p.inputFill),
                     children: [for (final (i, name) in columns.indexed) cell(i, name, true)],
                   ),
                   for (final row in rows) TableRow(children: [for (final (i, v) in row.indexed) cell(i, v, false)]),
@@ -232,9 +229,8 @@ class _Chart extends StatelessWidget {
     final values = List<num>.from(block['values']);
     final unit = block['unit'] ?? '';
     final p = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(15)),
+    return SoftCard(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,

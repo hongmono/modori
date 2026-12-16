@@ -81,14 +81,31 @@ class ChatController extends Notifier<ChatState> {
 
   List<Room> get rooms => directory.rooms;
   List<Channel> get channels => directory.channels
-      .where((c) => (app.assistant.value.unified || (c.id != 'design' && c.id != 'alerts')) && app.assistant.value.hasChannel(c.id))
+      .where((c) => (app.assistant.value.unified || c.id != 'design') && app.assistant.value.hasChannel(c.id))
       .toList();
 
   Future<String?> saveNavigation(Json change) async {
     final api = repository;
     if (api is! NavigationApi) return '허브를 업데이트해 주세요.';
+    return _saveChannels(() => (api as NavigationApi).saveNavigation(change));
+  }
+
+  bool get supportsLooks => repository is LooksApi && directory.looks != null;
+  ChannelLook? look(String id) => directory.looks?[id];
+
+  /// The sidebar row keeps its own name. The assistant's name belongs to the profile.
+  String get mainTitle => look('chat')?.title ?? '대화';
+
+  Future<String?> saveLook(String id, Json change) async {
+    final api = repository;
+    if (!supportsLooks) return '허브를 업데이트해 주세요.';
+    return _saveChannels(() => (api as LooksApi).saveLook(id, change));
+  }
+
+  Future<String?> _saveChannels(Future<void> Function() save) async {
+    final api = repository;
     try {
-      await (api as NavigationApi).saveNavigation(change);
+      await save();
       if (!_disposed && api == repository) await app.refreshChannels();
       return null;
     } catch (error) {

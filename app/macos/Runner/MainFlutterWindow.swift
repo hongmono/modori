@@ -6,6 +6,7 @@ final class MainFlutterWindow: NSWindow, NSWindowDelegate, NSDraggingDestination
 
   private var chrome: FlutterMethodChannel!
   private var desktop: FlutterMethodChannel!
+  private var surface: FlutterMethodChannel!
   private var mouseDownEvent: NSEvent?
 
   func attach(_ messenger: FlutterBinaryMessenger, desktop: FlutterMethodChannel) {
@@ -30,10 +31,26 @@ final class MainFlutterWindow: NSWindow, NSWindowDelegate, NSDraggingDestination
       if event.clickCount == 2 { self.performZoom(nil) }
       else { self.performDrag(with: event) }
     }
+    // Flutter reports neither setting on macOS.
+    surface = FlutterMethodChannel(name: "modori/surface", binaryMessenger: messenger)
+    surface.setMethodCallHandler { call, result in
+      call.method == "opaque" ? result(Self.opaqueSurfaces) : result(FlutterMethodNotImplemented)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(displayOptionsChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     composer = FlutterMethodChannel(name: "modori/composer", binaryMessenger: messenger)
     composer.setMethodCallHandler(MacFiles.handle)
     delegate = self
     registerForDraggedTypes([.fileURL])
+  }
+
+  private static var opaqueSurfaces: Bool {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+  }
+
+  @objc private func displayOptionsChanged() {
+    surface.invokeMethod("opaque", arguments: Self.opaqueSurfaces)
   }
 
   override func sendEvent(_ event: NSEvent) {
@@ -59,10 +76,12 @@ final class MainFlutterWindow: NSWindow, NSWindowDelegate, NSDraggingDestination
   }
 
   func windowDidEnterFullScreen(_ notification: Notification) {
+    chrome.invokeMethod("fullScreen", arguments: true)
     desktop.invokeMethod("fullScreen", arguments: true)
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
+    chrome.invokeMethod("fullScreen", arguments: false)
     desktop.invokeMethod("fullScreen", arguments: false)
   }
 

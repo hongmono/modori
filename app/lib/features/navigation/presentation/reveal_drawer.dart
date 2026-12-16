@@ -2,12 +2,62 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/task_attention.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/navigation/presentation/sidebar.dart';
+
+/// Aspects of [MacSidebarMotion] so the toolbar follows every frame while the
+/// body only updates when its reflow-stabilization lock engages or releases.
+enum MacSidebarAspect { header, body }
+
+@immutable
+class MacSidebarFrame {
+  const MacSidebarFrame({required this.progress, required this.headerLeading, this.stableBodyWidth});
+
+  final double progress;
+  final double headerLeading;
+  final double? stableBodyWidth;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MacSidebarFrame &&
+      other.progress == progress &&
+      other.headerLeading == headerLeading &&
+      other.stableBodyWidth == stableBodyWidth;
+
+  @override
+  int get hashCode => Object.hash(progress, headerLeading, stableBodyWidth);
+}
+
+class MacSidebarMotion extends InheritedModel<MacSidebarAspect> {
+  const MacSidebarMotion({super.key, required this.frame, required super.child});
+  final MacSidebarFrame frame;
+
+  static MacSidebarFrame? maybeOf(BuildContext context, [MacSidebarAspect? aspect]) =>
+      InheritedModel.inheritFrom<MacSidebarMotion>(context, aspect: aspect)?.frame;
+
+  @override
+  bool updateShouldNotify(MacSidebarMotion oldWidget) => frame != oldWidget.frame;
+
+  @override
+  bool updateShouldNotifyDependent(MacSidebarMotion oldWidget, Set<MacSidebarAspect> dependencies) {
+    if (dependencies.contains(MacSidebarAspect.header) &&
+        (frame.headerLeading != oldWidget.frame.headerLeading || frame.progress != oldWidget.frame.progress)) {
+      return true;
+    }
+    if (dependencies.contains(MacSidebarAspect.body) && frame.stableBodyWidth != oldWidget.frame.stableBodyWidth) {
+      return true;
+    }
+    return false;
+  }
+}
 
 /// Modal drawers cover the conversation for read receipts even when part of
 /// its preview is visible. A docked sidebar leaves the conversation usable.
@@ -36,6 +86,7 @@ class RevealDrawer extends StatefulWidget {
   const RevealDrawer({
     super.key,
     this.swipeEnabled = true,
+    this.fullScreen = false,
     this.onPicked,
     required this.modal,
     required this.docked,
@@ -43,7 +94,7 @@ class RevealDrawer extends StatefulWidget {
     required this.toggleDock,
     required this.child,
   });
-  final bool modal, docked, swipeEnabled;
+  final bool modal, docked, swipeEnabled, fullScreen;
   final VoidCallback? onPicked;
   final double width;
   final VoidCallback toggleDock;
@@ -60,16 +111,28 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
   bool get covering => widget.modal && _active;
   bool _dragging = false;
   bool _startedOpen = false;
+  bool _inMotion = false;
+  late bool _targetOpen = !widget.modal && widget.docked;
+  int _motionTicket = 0;
+  double? _pendingVelocity;
   double _width = 0;
+
+  bool get _intendedOpen => widget.modal ? (covering && _targetOpen) : widget.docked;
+  double get progress => _progress.value;
 
   @override
   void didUpdateWidget(RevealDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.modal != widget.modal) {
-      _active = _dragging = false;
-      _progress.value = !widget.modal && widget.docked ? 1 : 0;
+      _motionTicket++;
+      _active = _dragging = _inMotion = false;
+      _pendingVelocity = null;
+      _targetOpen = !widget.modal && widget.docked;
+      _progress.value = _targetOpen ? 1 : 0;
     } else if (!widget.modal && widget.docked != oldWidget.docked) {
-      _settle(widget.docked);
+      final velocity = _pendingVelocity;
+      _pendingVelocity = null;
+      _settle(widget.docked, initialVelocity: velocity);
     }
   }
 
@@ -81,7 +144,8 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
   }
 
   void toggle() {
-    if (covering) {
+    if (!widget.modal) return widget.toggleDock();
+    if (_intendedOpen) {
       closeDrawer();
     } else {
       open();
@@ -91,29 +155,74 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
   void open() {
     if (!widget.modal) return widget.toggleDock();
     _workspace.requestFocus();
-    setState(() => _active = true);
+    if (!_active || !_targetOpen) {
+      setState(() {
+        _active = true;
+        _targetOpen = true;
+      });
+    }
     _settle(true);
   }
 
   void closeDrawer() {
     if (!mounted || !covering) return;
+    if (_targetOpen) setState(() => _targetOpen = false);
     _settle(false);
   }
 
-  void _settle(bool show) {
+  void _settle(bool show, {double? initialVelocity}) {
+    _targetOpen = show;
+    final ticket = ++_motionTicket;
     final end = show ? 1.0 : 0.0;
+    void finish() {
+      if (!mounted || ticket != _motionTicket) return;
+      if (!_dragging && _progress.value != end) _progress.value = end;
+      final clearCover = !show && covering && !_dragging;
+      final clearMotion = _inMotion && !_dragging;
+      if (clearCover || clearMotion) {
+        setState(() {
+          if (clearCover) _active = false;
+          if (clearMotion) _inMotion = false;
+        });
+      }
+    }
+
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _progress.stop();
+      _progress.value = end;
+      finish();
+      return;
+    }
+    if (isMac) {
+      final velocity = (initialVelocity ?? _progress.velocity).clamp(-12.0, 12.0);
+      if ((end - _progress.value).abs() < 0.001 && velocity.abs() < 0.001) {
+        _progress.value = end;
+        finish();
+        return;
+      }
+      _inMotion = true;
+      final sim = SpringSimulation(
+        macSpring,
+        _progress.value,
+        end,
+        velocity,
+        tolerance: const Tolerance(distance: 0.002, velocity: 0.002),
+      );
+      _progress.animateWith(sim).whenComplete(finish);
+      return;
+    }
     final duration = Motion.of(context, Motion.page) * (end - _progress.value).abs();
-    _progress.animateTo(end, duration: duration, curve: Motion.move).then((_) {
-      if (mounted && !show && covering && !_dragging) setState(() => _active = false);
-    });
+    _progress.animateTo(end, duration: duration, curve: Motion.move).whenComplete(finish);
   }
 
   void _start(DragStartDetails details) {
-    _startedOpen = widget.modal ? covering : widget.docked;
+    _startedOpen = _intendedOpen;
+    _motionTicket++;
     _progress.stop();
     if (widget.modal) _workspace.requestFocus();
     setState(() {
       _dragging = true;
+      _inMotion = true;
       _active = widget.modal;
     });
   }
@@ -130,12 +239,14 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
         : speed.abs() > 420
         ? speed > 0
         : _progress.value >= .5;
+    final velocity = _width > 0 ? speed / _width : 0.0;
     if (!isMac && show != _startedOpen) HapticFeedback.selectionClick();
     setState(() => _dragging = false);
     if (!widget.modal && show != widget.docked) {
+      _pendingVelocity = velocity;
       widget.toggleDock();
     } else {
-      _settle(show);
+      _settle(show, initialVelocity: velocity);
     }
   }
 
@@ -241,7 +352,14 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
     final modal = widget.modal;
     final covered = covering;
     final palette = context.palette;
-    final menu = modal
+    // The panel's shadow is drawn over the conversation, see below.
+    const macPanel = EdgeInsets.fromLTRB(8, 8, 0, 8);
+    final menu = isMac
+        ? Padding(
+            padding: macPanel,
+            child: modal ? Sidebar(onPicked: widget.onPicked ?? closeDrawer, onDismiss: closeDrawer) : const Sidebar(),
+          )
+        : modal
         ? Drawer(
             elevation: 0,
             shape: const RoundedRectangleBorder(),
@@ -252,14 +370,9 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
               ),
             ),
           )
-        : SafeArea(
+        : const SafeArea(
             top: false,
-            child: Row(
-              children: [
-                const Expanded(child: Sidebar()),
-                if (!isMac) VerticalDivider(width: 1, color: palette.line),
-              ],
-            ),
+            child: Sidebar(),
           );
     final drawer = RepaintBoundary(child: menu);
     final panel = isMac
@@ -280,9 +393,9 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
         builder: (context, bounds) {
           _width = isMac && modal
               ? math.min(widget.width + 12, bounds.maxWidth * .56)
-              : modal ? math.min(340, bounds.maxWidth * .76) : widget.width + 1;
+              : modal ? math.min(340, bounds.maxWidth * .76) : widget.width;
           return ColoredBox(
-            color: isMac ? palette.sidebar.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? .90 : .76) : palette.sidebar,
+            color: isMac ? palette.background : palette.sidebar,
             child: AnimatedBuilder(
               animation: _progress,
               child: DrawerCover(
@@ -313,12 +426,33 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
                     : modal
                     ? t
                     : 4 * t * (1 - t);
+                final scale = extra > 0 ? available / 360 : 1 - zoom * (modal ? .16 : .055);
                 final radius = isMac ? 14.0 : 26 * zoom;
+                const buttonSize = 40.0;
+                final closedButtonLeft = widget.fullScreen ? 9.0 : 81.0;
+                final openButtonLeft = math.max(closedButtonLeft, _width - 8.0 - buttonSize);
+                final buttonLeft = closedButtonLeft + (openButtonLeft - closedButtonLeft) * t;
+                final buttonRight = buttonLeft + buttonSize;
+                final surfaceLeft = dx + macInset;
+                final closedLeading = (closedButtonLeft + buttonSize + 8.0) - 5.0;
+                final lerpLeading = closedLeading + (16.0 - closedLeading) * t;
+                final minClearance = scale > 0 ? ((buttonRight + 8.0) - surfaceLeft) / scale : 0.0;
+                final headerLeading = math.max(lerpLeading, minClearance);
+                final openWidth = preview ? math.max(360.0, bounds.maxWidth - 5 - _width) : bounds.maxWidth - 5 - _width;
+                final stableBodyWidth = isMac && (_inMotion || _dragging) && openWidth > 0 && openWidth < 760
+                    ? openWidth
+                    : null;
+                final content = isMac
+                    ? MacSidebarMotion(
+                        frame: MacSidebarFrame(progress: t, headerLeading: headerLeading, stableBodyWidth: stableBodyWidth),
+                        child: child!,
+                      )
+                    : child!;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
                     Positioned(
-                      left: 0,
+                      left: isMac ? dx - _width : 0,
                       top: 0,
                       bottom: 0,
                       width: _width,
@@ -343,20 +477,38 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
                           alignment: Alignment.centerLeft,
                           child: Transform.scale(
                             alignment: Alignment.centerLeft,
-                            scale: extra > 0 ? available / 360 : 1 - zoom * (modal ? .16 : .055),
+                            scale: scale,
                             child: PhysicalModel(
                               key: const ValueKey('drawer-surface'),
                               color: palette.background,
-                              elevation: isMac ? 3 : zoom * 14,
+                              elevation: isMac ? 0 : zoom * 14,
                               shadowColor: Colors.black54,
                               borderRadius: BorderRadius.circular(radius),
                               clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
-                              child: Material(type: MaterialType.transparency, child: child),
+                              child: Material(type: MaterialType.transparency, child: content),
                             ),
                           ),
                         ),
                       ),
                     ),
+                    if (isMac && t > 0)
+                      Positioned(
+                        left: dx - _width,
+                        top: 0,
+                        bottom: 0,
+                        width: _width,
+                        child: IgnorePointer(
+                          child: Padding(
+                            padding: macPanel,
+                            child: DecoratedBox(
+                              decoration: FloatDecoration(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(macSidebarRadius)),
+                                shadows: palette.floatShadow,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (covered || isMac)
                       Positioned(
                         left: covered ? dx : 0,
@@ -375,6 +527,24 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
                           onHorizontalDragUpdate: isMac ? _drag : null,
                           onHorizontalDragEnd: isMac ? _end : null,
                           onHorizontalDragCancel: isMac ? _end : null,
+                        ),
+                      ),
+                    if (isMac)
+                      Positioned(
+                        left: buttonLeft,
+                        top: 5,
+                        width: buttonSize,
+                        height: buttonSize,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Center(
+                            child: IconButton(
+                              key: const ValueKey('mac-sidebar-toggle'),
+                              tooltip: _intendedOpen ? '사이드바 숨기기  ⌘B' : '사이드바 보기  ⌘B',
+                              onPressed: toggle,
+                              icon: TaskAttention(visible: !_intendedOpen, child: const Icon(Symbols.dock_to_right, size: 20)),
+                            ),
+                          ),
                         ),
                       ),
                   ],

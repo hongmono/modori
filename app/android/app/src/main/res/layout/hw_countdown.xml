@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <TextView android:id="@+id/hw_text" style="@style/HwMuted"/>
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/hw_clock" style="@style/HwBig" android:layout_width="0dp" android:layout_weight="1"/>
+        <TextView android:id="@+id/hw_time" style="@style/HwTime" android:layout_width="wrap_content" android:paddingStart="8dp"/>
+        <TextView android:id="@+id/hw_value" style="@style/HwEvent" android:layout_width="wrap_content" android:maxWidth="150dp" android:paddingStart="8dp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/hw_below" style="@style/HwEvent" android:visibility="gone"/>
+    <ImageView android:id="@+id/hw_divider" android:src="@color/hw_line" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="10dp" android:layout_marginBottom="4dp" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+</LinearLayout>

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -34,7 +35,7 @@ class ForumList extends StatelessWidget {
                 child: Row(
                   children: [
                     if (onMenu != null) ...[
-                      FloatCircle(size: 44, onTap: onMenu, tooltip: '메뉴', child: const Icon(Symbols.menu)),
+                      MenuCircle(onTap: onMenu!),
                       const SizedBox(width: 12),
                     ],
                     Expanded(
@@ -44,7 +45,7 @@ class ForumList extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: RefreshIndicator(
+                child: ScrollEdge(child: RefreshIndicator(
                   onRefresh: () => s.chat.syncChat(force: true),
                   child: ListView.builder(
                     key: PageStorageKey('forum-${channel.id}'),
@@ -70,23 +71,19 @@ class ForumList extends StatelessWidget {
                         );
                       }
                       if (posts.isEmpty) {
-                        return const DashedEmpty(icon: Symbols.forum, title: '아직 글이 없어요', body: '새 글이 올라오면 여기에 표시돼요.');
+                        return const EmptyNote(icon: Symbols.forum, title: '아직 글이 없어요', body: '새 글이 올라오면 여기에 표시돼요.');
                       }
                       final post = posts[index - 1];
                       final selected = s.chat.roomId == post.id;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
-                        child: Material(
-                          color: selected ? p.selected : p.card,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            side: BorderSide(color: selected ? p.tabSelectedBorder : p.line),
-                          ),
-                          clipBehavior: Clip.antiAlias,
+                        child: SoftCard(
+                          raised: selected,
                           child: ListTile(
+                            selected: selected,
                             key: ValueKey('post-${post.id}'),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                            title: Text(post.title, style: t.titleMedium, maxLines: 3, overflow: TextOverflow.ellipsis),
+                            title: Text(post.title, style: t.titleMedium!.copyWith(color: selected ? p.link : null), maxLines: 3, overflow: TextOverflow.ellipsis),
                             subtitle: post.tags.isEmpty && !post.typing
                                 ? null
                                 : Text(
@@ -106,7 +103,7 @@ class ForumList extends StatelessWidget {
                       );
                     },
                   ),
-                ),
+                )),
               ),
             ],
           ),

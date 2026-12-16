@@ -1,0 +1,15 @@
+{
+  "title": "오늘 일정",
+  "components": [
+    {"id":"root","component":"Column","children":["name","next","list"]},
+    {"id":"name","component":"Heading","text":"오늘 일정"},
+    {"id":"next","component":"Countdown","items":{"path":"/events"},"title":"title","start":"start","day":"today","empty":"남은 일정이 없어요"},
+    {"id":"list","component":"List","items":{"path":"/events"},"title":"title","detail":"place","start":"start","end":"end","day":"today","skip":"next","max":6}
+  ],
+  "data": {
+    "events": [
+      {"title":"팀 회의","place":"3층 회의실","start":"2026-01-05T10:00:00+09:00","end":"2026-01-05T11:00:00+09:00"},
+      {"title":"점심 약속","place":"역 앞","start":"2026-01-05T12:30:00+09:00","end":"2026-01-05T13:30:00+09:00"}
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/hw_control" android:orientation="horizontal" android:gravity="center_vertical"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp">
+    <ImageView android:id="@+id/hw_icon" android:layout_width="40dp" android:layout_height="40dp" android:scaleType="center" android:importantForAccessibility="no"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:paddingStart="8dp">
+        <TextView android:id="@+id/hw_text" style="@style/HwbText" android:textSize="14sp" android:textFontWeight="500"/>
+        <TextView android:id="@+id/hw_value" style="@style/HwbMuted" android:textSize="12sp" android:maxLines="2"/>
+    </LinearLayout>
+</LinearLayout>

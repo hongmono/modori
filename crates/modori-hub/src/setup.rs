@@ -90,6 +90,8 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
     }
     let mut child = cmd
         .args(args)
+        // Tailscale.app is also its command line tool and needs to be told.
+        .env("TAILSCALE_BE_CLI", "1")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(stdout.try_clone()?)
@@ -116,7 +118,7 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
-fn tailscale(args: &[&str]) -> Result<String> {
+pub(super) fn tailscale(args: &[&str]) -> Result<String> {
     let exe = engine::executable("tailscale")
         .or_else(|| {
             let p = PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale");

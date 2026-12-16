@@ -91,6 +91,18 @@ python3 -c 'import json,sys; print(json.dumps({"title":sys.argv[1],"html":open(s
 - 글마다 `panel`: 상태 줄. `{"title","replaces":["status","date","platforms"],"rows":[{"label","status","tone","time","repeated","value","url"}]}`. `replaces`에 적은 기본 항목은 숨깁니다.
 - `page`: `{"total","next","tags"}`가 있으면 앱이 검색과 태그를 보여 주고 `q`, `tag`, `offset`, `focus`로 다음 쪽을 요청합니다.
 
+### 알림
+
+알림은 허브에 들어 있는 확장입니다. 새 설치에서는 꺼져 있으며 앱의 채널 관리에서 켭니다. 켜면 사이드바의 작업 아래에 **알림** 줄이 생깁니다. `alerts` 방에 보낸 글은 꺼져 있어도 저장되고, 다시 켜면 보입니다.
+
+기본은 푸시 없이 모아 두기만 합니다. 폰과 맥에도 알리려면 `extensions`에 직접 등록하고 채널에 `"notify":true`를 줍니다. 이때도 확장을 끄면 푸시하지 않습니다. 직접 등록한 확장은 `enabled`를 적지 않으면 켜진 상태로 시작합니다.
+
+```json
+{"id":"alerts","name":"알림","channels":[{"id":"alerts","title":"알림","kind":"chat","readOnly":true,"notify":true}],"surfaces":[{"kind":"alerts","id":"alerts"}]}
+```
+
+### 명령과 전달
+
 `/today` 메시지는 기존 message 이벤트에 command와 extensionId를 더해 엔진으로 전달합니다. 명령 문자열을 셸에서 실행하지 않습니다. notify 채널은 전화 전달 큐에 들어갑니다. `GET /v1/profile`과 `GET /v1/capabilities`가 현재 비서 ID와 표시 정보, 등록된 확장과 활성 여부를 제공합니다. `/v1/commands`는 앱에서 사용할 명령, `/v1/engine`은 엔진 표시 정보입니다.
 
 `settings.json`은 허브 데이터 폴더에 있습니다. 기존 `owner`, `port`, `profile`, `engine`을 유지하고 `extensions`만 고칩니다. `provider`에 로컬 프로그램을 하나 등록하면 표준 입출력으로 JSON을 한 줄씩 주고받습니다. 프로그램은 허브 사용자 권한으로 실행되므로 믿을 수 있는 것만 등록합니다.

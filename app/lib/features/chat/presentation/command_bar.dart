@@ -207,14 +207,11 @@ class CommandBarState extends State<CommandBar> {
               height: height,
               child: Material(
                 key: const ValueKey('command-popup'),
-                elevation: 3,
+                elevation: p.floatShadow.isEmpty ? 0 : 12,
                 shadowColor: p.shadow,
-                color: p.card,
+                color: p.raised,
                 clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(color: p.line),
-                ),
+                borderRadius: BorderRadius.circular(18),
                 child: _items.isEmpty
                     ? Center(
                         child: Text(
@@ -328,7 +325,7 @@ class CommandBarState extends State<CommandBar> {
                 message: shortcutHint(fallback == null ? "모델과 생각 수준" : "현재 응답 모델 $fallback", "/"),
                 child: Material(
                   color: p.selected,
-                  shape: StadiumBorder(side: BorderSide(color: p.line)),
+                  shape: const StadiumBorder(),
                   child: InkWell(
                     key: const ValueKey('engine-chip'),
                     canRequestFocus: false,

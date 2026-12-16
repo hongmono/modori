@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/character/character_session.dart';
 
@@ -218,7 +219,7 @@ class _CharacterStudioState extends State<CharacterStudio> {
                     maxLength: 600,
                     enabled: enabled && !busy,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(hintText: '예를 들어, 작은 노란 스카프를 두른 하늘색 수달', border: OutlineInputBorder()),
+                    decoration: floatField(context, const InputDecoration(hintText: '예를 들어, 작은 노란 스카프를 두른 하늘색 수달'), radius: 16),
                   ),
                 if (photo == null)
                   Align(

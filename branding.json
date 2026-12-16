@@ -3,8 +3,11 @@
   "nameEn": "Modori",
   "slug": "modori",
   "androidApplicationId": "org.example.modori",
+  "androidNamespace": "app.modori",
   "bundleId": "org.example.modori",
   "appleTeamId": "0000000000",
+  "macUpdateBundle": "",
+  "copyright": "hongmono",
   "icon": "branding/app.png",
   "notificationIcon": "branding/notification.png",
   "color": "#D97757",
@@ -12,5 +15,7 @@
   "defaultHubUrl": "",
   "appReleases": "",
   "hubReleases": "",
-  "hubUpdateKey": ""
+  "hubUpdateKey": "",
+  "pushRelay": "",
+  "sponsorUrl": ""
 }

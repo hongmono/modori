@@ -22,6 +22,10 @@ Future<Uint8List> attachment({
 Future<AttachmentStream> openAttachment({required String url}) =>
     RustLib.instance.api.crateApiOpenAttachment(url: url);
 
+/// Why the renderer must not be given this file, or null if it may try.
+Future<String?> checkRive({required List<int> bytes}) =>
+    RustLib.instance.api.crateApiCheckRive(bytes: bytes);
+
 Future<void> verifyRelease({required String path, required String expected}) =>
     RustLib.instance.api.crateApiVerifyRelease(path: path, expected: expected);
 
@@ -95,11 +99,16 @@ abstract class Hub implements RustOpaqueInterface {
 
   Future<String> task({required String id});
 
+  Future<void> updateChannel({required String id, required String body});
+
   Future<void> updateProfile({required String body});
 
   Future<void> updateWatcher({required String id, bool? enabled});
 
   Future<String> uploadAvatar({required Upload file});
+
+  /// Returns the picture to save with `update_channel`, as JSON.
+  Future<String> uploadIcon({required Upload file});
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Store>>

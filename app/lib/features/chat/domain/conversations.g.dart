@@ -34,6 +34,7 @@ _RoomDirectory _$RoomDirectoryFromJson(Map<String, dynamic> json) =>
       (_readChannels(json, 'channels') as List<dynamic>)
           .map((e) => Channel.fromJson(e as Map<String, dynamic>))
           .toList(),
+      looks: _readLooks(json['looks']),
     );
 
 _ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(

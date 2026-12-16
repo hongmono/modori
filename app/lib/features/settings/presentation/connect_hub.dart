@@ -1,3 +1,4 @@
+import 'package:modori/core/ui/surface.dart';
 import 'package:flutter/material.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
@@ -42,40 +43,35 @@ class _ConnectHubState extends State<ConnectHub> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Column(
-        children: [
-          if (isMac) const MacTitleRow(child: SizedBox.shrink()),
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text('허브에 연결', style: Theme.of(context).textTheme.headlineSmall),
-                      const SizedBox(height: 12),
-                      const Text('Tailscale에 로그인한 뒤 서버를 설치한 컴퓨터에서 받은 주소를 입력해 주세요.'),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: address,
-                        enabled: !busy,
-                        keyboardType: TextInputType.url,
-                        decoration: InputDecoration(labelText: '허브 서버 주소', errorText: error, border: const OutlineInputBorder()),
-                        onSubmitted: (_) => connect(),
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton(onPressed: busy ? null : connect, child: Text(busy ? '확인 중…' : '연결하기')),
-                    ],
+  Widget build(BuildContext context) => MacWindowPage(
+    child: Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('허브에 연결', style: Theme.of(context).textTheme.headlineSmall),
+                  const SizedBox(height: 12),
+                  const Text('Tailscale에 로그인한 뒤 서버를 설치한 컴퓨터에서 받은 주소를 입력해 주세요.'),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: address,
+                    enabled: !busy,
+                    keyboardType: TextInputType.url,
+                    decoration: floatField(context, InputDecoration(labelText: '허브 서버 주소', errorText: error), radius: 16),
+                    onSubmitted: (_) => connect(),
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: busy ? null : connect, child: Text(busy ? '확인 중…' : '연결하기')),
+                ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     ),
   );

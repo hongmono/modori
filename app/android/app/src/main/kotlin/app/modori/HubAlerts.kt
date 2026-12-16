@@ -18,9 +18,10 @@ import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
-private object BackgroundCore {
+internal object BackgroundCore {
     init { System.loadLibrary("modori_core") }
     external fun request(base: String, path: String, body: String): String
+    external fun draw(svg: String, width: Float, height: Float, scale: Float, fonts: Array<ByteArray>): ByteArray
 }
 
 // FCM carries only a wake-up. Private previews come from the authenticated hub.
@@ -125,7 +126,7 @@ object HubAlerts {
 
     fun usage(base: String): JSONObject = request(base, "usage")
 
-    private fun request(base: String, path: String, body: JSONObject? = null) =
+    internal fun request(base: String, path: String, body: JSONObject? = null) =
         JSONObject(BackgroundCore.request(base, path, body?.toString().orEmpty()))
 
     fun receive(c: Context) {
@@ -241,6 +242,7 @@ class HubPush : FirebaseMessagingService() {
         if (HubAlerts.prefs(this).getBoolean("enabled", false)) HubSync.schedule(this)
     }
     override fun onMessageReceived(message: RemoteMessage) {
+        if (message.data["syncWidgets"] == "1") return HomeWidgets.pushed(this)
         if (!HubAlerts.prefs(this).getBoolean("enabled", false)) return
         if (message.data["syncReads"] != "1" && !message.data.containsKey("messageId")) return
         // Firebase runs this callback off the main thread with a short wake lock.

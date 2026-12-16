@@ -17,6 +17,16 @@ import UniformTypeIdentifiers
     for name in ["modori/alerts", "modori/composer"] {
       FlutterMethodChannel(name: name, binaryMessenger: messenger).setMethodCallHandler(handleShare)
     }
+    // Flutter reports increased contrast on iOS, but not reduced transparency.
+    let surface = FlutterMethodChannel(name: "modori/surface", binaryMessenger: messenger)
+    surface.setMethodCallHandler { call, result in
+      call.method == "opaque" ? result(UIAccessibility.isReduceTransparencyEnabled) : result(FlutterMethodNotImplemented)
+    }
+    NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
+    ) { _ in
+      surface.invokeMethod("opaque", arguments: UIAccessibility.isReduceTransparencyEnabled)
+    }
   }
 
   // Both files and text use the system activity sheet. iPad requires a popover anchor.

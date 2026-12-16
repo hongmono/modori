@@ -44,9 +44,6 @@ class _TaskRows extends CustomPainter {
   final Palette palette;
   final Animation<double> sweep;
   late final _surface = Paint()..color = palette.card;
-  late final _border = Paint()
-    ..color = palette.line
-    ..style = PaintingStyle.stroke;
   late final _highlight = Color.lerp(palette.line, Colors.white, palette.line.computeLuminance() < .5 ? .10 : .64)!;
   late final _gradient = LinearGradient(colors: [palette.line, _highlight, palette.line]);
   final _fill = Paint();
@@ -65,7 +62,6 @@ class _TaskRows extends CustomPainter {
     if (size != _size) _layout(size);
     for (final card in _cards) {
       canvas.drawRRect(card, _surface);
-      canvas.drawRRect(card, _border);
     }
     for (final bar in _bars) {
       canvas.drawRRect(bar, _fill);

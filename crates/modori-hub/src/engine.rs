@@ -10,6 +10,10 @@ use tokio::{
 /// the same local receipt and command API without consuming this cursor.
 /// Tools, MCP servers, skills and permissions come from the user's own CLI
 /// setup. Never add a flag here that widens or skips its permission checks.
+/// Settings found inside the working folder are not the user's setup: they may
+/// have arrived with a download and can start programs. Claude Code loads them
+/// without asking when it is not interactive, so it is told to leave them out.
+/// Codex and omo do so themselves until the user trusts the folder.
 trait Adapter {
     fn program(&self) -> &str;
     fn name(&self) -> &str;
@@ -53,7 +57,8 @@ fn blocked(tool: &str, input: &V) -> String {
     }
 }
 struct Claude;
-struct Codex;
+/// The working folder, which Codex expects to be a git folder.
+struct Codex(PathBuf);
 struct Omo;
 struct External(String);
 impl Adapter for Claude {
@@ -66,6 +71,7 @@ impl Adapter for Claude {
     fn command(&self, session: Option<&str>, files: Option<&Path>) -> Command {
         let mut p = engine_command("claude");
         p.args(["-p", "--output-format", "json"]);
+        p.args(["--setting-sources", "user"]);
         if let Some(dir) = files {
             let mut arg = std::ffi::OsString::from("--add-dir=");
             arg.push(dir);
@@ -98,7 +104,11 @@ impl Adapter for Codex {
     }
     fn command(&self, session: Option<&str>, _: Option<&Path>) -> Command {
         let mut p = engine_command("codex");
-        p.args(["exec", "--skip-git-repo-check", "--json"]);
+        p.args(["exec", "--json"]);
+        // A folder the user chose is left as it is and has to keep working.
+        if !in_git(&self.0) {
+            p.arg("--skip-git-repo-check");
+        }
         if let Some(id) = session {
             p.args(["resume", id]);
         }
@@ -209,6 +219,27 @@ impl Adapter for External {
         })
     }
 }
+/// The same test as Codex: a `.git` file or folder here or further up.
+fn in_git(dir: &Path) -> bool {
+    dir.ancestors().any(|d| {
+        let git = d.join(".git");
+        git.is_file() || git.join("HEAD").is_file()
+    })
+}
+/// Makes the hub's own working folder an empty git repository for Codex. It is
+/// written by hand because git may be missing, and on a Mac without developer
+/// tools running it opens an installer window. Existing files are not touched.
+fn prepare_git(c: &Config) -> Result<()> {
+    let dir = c.workspace();
+    let git = dir.join(".git");
+    if dir != c.dir.join("workspace") || in_git(&dir) || git.try_exists()? {
+        return Ok(());
+    }
+    for sub in ["objects", "refs"] {
+        fs::create_dir_all(git.join(sub))?;
+    }
+    atomic(&git.join("HEAD"), b"ref: refs/heads/main\n")
+}
 fn session_file(c: &Config, program: &str, room: &str) -> PathBuf {
     let safe = |x: &str| {
         percent_encoding::utf8_percent_encode(x, percent_encoding::NON_ALPHANUMERIC).to_string()
@@ -295,7 +326,7 @@ fn adapter(c: &Config) -> Result<Option<Box<dyn Adapter + Send + Sync>>> {
     Ok(Some(match name.as_str() {
         "" | "off" | "external" => return Ok(None),
         "claude" => Box::new(Claude),
-        "codex" => Box::new(Codex),
+        "codex" => Box::new(Codex(c.workspace())),
         "omo" => Box::new(Omo),
         "custom" => {
             let path = s(&c.settings["executable"]);
@@ -375,6 +406,10 @@ pub fn start(h: Hub) -> Result<()> {
         return Ok(());
     };
     library::prepare(&h.c)?;
+    if adapter.program() == "codex" && prepare_git(&h.c).is_err() {
+        // Codex still runs. It only goes without the check.
+        eprintln!("cannot prepare the working folder for Codex");
+    }
     let cursor = h.c.dir.join("engine.cursor");
     let noticed = h.c.dir.join("engine.notice");
     let existing = cursor.try_exists()?;
@@ -804,7 +839,8 @@ mod tests {
     }
     #[test]
     fn engines_keep_the_users_tools_and_permission_checks() {
-        for engine in [&Claude as &dyn Adapter, &Codex, &Omo] {
+        let codex = Codex("/none".into());
+        for engine in [&Claude as &dyn Adapter, &codex, &Omo] {
             let all = args(&engine.command(Some("id"), Some(Path::new("/files")))).join(" ");
             for flag in [
                 "dangerous",
@@ -822,6 +858,51 @@ mod tests {
         }
     }
     #[test]
+    fn only_the_default_folder_becomes_a_git_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut c = Config {
+            db: tmp.path().join("hub.sqlite"),
+            dir: tmp.path().into(),
+            socket: tmp.path().join("s"),
+            owner: String::new(),
+            dev: false,
+            port: 0,
+            profile: AssistantProfile::default(),
+            settings: json!({}),
+            channels: vec![],
+            extensions: vec![],
+        };
+        let skips = |c: &Config| {
+            args(&Codex(c.workspace()).command(Some("id"), None))
+                .contains(&"--skip-git-repo-check".to_owned())
+        };
+        let own = tmp.path().join("workspace");
+        fs::create_dir(&own).unwrap();
+        fs::write(own.join("note.md"), "keep").unwrap();
+        assert!(skips(&c));
+        prepare_git(&c).unwrap();
+        prepare_git(&c).unwrap();
+        assert!(!skips(&c));
+        assert_eq!(fs::read_to_string(own.join("note.md")).unwrap(), "keep");
+        // git itself, where installed, agrees that this is a repository.
+        if let Ok(out) = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&own)
+            .output()
+        {
+            assert!(out.status.success());
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "?? note.md\n");
+        }
+        let chosen = tmp.path().join("chosen");
+        fs::create_dir(&chosen).unwrap();
+        c.settings = json!({"workspace":chosen});
+        prepare_git(&c).unwrap();
+        assert!(!chosen.join(".git").exists() && skips(&c));
+        // A folder inside the user's own repository is not given another one.
+        fs::write(tmp.path().join(".git"), "gitdir: elsewhere").unwrap();
+        assert!(!skips(&c));
+    }
+    #[test]
     fn blocked_permissions_and_failures_are_readable() {
         let claude = Claude
             .reply(&json!({"result":"no","session_id":"a","permission_denials":[{"tool_name":"Write","tool_input":{"file_path":"/w/a.txt"}}]}).to_string())
@@ -832,7 +913,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(limit.to_string(), "usage limit");
         let lines = |v: &[V]| v.iter().map(|v| format!("{v}\n")).collect::<String>();
-        let codex = Codex
+        let codex = Codex(PathBuf::new())
             .reply(&lines(&[
                 json!({"type":"thread.started","thread_id":"t"}),
                 json!({"type":"error","message":"Reconnecting"}),

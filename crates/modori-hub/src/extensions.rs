@@ -4,6 +4,19 @@ use super::*;
 use modori_protocol::ExtensionChange;
 use std::collections::{HashMap, HashSet};
 
+/// Listed but off until the owner turns it on. An installation that registers
+/// its own alerts extension or channel keeps its own settings.
+pub(super) fn builtin_alerts(settings: &V) -> Option<V> {
+    let taken = items(&settings["extensions"])
+        .iter()
+        .any(|e| e["id"] == "alerts" || items(&e["channels"]).iter().any(|c| c["id"] == "alerts"));
+    (!taken).then(|| {
+        json!({"id":"alerts","name":"알림","description":"새 소식 모음. 꺼도 기록은 남아요","enabled":false,
+            "channels":[{"id":"alerts","title":"알림","kind":"chat","readOnly":true}],
+            "surfaces":[{"kind":"alerts","id":"alerts"}]})
+    })
+}
+
 fn bad_change() -> anyhow::Error {
     fail(400, "invalid control")
 }
@@ -36,7 +49,7 @@ impl Store {
 
     pub fn capabilities(&mut self) -> Result<V> {
         let profile = json!(self.c.profile);
-        let extensions = if let Some(provider) = self.controls_provider().map(str::to_owned) {
+        let mut extensions = if let Some(provider) = self.controls_provider().map(str::to_owned) {
             let mut registry = self.rpc("extensions", json!({"screens":self.screen_list()}))?;
             let entries = registry
                 .as_array_mut()
@@ -52,9 +65,44 @@ impl Store {
         } else {
             V::Array(self.local_extensions(&self.preferences()?)?)
         };
+        // A screen's own name comes from its file. A name the owner chose wins.
+        for ext in extensions.as_array_mut().into_iter().flatten() {
+            for surface in ext["surfaces"].as_array_mut().into_iter().flatten() {
+                if surface["kind"] == "screen"
+                    && let Some(title) = self
+                        .query_row(
+                            "SELECT label FROM navigation WHERE id=?",
+                            [s(&surface["id"])],
+                            |r| r.get::<_, Option<String>>(0),
+                        )
+                        .optional()?
+                        .flatten()
+                {
+                    surface["title"] = json!(title);
+                }
+            }
+        }
+        self.quiet = items(&extensions)
+            .iter()
+            .filter(|e| e["enabled"] == false)
+            .flat_map(|e| items(&e["surfaces"]))
+            .filter(|surface| surface["kind"] == "alerts")
+            .map(|surface| s(&surface["id"]).to_owned())
+            .collect();
         Ok(
             json!({"assistantId":self.c.profile.assistant_id,"profile":profile,"extensions":extensions}),
         )
+    }
+
+    /// An alerts feed that is off still stores what arrives. It never reaches a
+    /// device, and what is unread there stays out of the badge total.
+    pub(super) fn sync_quiet(&mut self) -> Result<()> {
+        self.capabilities().map(drop)
+    }
+
+    /// A channel that asks for phone notifications, unless the owner turned it off.
+    pub(super) fn notifies(&self, room: &str) -> bool {
+        flag(&self.c.channel(room)["notify"]) && !self.quiet.contains(room)
     }
 
     fn local_extensions(&self, prefs: &V) -> Result<Vec<V>> {
@@ -181,7 +229,7 @@ impl Store {
             let mut request = serde_json::to_value(change)?;
             request["screens"] = V::Array(self.screen_list());
             self.rpc("setExtension", request)?;
-            return Ok(());
+            return self.sync_quiet();
         }
         let mut prefs = self.preferences()?;
         let rows = self.local_extensions(&prefs)?;
@@ -221,6 +269,7 @@ impl Store {
             }
         }
         atomic(&self.preferences_file(), &serde_json::to_vec(&prefs)?)?;
-        self.load_extension_preferences()
+        self.load_extension_preferences()?;
+        self.sync_quiet()
     }
 }

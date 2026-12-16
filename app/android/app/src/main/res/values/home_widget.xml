@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_widget_name">홈 화면 위젯</string>
+    <string name="home_widget_description">대화로 만든 위젯을 골라 올려요.</string>
+    <!-- Android 12 and later name the corners themselves: values-v31. -->
+    <dimen name="hw_radius">24dp</dimen>
+    <dimen name="hw_inner_radius">16dp</dimen>
+    <color name="hw_card">@color/hw_card_day</color>
+    <color name="hw_page">#FCFAF7</color>
+    <color name="hw_panel">#FFFFFF</color>
+    <color name="hw_line">#E5E2DC</color>
+    <color name="hw_edge">@android:color/transparent</color>
+    <color name="hw_on">#FFE388</color>
+    <color name="hw_on_word">@color/hw_accent</color>
+    <color name="hw_danger">#C0453A</color>
+    <color name="hw_text">#141414</color>
+    <color name="hw_muted">#6B6862</color>
+    <color name="hw_off">#EFEDE9</color>
+    <color name="hw_action">#141414</color>
+    <color name="hw_on_action">#FFFFFF</color>
+    <color name="hw_backing">#80FFFFFF</color>
+    <color name="hw_accent">#D97757</color>
+    <color name="hw_on_icon">#141414</color>
+    <color name="hw_edge_night">#292929</color>
+    <color name="hwb_danger">#FFD0C9</color>
+    <color name="hwb_line">#4DFFFFFF</color>
+    <color name="hwb_off">#73141414</color>
+    <color name="hwb_text">#FFFFFF</color>
+    <color name="hwb_muted">#E6FFFFFF</color>
+    <color name="hwb_backing">#59000000</color>
+    <color name="hw_backing_light">#80FFFFFF</color>
+    <color name="hw_card_day">#FCFAF7</color>
+    <color name="hw_card_night">#151515</color>
+    <style name="HwPicker" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/hw_page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+    <!-- No font family here: the phone's own theme chooses it. -->
+    <!-- Hw is the card look. Hwb is light text with a shadow, for a transparent widget over a photo. -->
+    <style name="HwText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/hw_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+    <style name="HwMuted" parent="HwText">
+        <item name="android:textColor">@color/hw_muted</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="HwBig" parent="HwText">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textFontWeight">700</item>
+    </style>
+    <style name="HwTime" parent="HwText">
+        <item name="android:textColor">@color/hw_accent</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+    <style name="HwEvent" parent="HwText">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textFontWeight">500</item>
+    </style>
+    <style name="HwbText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/hwb_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:shadowColor">#80000000</item>
+        <item name="android:shadowRadius">8</item>
+        <item name="android:shadowDy">2</item>
+    </style>
+    <style name="HwbMuted" parent="HwbText">
+        <item name="android:textColor">@color/hwb_muted</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="HwbBig" parent="HwbText">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textFontWeight">700</item>
+    </style>
+    <style name="HwbTime" parent="HwbText">
+        <item name="android:textColor">@color/hwb_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+    <style name="HwbEvent" parent="HwbText">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textFontWeight">500</item>
+    </style>
+</resources>

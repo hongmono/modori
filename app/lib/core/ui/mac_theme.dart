@@ -7,20 +7,20 @@ Palette _macPalette(Brightness brightness) {
   // Keep the configured accent darker on the light material and lighter on dark.
   int component(int shift) => (((brandColor >> shift) & 0xff) + (light ? -32 : 44)).clamp(0, 255).toInt();
   final accent = Color.fromARGB(255, component(16), component(8), component(0));
-  final ink = tone(0xff212226, 0xfff1f1f3);
-  final card = tone(0xffffffff, 0xff313236);
-  final selected = tone(0xffdedfe2, 0xff434449);
+  final ink = tone(0xff1b1b1b, 0xfff1f1f3);
+  final card = tone(0xffffffff, 0xff2e2f33);
+  final selected = tone(0xffe7e4e0, 0xff434449);
   return Palette(
-    background: tone(0xfffcfcfd, 0xff202124),
-    sidebar: tone(0xffededef, 0xff26272a),
+    background: tone(0xfffdfcfa, 0xff1e1f22),
+    sidebar: tone(0xfff6f3ee, 0xff2a2b2f),
     selected: selected,
     card: card,
-    line: tone(0xffdedfe3, 0xff424347),
+    line: tone(0xffece8e2, 0xff424347),
     text: ink,
-    textMuted: tone(0xff5f6066, 0xffc7c8cf),
+    textMuted: tone(0xff66635d, 0xffc7c8cf),
     userBubble: tone(0xfff9ded1, 0xff623a2e),
     userBubbleText: ink,
-    botBubble: tone(0xffeff0f2, 0xff303135),
+    botBubble: tone(0xfff0efec, 0xff303135),
     accent: accent,
     ink: ink,
     onInk: tone(0xffffffff, 0xff202124),
@@ -28,12 +28,14 @@ Palette _macPalette(Brightness brightness) {
     danger: tone(0xffb93434, 0xffff8989),
     done: tone(0xff337348, 0xff8ed69e),
     progress: tone(0xff396ba4, 0xff94c3ff),
-    shadow: const Color(0x19000000),
-    circle: tone(0xffffffff, 0xff55565c),
-    inputFill: tone(0xffededef, 0xff323337),
-    tabSelected: selected,
-    tabSelectedBorder: tone(0xffc9cacf, 0xff54555b),
-    send: tone(0xffb54b29, 0xffffa383),
+    shadow: light ? const Color(0x40000000) : const Color(0x00000000),
+    circle: tone(0xffffffff, 0xff3c3d42),
+    inputFill: tone(0xfff0eeea, 0xff3a3b40),
+    raised: tone(0xffffffff, 0xff3c3d42),
+    glass: light ? .72 : .8,
+    floatShadow: light ? Palette.light.floatShadow : const [],
+    cardShadow: light ? const [BoxShadow(color: Color(0x0D000000), blurRadius: 20, offset: Offset(0, 4))] : const [],
+    send: tone(0xff141414, 0xffffa383),
     onSend: tone(0xffffffff, 0xff271911),
   );
 }
@@ -60,27 +62,32 @@ ThemeData _macTheme(ThemeData theme, Palette p) {
     splashFactory: NoSplash.splashFactory,
     badgeTheme: BadgeThemeData(textColor: p.onSend),
     iconTheme: theme.iconTheme.copyWith(size: 18),
-    appBarTheme: AppBarThemeData(toolbarHeight: 48, titleTextStyle: theme.textTheme.titleMedium, centerTitle: false),
+    dialogTheme: theme.dialogTheme.copyWith(insetPadding: MacWindow.dialogInset(false)),
+    appBarTheme: AppBarThemeData(
+      toolbarHeight: 48,
+      backgroundColor: p.background,
+      scrolledUnderElevation: 0,
+      titleTextStyle: theme.textTheme.titleMedium,
+      centerTitle: false,
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.macOS: MacPageTransitionsBuilder()}),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(backgroundColor: p.ink, foregroundColor: p.onInk, minimumSize: const Size(44, 38), shape: buttonShape),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: p.text,
-        minimumSize: const Size(44, 38),
-        side: BorderSide(color: p.tabSelectedBorder),
-        shape: buttonShape,
-      ),
+      style: theme.outlinedButtonTheme.style!.copyWith(minimumSize: const WidgetStatePropertyAll(Size(44, 36))),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: p.link, shape: buttonShape),
     ),
     searchBarTheme: SearchBarThemeData(
       constraints: const BoxConstraints(minHeight: 36),
-      backgroundColor: WidgetStatePropertyAll(p.card),
-      shape: WidgetStatePropertyAll(buttonShape),
+      backgroundColor: WidgetStatePropertyAll(p.circle),
+      elevation: WidgetStatePropertyAll(p.floatShadow.isEmpty ? 0 : 5),
+      shadowColor: WidgetStatePropertyAll(p.shadow),
+      shape: const WidgetStatePropertyAll(StadiumBorder()),
       side: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused) ? BorderSide(color: p.link, width: 2) : BorderSide(color: p.tabSelectedBorder),
+        (states) => states.contains(WidgetState.focused) ? BorderSide(color: p.link, width: 2) : BorderSide.none,
       ),
       textStyle: WidgetStatePropertyAll(theme.textTheme.bodyLarge),
     ),

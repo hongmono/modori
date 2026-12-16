@@ -53,7 +53,7 @@ class HtmlSpaceBoard extends StatelessWidget {
             child: Row(
               children: [
                 const SizedBox(width: 12),
-                if (onMenu != null) ...[FloatCircle(size: 44, tooltip: '메뉴', onTap: onMenu!, child: const Icon(Symbols.menu)), const SizedBox(width: 12)],
+                if (onMenu != null) ...[MenuCircle(onTap: onMenu!), const SizedBox(width: 12)],
                 Expanded(
                   child: Text(space.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
                 ),

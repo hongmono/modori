@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
 final serverUpdateProvider = NotifierProvider<ServerUpdateController, ServerVersion>(ServerUpdateController.new);
@@ -135,6 +136,6 @@ class ServerUpdateTile extends ConsumerWidget {
         ],
       ),
     );
-    return banner ? Material(color: context.palette.botBubble, borderRadius: BorderRadius.circular(22), child: body) : body;
+    return banner ? SoftCard(radius: 22, child: body) : body;
   }
 }

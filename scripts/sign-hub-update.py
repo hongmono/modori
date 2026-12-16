@@ -1,4 +1,4 @@
-"""Offline signing for an inspected hub draft. The key comes from Bitwarden, or from
+"""Offline signing of the hub files of one release. The key comes from Bitwarden, or from
 a PEM file named in MODORI_HUB_SIGNING_KEY. It never appears in argv."""
 import base64
 import hashlib
@@ -37,8 +37,8 @@ def sign(doc, secret, expected):
 
 
 def manifest(tag, folder, sums=None):
-    if not re.fullmatch(r"hub-v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag):
-        raise ValueError("Expected hub-vMAJOR.MINOR.PATCH")
+    if not re.fullmatch(r"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag):
+        raise ValueError("Expected vMAJOR.MINOR.PATCH")
     assets = {}
     for name in ASSETS:
         data = (folder / name).read_bytes()
@@ -48,12 +48,12 @@ def manifest(tag, folder, sums=None):
     lines = (sums if sums is not None else (folder / "SHA256SUMS").read_bytes()).decode().splitlines()
     if sorted(lines) != sorted(v["sha256"] + "  " + k for k, v in assets.items()):
         raise ValueError("Release checksum mismatch")
-    return {"protocol": 1, "storage": 1, "product": BRAND["slug"], "version": tag[5:], "assets": assets}
+    return {"protocol": 1, "storage": 1, "product": BRAND["slug"], "version": tag[1:], "assets": assets}
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("usage: sign-hub-update.py hub-vMAJOR.MINOR.PATCH DRAFT_DIRECTORY")
+        sys.exit("usage: sign-hub-update.py vMAJOR.MINOR.PATCH RELEASE_FOLDER")
     root = Path(sys.argv[2])
     sums = (root / "SHA256SUMS").read_bytes()
     doc = manifest(sys.argv[1], root, sums)

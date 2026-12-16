@@ -15,7 +15,7 @@ class ModoriDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = context.palette;
-    return TextButtonTheme(
+    Widget dialog(EdgeInsets insetPadding) => TextButtonTheme(
       data: TextButtonThemeData(
         style:
             theme.textButtonTheme.style?.copyWith(foregroundColor: WidgetStatePropertyAll(p.textMuted)) ??
@@ -24,7 +24,7 @@ class ModoriDialog extends StatelessWidget {
       child: AlertDialog(
         scrollable: true,
         constraints: BoxConstraints.tightFor(width: isMac ? 360 : 342),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        insetPadding: insetPadding,
         title: title,
         titleTextStyle: theme.textTheme.titleLarge,
         titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -35,6 +35,11 @@ class ModoriDialog extends StatelessWidget {
         actionsOverflowButtonSpacing: 4,
         actions: actions,
       ),
+    );
+    if (!isMac) return dialog(const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
+    return ValueListenableBuilder<bool>(
+      valueListenable: MacWindow.fullScreen,
+      builder: (_, fullScreen, _) => dialog(MacWindow.dialogInset(fullScreen, horizontal: 16, bottom: 12)),
     );
   }
 }
@@ -78,7 +83,7 @@ class LabeledInput extends StatelessWidget {
             suffixIconConstraints: BoxConstraints.tightFor(width: height, height: height),
             suffixIconColor: p.textMuted,
             border: outline(BorderSide.none),
-            enabledBorder: outline(theme.brightness == Brightness.dark ? BorderSide(color: p.line) : BorderSide.none),
+            enabledBorder: outline(BorderSide.none),
             focusedBorder: outline(BorderSide(color: p.link, width: 2)),
             errorBorder: outline(BorderSide(color: p.danger)),
             focusedErrorBorder: outline(BorderSide(color: p.danger, width: 2)),

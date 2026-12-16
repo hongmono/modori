@@ -11,8 +11,8 @@ PRODUCT_NAME = Modori
 PRODUCT_BUNDLE_IDENTIFIER = org.example.modori
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 omo-dori. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 hongmono. All rights reserved.
 
 // Independent of the Android versionCode.
-MAC_BUILD = 31
+MAC_BUILD = 38
 BRAND_NAME = Modori

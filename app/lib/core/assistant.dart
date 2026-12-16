@@ -56,9 +56,24 @@ class Assistant {
     return null;
   }
 
+  /// Off as soon as its extension is, even though the registry still lists it.
   bool get tasks =>
-      registry.any((e) => e['id'] == 'tasks' && e['surfaces'] is List) || supports('tasks') || supports('t3') || supports('sessions');
-  bool get approvals => supports('approvals') || (unified && registry.any((e) => e['id'] == 'approvals'));
+      registry.any((e) => e['enabled'] != false && (e['surfaces'] as List? ?? const []).any((s) => s is Map && s['kind'] == 'tasks')) ||
+      supports('tasks') ||
+      supports('t3') ||
+      supports('sessions');
+
+  /// The alerts feed has its own row too. Its name is what the owner called it.
+  bool get alerts => hasChannel('alerts');
+  String get alertsTitle {
+    for (final entry in registry) {
+      for (final item in entry['surfaces'] as List? ?? const []) {
+        if (item case {'id': 'alerts', 'title': String title}) return title;
+      }
+    }
+    return '알림';
+  }
+
   bool get library => supports('library');
   bool get hasSpaces => supports('spaces') || spaces.isNotEmpty;
   bool hasChannel(String id) => legacy || id == 'chat' || channels.contains(id) || spaces.contains(id);

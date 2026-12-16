@@ -2,7 +2,7 @@ use crate::{
     api::Upload,
     transport::{client, validate, Transport},
 };
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 use reqwest::{
     multipart::{Form, Part},
     Url,
@@ -66,6 +66,48 @@ pub(crate) async fn avatar(h: &Transport, file: Upload) -> Result<String> {
         "사진 주소가 올바르지 않아요."
     );
     Ok(path.to_owned())
+}
+
+pub(crate) fn refusal(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "icon unsupported" => "PNG, JPEG, GIF, WebP, Rive 파일만 쓸 수 있어요.",
+        "icon too large" => "그림이 너무 커요. 더 작거나 짧은 파일을 골라 주세요.",
+        "icon broken" => "파일이 깨져서 열 수 없어요.",
+        "icon has external file" => {
+            "파일 밖의 글꼴이나 그림을 쓰는 Rive예요. 파일 안에 포함해서 내보내 주세요."
+        }
+        "icon has script" => "스크립트가 든 Rive는 쓸 수 없어요.",
+        "icon has sound" => "소리가 든 Rive는 쓸 수 없어요.",
+        _ => return None,
+    })
+}
+
+pub(crate) async fn icon(h: &Transport, file: Upload) -> Result<String> {
+    let (part, len) = part(file).await?;
+    ensure!(
+        len > 0 && len <= 10 * 1024 * 1024,
+        "그림은 10 MB까지 올릴 수 있어요."
+    );
+    let url = h.url(&["channel-icons"])?;
+    let reply = h
+        .send(
+            h.client.post(url).multipart(Form::new().part("file", part)),
+            false,
+            60,
+        )
+        .await?;
+    let status = reply.status();
+    let data: serde_json::Value = serde_json::from_slice(&reply.bytes().await?).unwrap_or_default();
+    if status != 200 {
+        let reason = data["error"].as_str().and_then(refusal);
+        bail!(reason.unwrap_or(if status == 404 {
+            "허브를 업데이트하면 그림을 올릴 수 있어요."
+        } else {
+            "그림을 올리지 못했어요."
+        }));
+    }
+    ensure!(data["icon"].is_object(), "그림을 올리지 못했어요.");
+    Ok(data["icon"].to_string())
 }
 
 pub(crate) async fn upload_response(

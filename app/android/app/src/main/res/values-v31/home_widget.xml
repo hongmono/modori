@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The phone maker's corners, so that a widget matches its neighbours. -->
+    <dimen name="hw_radius">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="hw_inner_radius">@android:dimen/system_app_widget_inner_radius</dimen>
+</resources>

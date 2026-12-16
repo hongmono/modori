@@ -35,7 +35,7 @@ void main() {
       expect(card.color, context.palette.card);
       final shape = card.shape! as RoundedRectangleBorder;
       expect(shape.borderRadius, BorderRadius.circular(isMac ? 14 : 28));
-      expect(shape.side.style, mode == ThemeMode.dark ? BorderStyle.solid : BorderStyle.none);
+      expect(shape.side.style, BorderStyle.none);
       final title = t.widget<AlertDialog>(dialog).titleTextStyle!;
       expect(title.fontSize, isMac ? 17 : 20);
       expect(title.fontWeight, FontWeight.w600);

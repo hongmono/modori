@@ -68,7 +68,8 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
     testWidgets('each code block copies its own exact contents on $platform', (tester) async {
-      setSize(tester, Size(platform == TargetPlatform.android ? 340 : 720, 650));
+      // Narrower than the command, so the code has something to scroll.
+      setSize(tester, Size(platform == TargetPlatform.android ? 340 : 600, 650));
       final writes = <String>[];
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -76,7 +77,7 @@ void main() {
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-      const install = 'curl -fsSL https://github.com/omo-dori/modori-hub/releases/latest/download/install.sh | sh';
+      const install = 'curl -fsSL https://github.com/hongmono/modori/releases/latest/download/install.sh | sh';
       const multi = '\n  if (a < b && c > 0) {  \n\tprint("한글");\n\n  }  \n';
       await pumpMessage(tester, '설치 `inline`\n\n```sh\n$install\n```\n\n~~~dart\n$multi\n~~~');
       final buttons = find.text('복사');
@@ -109,8 +110,8 @@ void main() {
   });
 
   testWidgets('HTML fallback summary is inert and never loads remote images', (tester) async {
-    await pumpMessage(tester, '```html\n<p>만료일 <b>3월 2일</b></p><img src="https://example.com/x.png" alt="인증서">\n```');
-    expect(find.textContaining('3월 2일', findRichText: true), findsOneWidget);
+    await pumpMessage(tester, '```html\n<p>회원증 <b>1월 1일</b></p><img src="https://example.com/x.png" alt="회원증">\n```');
+    expect(find.textContaining('1월 1일', findRichText: true), findsOneWidget);
     expect(find.byType(AndroidView), findsNothing);
     expect(find.byType(Image), findsNothing);
   });
@@ -192,7 +193,7 @@ void main() {
               for (final a in answers)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 18),
-                  child: RichMessage(a, style: TextStyle(fontFamily: fontFamily, fontSize: 17, height: 25 / 17, color: p.text), bubble: p.botBubble),
+                  child: RichMessage(a, style: TextStyle(fontFamily: fontFamily, fontSize: 17, height: 25 / 17, color: p.text)),
                 ),
             ]),
           );
@@ -201,13 +202,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(answers, hasLength(6));
       expect(find.byType(Table), findsOneWidget);
-      expect(find.textContaining('2027년 3월 2일', findRichText: true), findsOneWidget);
+      expect(find.textContaining('2030년 1월 1일', findRichText: true), findsOneWidget);
       expect(find.text('아침 브리핑 미리보기'), findsNWidgets(2));
       final p = dark ? Palette.dark : Palette.light;
-      Finder inBubble(Finder f) => find.ancestor(
-          of: f, matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).color == p.botBubble));
-      expect(inBubble(find.textContaining('형식을 바꿨어요', findRichText: true)), findsOneWidget, reason: 'text sits in a bubble');
-      expect(inBubble(find.text('아침 브리핑 미리보기').first), findsNothing, reason: 'an A2UI card is its own bubble, never nested in one');
+      Finder filled(Finder f) => find.ancestor(
+          of: f, matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).color != null));
+      expect(filled(find.textContaining('형식을 바꿨어요', findRichText: true)), findsNothing, reason: 'text lies flat on the page');
+      final card = tester.widget<Material>(find.ancestor(of: find.text('아침 브리핑 미리보기').first, matching: find.byType(Material)).first);
+      expect(card.color, p.card, reason: 'an A2UI surface is a card');
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/rich-answers-${dark ? 'dark' : 'light'}.png'));
     });
   }

@@ -11,6 +11,7 @@ class Preferences {
   const Preferences({
     required this.themeMode,
     required this.sidebarOpen,
+    required this.profilePanel,
     required this.notifications,
     required this.preview,
     required this.fontPercent,
@@ -20,13 +21,14 @@ class Preferences {
     this.accent,
   });
   final ThemeMode themeMode;
-  final bool sidebarOpen, notifications, preview, sendMotion, enterSends;
+  final bool sidebarOpen, profilePanel, notifications, preview, sendMotion, enterSends;
   final int fontPercent;
   final bool? characterMotion;
   final Color? accent;
   Preferences change({
     ThemeMode? themeMode,
     bool? sidebarOpen,
+    bool? profilePanel,
     bool? notifications,
     bool? preview,
     int? fontPercent,
@@ -37,6 +39,7 @@ class Preferences {
   }) => Preferences(
     themeMode: themeMode ?? this.themeMode,
     sidebarOpen: sidebarOpen ?? this.sidebarOpen,
+    profilePanel: profilePanel ?? this.profilePanel,
     notifications: notifications ?? this.notifications,
     preview: preview ?? this.preview,
     fontPercent: fontPercent ?? this.fontPercent,
@@ -68,6 +71,7 @@ class SettingsController extends Notifier<Preferences> {
       enterSends: prefs.getBool('enterSends') ?? true,
       themeMode: ThemeMode.values.byName(prefs.getString('themeMode') ?? ThemeMode.system.name),
       sidebarOpen: prefs.getBool('sidebarOpen') ?? true,
+      profilePanel: prefs.getBool('profilePanel') ?? true,
       notifications: false,
       preview: prefs.getBool('preview') ?? true,
     );
@@ -75,6 +79,7 @@ class SettingsController extends Notifier<Preferences> {
 
   ThemeMode get themeMode => state.themeMode;
   bool get sidebarOpen => state.sidebarOpen;
+  bool get profilePanel => state.profilePanel;
   bool get notifications => state.notifications;
   bool get preview => state.preview;
   bool get sendMotion => state.sendMotion;
@@ -107,6 +112,11 @@ class SettingsController extends Notifier<Preferences> {
   void toggleSidebar() {
     state = state.change(sidebarOpen: !sidebarOpen);
     app.prefs.setBool('sidebarOpen', sidebarOpen);
+  }
+
+  void toggleProfilePanel() {
+    state = state.change(profilePanel: !profilePanel);
+    app.prefs.setBool('profilePanel', profilePanel);
   }
 
   void setThemeMode(ThemeMode mode) {

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart' show composerChannel;
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/message.dart';
@@ -430,6 +431,20 @@ void main() {
     });
   }
 
+  testWidgets('a tall message sent from scrollback still lands at the end', (tester) async {
+    final hub = MotionHub()..fillChat(40);
+    final s = await pumpApp(tester, const Size(410, 920), hub: hub);
+    await scrollToFirst(tester);
+    s.chat.attach([_Document(), _Document(), _Document()]);
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<ListView>(find.byKey(const PageStorageKey('chat'))).controller!;
+    await tester.tap(find.byKey(const ValueKey('send')));
+    await tester.pump();
+    expect(scroll.offset, 0);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+  });
+
   testWidgets('sending from scrollback returns to the bottom and a file-only transfer lands on the attachment', (tester) async {
     final hub = MotionHub()..fillChat(40);
     final s = await pumpApp(tester, const Size(410, 920), hub: hub);
@@ -584,16 +599,13 @@ void main() {
         expect(state.chat.roomId, id);
       }
 
-      final bell = find.byKey(const ValueKey('alerts-badge'));
-      expect(tester.widget<Badge>(bell).isLabelVisible, isTrue);
-      await tester.tap(find.byTooltip('알림'));
-      await tester.pumpAndSettle();
+      await open('alerts');
       expect(hub.reads.last, ('alerts', 3));
       expect(state.chat.channelUnreadCount('alerts'), 0);
       expect(state.chat.channelUnreadCount('design'), 1);
-      await tester.tap(find.byTooltip('대화로'));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(tester.widget<Badge>(bell).isLabelVisible, isFalse);
+      expect(state.atHome, isTrue);
       state.chat.openRoom('design'); // hidden, old links and history remain readable
       await tester.pumpAndSettle();
       expect(hub.reads.last, ('design', 6));
@@ -880,11 +892,10 @@ void main() {
       final composer = find.byType(Composer);
       final box = tester.widget<Container>(find.descendant(of: composer, matching: find.byType(Container)).first);
       expect((box.decoration! as ShapeDecoration).color!.a, 1);
-      final tabs = tester.getRect(find.byKey(const ValueKey('tabbar')));
-      expect(tester.getBottomLeft(fade).dy, tabs.bottom);
-      tester.widget<ListView>(list).controller!.jumpTo(115);
+      expect(tester.getBottomLeft(fade).dy, 920);
+      tester.widget<ListView>(list).controller!.jumpTo(40);
       await tester.pumpAndSettle();
-      expect(tester.getRect(messageTile('m32')).overlaps(tabs), isTrue);
+      expect(tester.getRect(messageTile('m32')).overlaps(tester.getRect(composer)), isTrue);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/chat-dim-${theme.name}.png'));
       tester.widget<ListView>(list).controller!.jumpTo(0);
       await tester.enterText(find.byKey(const ValueKey('draft')), '하나\n둘\n셋\n넷');
@@ -937,9 +948,8 @@ void main() {
     expect(composerGap(tester, 'm1'), inInclusiveRange(0, 16));
   });
 
-  testWidgets('unfolded portrait puts navigation below the composer and choices below the question', (tester) async {
-    await pumpApp(tester, const Size(880, 900), hub: ChatHub(), draft: '쓰던 말');
-    final tabs = find.byKey(const ValueKey('tabbar'));
+  testWidgets('unfolded portrait puts choices below the question and keeps the draft across tasks and rotation', (tester) async {
+    final state = await pumpApp(tester, const Size(880, 900), hub: ChatHub(), draft: '쓰던 말');
     final question = find.textContaining('어느 버전', findRichText: true).first;
     final send = find.byKey(const ValueKey('send'));
     for (final label in ['첫 번째', '두 번째', '직접 입력']) {
@@ -947,19 +957,12 @@ void main() {
       expect(tester.getTopLeft(option).dy, greaterThan(tester.getBottomLeft(question).dy));
       expect(tester.getBottomLeft(option).dy, lessThan(tester.getTopLeft(send).dy));
     }
-    expect(tester.getBottomLeft(send).dy, lessThan(tester.getTopLeft(tabs).dy));
-    expect(tester.getBottomLeft(tabs).dy, 900);
-    for (final label in ['작업', '승인']) {
-      await tester.tap(find.descendant(of: tabs, matching: find.text(label)));
+    for (final tab in [AppTab.tasks, AppTab.chat]) {
+      state.selectTab(tab);
       await tester.pumpAndSettle();
-      expect(tabs, findsOneWidget);
     }
-    await tester.tap(find.byKey(const ValueKey('tab-chat')));
-    await tester.pumpAndSettle();
     setSize(tester, const Size(900, 880));
     await tester.pumpAndSettle();
-    expect(tabs, findsNothing);
-    expect(find.byKey(const ValueKey('rail')), findsOneWidget);
     expect(find.text('쓰던 말'), findsOneWidget);
   });
 
@@ -990,11 +993,8 @@ void main() {
     final state = await pumpApp(tester, const Size(410, 920), hub: hub, draft: '메인 채팅용');
     await tester.tap(find.byTooltip('메뉴'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('channel-alerts')), findsNothing);
     expect(find.byKey(const ValueKey('channel-design')), findsNothing);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('알림'));
+    await tester.tap(find.byKey(const ValueKey('channel-alerts')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('draft')), findsNothing);
     double top(String text) => tester.getTopLeft(find.textContaining(text, findRichText: true).first).dy;

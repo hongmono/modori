@@ -195,7 +195,7 @@ void main() {
       final scroll = controller(tester);
       scroll.jumpTo(410);
       await tester.pumpAndSettle();
-      final anchor = messageTile('m24');
+      final anchor = messageTile(isMac ? 'm20' : 'm24');
       final before = tester.getRect(anchor);
       hub.chat.addAll({'typing': true, 'status': '확인 중'});
       await state.chat.syncChat();

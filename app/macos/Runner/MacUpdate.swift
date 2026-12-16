@@ -4,7 +4,8 @@ import FlutterMacOS
 enum MacUpdate {
   private static let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     .appendingPathComponent((Bundle.main.bundleIdentifier ?? "modori") + "/updates", isDirectory: true)
-  private static let updateBundle = (Bundle.main.executableURL?.lastPathComponent ?? "Modori") + ".app"
+  // The folder inside the update archive, from macUpdateBundle in branding.json. Installed apps expect it.
+  private static let updateBundle = "Modori.app"
   private static let current = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
   private static var installing = false
   private enum Failure: Error { case invalid }
@@ -83,6 +84,12 @@ enum MacUpdate {
     }
   }
 
+  private static func refreshLaunchServices(_ bundle: URL) {
+    let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    guard FileManager.default.isExecutableFile(atPath: lsregister) else { return }
+    try? run(lsregister, ["-f", bundle.path])
+  }
+
   // Both bundles are on the same volume. Keep the previous one until Launch Services succeeds.
   private static func replace(_ stage: URL, _ zip: URL, _ result: @escaping FlutterResult) {
     let next = stage.appendingPathComponent(updateBundle)
@@ -93,13 +100,17 @@ enum MacUpdate {
       try? FileManager.default.removeItem(at: stage)
       return result(failure("앱을 교체할 권한이 없어요. 응용 프로그램 폴더를 확인해 주세요."))
     }
+    refreshLaunchServices(old)
     let config = NSWorkspace.OpenConfiguration()
     config.createsNewApplicationInstance = true
     NSWorkspace.shared.openApplication(at: old, configuration: config) { app, error in
       DispatchQueue.main.async {
         if error != nil || app == nil {
           installing = false
-          if swap() { try? FileManager.default.removeItem(at: stage) }
+          if swap() {
+            refreshLaunchServices(old)
+            try? FileManager.default.removeItem(at: stage)
+          }
           return result(failure("새 앱을 열지 못했어요."))
         }
         try? FileManager.default.removeItem(at: stage)

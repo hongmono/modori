@@ -159,43 +159,28 @@ void main() {
   });
 
   for (final size in [const Size(410, 920), const Size(880, 900)]) {
-    testWidgets('portrait $size hides bottom tabs while typing and restores them on dismiss', (tester) async {
+    testWidgets('portrait $size keeps the composer 8 above the keyboard', (tester) async {
       await pumpApp(tester, size);
       addTearDown(tester.view.resetViewInsets);
-      final bar = find.byKey(const ValueKey('tabbar'));
       final field = find.byKey(const ValueKey('draft'));
-      expect(tester.getSize(find.ancestor(of: bar, matching: find.byType(ClipRect)).first).height, greaterThan(50));
+      double below() => size.height - tester.getRect(find.byType(Composer)).bottom;
+      expect(below(), 12);
 
       showKeyboard(tester, true);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
-      final mid = tester.getSize(find.ancestor(of: bar, matching: find.byType(ClipRect)).first).height;
-      expect(mid, inExclusiveRange(0, 74), reason: 'slides, not a jump');
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.ancestor(of: bar, matching: find.byType(ClipRect)).first).height, 0);
-      expect(find.byTooltip('채팅'), findsNothing);
-      expect(find.byKey(const ValueKey('rail')), findsNothing);
       final card = tester.getRect(find.byType(Composer));
       final send = tester.getRect(find.byKey(const ValueKey('send')));
-      expect(size.height - keyboard - card.bottom, closeTo(8, 0.1));
+      expect(below() - keyboard, closeTo(8, 0.1));
       expect(send.center.dy, closeTo(tester.getCenter(field).dy, .5));
       expect(card.height, lessThanOrEqualTo(60));
       expect(send.bottom, inInclusiveRange(card.bottom - 10, card.bottom));
 
       showKeyboard(tester, false);
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.ancestor(of: bar, matching: find.byType(ClipRect)).first).height, greaterThan(50));
+      expect(below(), 12);
     });
   }
 
-  testWidgets('unfolded landscape: the right rail stays put when the keyboard is up', (tester) async {
-    await pumpApp(tester, const Size(900, 880));
-    addTearDown(tester.view.resetViewInsets);
-    showKeyboard(tester, true);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('rail')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tabbar')), findsNothing);
-  });
   testWidgets('rotation and fold preserve the exact IME connection across stale and zero insets', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(composerChannel, (call) async => false);
     await pumpApp(tester, const Size(410, 920));

@@ -1,0 +1,169 @@
+# 모도리 허브 개발과 확장
+
+Cargo 패키지 `modori-hub`의 실행 파일은 `modori`입니다. 루트 워크스페이스의 `crates/modori-protocol`은 앱 코어와 공유합니다. `AssistantRequest`가 현재 타입이고 `ModoriRequest`는 호환 별칭입니다. `/v1`, `X-Modori-App`, 기존 업데이트 파일명과 health의 service 값은 구버전 앱을 위해 보존합니다.
+
+## 기본 구조
+
+- `crates/modori-hub/src/http.rs`는 127.0.0.1 전용 앱 HTTP, SSE와 WebSocket을 제공합니다. 요청자 확인은 `tailnet.rs` 한 곳에서 합니다. 아래 **요청자 확인**을 보세요.
+- `chat.rs`, `content.rs`, `spaces.rs`가 메시지·첨부·공간·문서 이력을 관리합니다. `messages.seq`, `deliveries.seq`, `events.id`는 독립적입니다. 메시지를 읽는 것만으로 수신 확인을 기록하지 않습니다. SSE 재접속은 Last-Event-ID로 복구합니다.
+- `engine.rs`의 Adapter는 로컬 CLI 실행, 응답 해석, 세션 검색과 재개를 담당합니다. Unix는 권한 0600인 소켓, Windows는 별도 루프백 포트와 사용자 데이터 폴더에 보관한 임의 키로 엔진 명령을 격리합니다. Windows의 사용자 프로필과 데이터 폴더를 공유하지 마세요.
+- `plugin.rs`는 설정에 명시된 로컬 프로그램과 표준 입출력으로 JSON 한 줄씩 교환합니다. 여러 선언형 확장을 함께 등록할 수 있습니다. 외부 프로그램은 허브 사용자 권한으로 실행되므로 신뢰할 수 있는 프로그램만 등록합니다.
+- `character.rs`는 [캐릭터](character.md) 미리보기와 적용을 처리합니다. 연결한 T3 환경을 조회할 때는 `activityProvider`가 별도 프로세스에서 실행됩니다. 조회 중에도 대화 DB를 사용할 수 있습니다.
+- `setup.rs`는 launchd의 `app.modori.hub`, systemd 사용자 단위 `modori-hub.service`, Windows의 로그인 작업 `app.modori.hub`를 등록합니다. 실행 파일은 홈 아래 `.local/bin`에 설치합니다. 기존 실행 파일은 덮어쓰지 않습니다.
+
+## 요청자 확인
+
+`tailnet.rs`의 `admit`은 다음을 모두 만족하는 요청만 소유자로 받습니다.
+
+1. 루프백 연결을 tailscaled가 열었습니다(`peer.rs`). 헤더는 로컬 프로그램도 쓸 수 있어서 운영체제에 연결의 주인을 묻습니다. Linux는 `/proc/net/tcp`와 tailscaled 소켓의 상대 프로세스, Windows는 TCP 연결표와 tailscaled 파이프의 프로세스를 비교합니다. macOS는 서명하지 않은 프로그램에 다른 계정의 연결을 보여 주지 않습니다. 그래서 허브 계정의 프로세스가 연 연결을 모두 거절하고, root로 도는 Tailscale이 있을 때만 나머지를 받습니다.
+2. `tailscale serve status --json`에 이 포트로 오는 HTTPS 경로가 있습니다. Funnel이 켜져 있거나 TCP 전달이 이 포트를 가리키면 앱 요청을 모두 멈춥니다. 시작할 때와 30초마다 검사합니다.
+3. Host가 Serve의 주소입니다. `127.0.0.1`과 `localhost`는 `/v1/health`와 읽기 전용 개발 모드에만 씁니다. `Origin`이 있는 웹 페이지 요청은 거절합니다.
+4. 로그인 헤더가 소유자이고, `tailscale whois`가 알려 준 요청 기기의 주인도 소유자입니다.
+
+Tailscale에 물을 수 없으면 거절합니다. 오류 응답의 `error`는 코드, `message`는 화면에 보여 줄 이유입니다. 서버 로그에는 `app access refused: …`와, 기기마다 결과가 바뀔 때 한 줄씩 `app access device … accepted` 또는 `refused: …`가 남습니다.
+
+| 코드 | 상태 | 뜻 |
+|---|---|---|
+| `serve required` | 401 | Serve를 거치지 않은 요청 |
+| `unauthorized` | 401 | 소유자가 아닌 로그인 |
+| `unknown host`, `web origin refused` | 403 | 다른 주소나 웹 페이지에서 온 요청 |
+| `funnel enabled`, `tcp forward to hub` | 503 | 허브가 다른 길로 열려 있음 |
+| `serve route missing`, `tailscale unavailable` | 503 | Serve 경로가 없거나 Tailscale이 답하지 않음 |
+
+허브 컴퓨터에서 허브의 HTTPS 주소로 접속하면 Serve가 그 컴퓨터의 주인으로 알려 주므로 소유자로 받습니다. 같은 컴퓨터의 데스크톱 앱이 이 길을 씁니다. 따라서 그 컴퓨터의 계정과 프로그램은 계속 신뢰 대상입니다. Tailscale SSH를 켰다면 포트 전달을 쓸 수 있는 사용자도 신뢰 대상입니다.
+
+작업 폴더의 설정은 엔진을 바꾸지 못합니다. Claude는 `--setting-sources user`로 실행해서 작업 폴더의 훅, MCP 서버와 권한 규칙을 읽지 않습니다. Codex와 omo는 신뢰하지 않은 폴더의 설정을 원래 실행하지 않습니다. 사용자가 그 CLI에서 직접 신뢰한 폴더는 예외입니다.
+
+## 이름과 설치 경로
+
+`branding.json`에서 `name`, `nameEn`, `slug`, `color`를 읽어 허브에 적용합니다. `cargo build --locked --release -p modori-hub`로 만든 `target/release/modori`를 설치하면 실행 파일은 `~/.local/bin/<slug>`, 설정·대화는 `~/.local/share/<slug>`에 놓입니다. Windows 실행 파일은 `.exe`를 붙입니다. 새 비서의 기본 색은 `color`입니다. 기존 비서 프로필은 그대로 유지합니다. 설치 파일과 서비스 등록에는 앱 기본 서버 주소를 넣지 않습니다.
+
+기본 브랜드는 이전 Mochi 데스크톱 허브가 설치되어 있으면 기존 등록 기록과 데이터 폴더를 사용합니다. 등록 기록이 있는 서비스만 관리합니다.
+
+## 설정과 로컬 명령
+
+`MODORI_CONFIG`는 설정 파일 경로, `MODORI_HOME`은 데이터 기본 폴더입니다. `MODORI_DB`, `MODORI_SOCKET`, `MODORI_LOGIN_DIR`, `MODORI_POLL_MS`로 위치와 주기를 지정합니다. 공통 환경 변수는 `MODORI_*`를 우선하고 예전 `MOCHI_*`와 `MODORI_HUB_*`도 읽습니다. `MODORI_DEV_BYPASS=1`은 소유자 인증을 생략하므로 폐기할 시험 데이터에서만 사용합니다. 이 모드에서는 앱 쓰기와 로컬 엔진이 꺼집니다.
+
+```sh
+modori detect
+modori status
+modori send '확인했어요'
+modori ask '진행할까요?' '진행' '보류'
+modori react MESSAGE_ID '👍'
+modori event '{"channelId":"chat","name":"sample"}'
+```
+
+기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `modori schedules`는 예약 파일을 검사합니다. 도구 권한과 로그인은 CLI 설정을 그대로 따릅니다.
+
+## 확장 등록
+
+화면, 예약, 기억, 채널과 명령을 추가하는 방법은 [확장 만들기](extensions.md)에 있습니다. 이 문서는 새 설치의 작업 폴더에 [확장 만들기 스킬](../skills/assistant-extension/SKILL.md)과 함께 들어갑니다. 설정에 `library` 확장을 직접 등록하지 않으면 허브가 예약된 일과 기억 보기를 제공합니다.
+
+설정에 `provider`를 등록하면 그 프로그램이 작업, 요청, 사용량, 직접 만든 공간 같은 자료를 허브에 건넵니다. 프로그램이 관리하는 공간은 `managedSpaces`에 적습니다. `provider`는 하나만 등록할 수 있습니다.
+
+### 비서 프로필
+
+메인 대화 ID는 `chat`이며 제목은 `profile.name`입니다. 기존 대화 이름과 읽음 위치를 DB에 유지하고, 화면에는 현재 비서 이름을 표시합니다. 설치 설정은 초기값입니다. 앱에서 저장한 프로필은 SQLite의 `assistant_profiles`에 비서 ID별로 보관합니다.
+
+- `GET /v1/profile`은 현재 프로필을 반환합니다. `GET /v1/capabilities`의 `profile`도 같은 값입니다.
+- `POST /v1/profile`은 수정한 필드만 보내도 됩니다. 예를 들어 `{"receiptIcon":"check"}`를 보내면 나머지 설정을 유지하고 저장한 전체 프로필을 반환합니다. `assistantId`는 바꿀 수 없습니다.
+- `name`은 1~100자, `address`는 최대 100자, `tone`은 최대 2,000자입니다. `color`는 `#RRGGBB` 또는 `null`입니다. 전달 표시 `receiptIcon`은 `paw`(기본), `check`, `heart`, `spark`, `avatar` 중 하나입니다.
+- `POST /v1/profile/avatar`는 multipart의 `file` 필드에 이미지 한 장(JPEG, PNG, WebP, GIF, 최대 10 MiB)을 받습니다. 응답의 `avatar` 값인 `/v1/files/<id>`를 프로필에 저장하면 사진이 바뀝니다. 제거하려면 `null`을 보냅니다. 업로드는 대화에 메시지를 만들지 않습니다.
+- 소유자 로그인과 쓰기용 `X-Modori-App: 1`이 필요합니다. 실제 변경 시 앱에는 `chat.updated`(subject `navigation`), 엔진에는 `profile_changed`와 새 프로필을 전달합니다. 같은 값으로 다시 저장하면 이벤트가 중복되지 않습니다.
+
+### 채널 관리
+
+메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 숨긴 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.
+
+처음에는 기존 포럼·사용자 채널 순서와 대화 순서를 각각 유지하고 작업 보드와 감시를 뒤에 둡니다. 개인 설정의 `t3`는 `tasks`로 읽고 감시 항목은 모두 `watchers`에 속합니다. 기존 방 ID, 읽음 위치, 이름 및 정렬 테이블을 다시 쓰지 않습니다.
+
+| 요청 | 동작 |
+|---|---|
+| `POST /v1/extensions` | `{"id":"daily","enabled":false}` 형태로 등록된 채널의 표시 여부를 저장합니다. |
+| `POST /v1/extensions` | `{"order":["daily","recipe"]}`처럼 채널 ID를 보냅니다. 빠진 채널은 제자리에 남습니다. 빈 목록, 중복, 미등록 ID와 메인 대화는 거절합니다. |
+| `GET /v1/watchers` | 전용 플러그인이 공개한 감시기의 이름, 확장 ID, 실행 상태, 최근 이벤트 시각, 오류 분류, 대기 여부를 조회합니다. |
+| `POST /v1/watchers` | `{"id":"메일","enabled":true}` 또는 `{"id":"메일","run":true}` 중 하나를 보냅니다. 한 번 실행은 감시 프로세스가 처리할 때까지 대기 상태입니다. |
+
+소유자 로그인과 쓰기 요청의 `X-Modori-App: 1`이 필요합니다. 쓰기 성공 응답은 `{"ok":true}`입니다. 순서나 표시 여부를 저장하면 `chat.updated`(navigation)를 발행합니다. 채널을 숨겨도 기록과 감시 실행 상태를 유지합니다. `kind`가 `alerts`인 알림 피드를 끄면 들어온 알림을 저장만 하고 기기에 전달하지 않으며, `reads`의 `badgeCount`를 0으로 보냅니다(`unreadCount`는 그대로). 메인 대화의 알림과 푸시는 이 설정과 관계없습니다. 일반 채널 설정은 DB 옆 `extension-preferences.json`에 저장합니다. 플러그인에서 제공하는 개인 채널 설정(`app-extensions.json`)과 감시기는 `MODORI_SCRIPTS_DIR`을 설정한 경우에만 공용 `OwnerControls`를 통해 관리합니다. 원본 명령, 로그, 실행 요청 ID는 앱에 보내지 않습니다.
+
+### 대화와 채널의 이름·그림
+
+사이드바 줄의 이름과 그림은 비서 프로필과 별개다. 메인 대화 줄의 기본 이름은 앱이 표시하는 “대화”이고 기본 그림은 없다. 줄 이름을 바꿔도 `profile.name`, 대화 머리글, 알림은 바뀌지 않는다.
+
+- `GET /v1/rooms`의 `looks`에 바꾼 항목만 온다. 예: `{"chat":{"title":"수다"},"recipe":{"icon":{"name":"cooking"}}}`. 바꾼 것이 없어도 `{}`가 온다. `looks`가 없으면 이 기능이 없는 허브다.
+- `POST /v1/channels/:id`에 `title`과 `icon` 중 바꿀 것만 보낸다. `null`이면 기본값으로 되돌린다. 스페이스의 이름을 바꾸거나 되돌릴 때는 `revision`도 보내며 오래된 값이면 409를 돌려주고 그림도 바꾸지 않는다.
+- `icon`은 제공 아이콘 `{"name":"movie"}` 또는 올린 파일 `{"file":"/v1/files/<id>","type":"gif"}`다. 허브는 아이콘 이름의 형식만 검사한다. 모르는 이름이면 앱이 기본 표시를 쓴다.
+- `POST /v1/channel-icons`는 multipart의 `file` 하나를 검사해 저장하고 위의 `icon` 값을 돌려준다. 채널에는 따로 저장해야 적용된다. 대화에 첨부한 파일은 그림으로 쓸 수 없다.
+
+| 파일 | 검사와 저장 |
+|---|---|
+| PNG, JPEG, 정지한 GIF·WebP | 10 MiB, 3,600만 화소까지. 방향을 바로잡고 256px 이하 PNG로 다시 저장해 위치 같은 메타데이터를 없앤다. |
+| 움직이는 GIF·WebP | 10 MiB, 한 장 약 210만 화소, 600장, 전체 3억 화소까지. 모든 장을 풀어 본 뒤 원본을 저장한다. |
+| Rive | 4 MiB까지. 파일 구조 전체를 읽고 대지가 있는지 확인한다. 파일 밖의 글꼴·그림, 스크립트, 소리가 있으면 거절한다. 허브에는 Rive 재생기가 없으므로 앱이 올리기 전에 같은 검사를 하고 화면 밖에서 실제로 재생해 본다. |
+
+거절 사유는 400과 함께 `icon unsupported`, `icon too large`, `icon broken`, `icon has external file`, `icon has script`, `icon has sound`로 온다.
+
+메인 대화 줄의 이름과 모든 그림은 `channel_looks`에 저장한다. 다른 채널의 이름은 기존 `navigation`과 `spaces`에 저장하므로 이전 앱에도 바뀐 이름이 보인다. 방이 하나인 채널은 `rooms`의 이름도 함께 바뀐다. 이전 앱은 `looks`를 무시하고 비서 이름과 종류별 아이콘을 계속 표시한다. Rive 속성 표(`crates/modori-protocol/src/rive.rs`)는 앱의 `rive_native`를 올릴 때 `core_registry.hpp`와 함께 확인한다.
+
+앱은 화면에 보이는 그림만 움직인다. 동작 줄이기를 켰거나 앱이 뒤로 가면 멈추고, 파일을 열 수 없으면 기본 표시를 쓴다. 검사를 통과하고도 Rive 엔진을 종료시키는 파일이 드물게 있어서, 기기마다 새 Rive를 처음 열 때 성공 여부를 기록한다. 두 번 끝까지 열지 못한 파일은 그 기기에서 다시 열지 않는다.
+
+## 빌드와 검사
+
+```sh
+cargo build --locked
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --locked -p modori-hub --features test-serve
+python3 scripts/test-kit.py target/debug/modori
+python3 scripts/app-fixtures.py target/debug/modori
+```
+
+`test-serve`는 Tailscale 없이 시험하려고 로그인 헤더를 그대로 믿는 빌드입니다. 릴리스 빌드에서 켜면 컴파일이 실패합니다. 실제 확인 과정은 이 기능을 끈 `crates/modori-hub/tests/security.rs`가 시험합니다.
+
+`app-fixtures.py`는 앱 시험의 예시 자료(`app/test/fixtures/hub`)가 허브의 실제 응답과 같은지 봅니다. 응답 모양을 일부러 바꿨으면 `--write`를 붙여 다시 만들고 앱 시험을 돌립니다. 설치 시험은 격리한 HOME에서 실제 바이너리와 테스트용 서비스·다운로드·엔진을 사용합니다.
+
+## 릴리스
+
+앱, 허브, 설치기는 한 저장소의 한 릴리스에 같은 버전으로 올립니다. 버전은 `app/pubspec.yaml` 하나에서 정하고 태그는 `v1.2.3` 모양입니다. 설치 명령, 허브 업데이트, 앱 업데이트가 모두 그 저장소의 **최신 릴리스**를 읽습니다. 하나라도 빠진 릴리스가 최신이 되면 그 파일을 찾는 쪽이 업데이트를 받지 못하므로, 모두 올린 뒤에만 공개합니다.
+
+| 읽는 쪽 | 파일 |
+|---|---|
+| 설치 명령 | `install.sh`, `install.ps1`, 플랫폼별 허브 5개 |
+| 허브 업데이트 | `hub-update.json`, 플랫폼별 허브 5개 |
+| Android 앱 업데이트 | `release.json`, `modori.apk` |
+| Mac 앱 업데이트 | `release-macos.json`, `modori-macos.zip` |
+| 사람 | `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
+
+`scripts/public-release.py`가 이 순서를 지킵니다.
+
+1. `prepare`가 서명한 APK와 공증한 Mac 앱에서 버전을 읽어 `release.json`과 `release-macos.json`을 만듭니다.
+2. `check`가 빠진 파일, 다른 버전, 다른 저장소 주소, 맞지 않는 해시와 서명을 찾습니다. 하나라도 있으면 멈춥니다.
+3. `publish`가 초안을 만들어 파일을 올리고, GitHub가 가진 파일의 해시가 모두 같을 때만 최신 릴리스로 공개합니다. 올리다 끊기면 초안으로 남아 아무에게도 보이지 않습니다. 다시 실행하면 이어서 올립니다. 이미 공개한 버전은 바꾸지 않습니다.
+
+`python3 scripts/test-public-release.py`는 GitHub를 흉내 낸 로컬 서버로 이 과정을 시험합니다. 빠진 릴리스가 숨는지, 세 가지 업데이트가 같은 릴리스에서 동작하는지, 저장소를 옮긴 뒤 옛 주소로도 이어지는지 봅니다.
+
+## 독립 서버의 로컬 관리 명령
+
+서버 컴퓨터에서 `modori hub 동작 --json`을 실행합니다. 이 사용자 계정의 기본 설치만 관리합니다. 폰과 데스크톱 앱에는 서버 실행 파일과 설치·중지·제거 권한이 없습니다. [서버 업데이트](server-updates.md)만 소유자가 앱에서 요청할 수 있습니다.
+
+| 동작 | 결과 |
+|---|---|
+| `status` | 파일과 로컬 전용 소켓을 조회합니다. 설치되지 않은 컴퓨터에 설정이나 서비스를 만들지 않습니다. |
+| `install` | 사용자 폴더로 실행 파일을 복사하고 엔진 자동 감지, 로그인 서비스 등록, Serve 연결을 진행합니다. 앱이 종료되어도 로그인한 동안 허브가 실행됩니다. |
+| `stop` | 설치기가 소유한 Serve 경로와 로그인 서비스를 해제합니다. 실행 파일, 설정과 데이터를 보존합니다. |
+| `start` | 기존 설정과 데이터를 사용해 로그인 서비스와 Serve를 다시 연결합니다. |
+| `uninstall` | 중지 후 관리 대상 실행 파일과 설치 기록을 제거합니다. 대화, 첨부, 설정은 보존합니다. |
+
+표준 출력은 성공과 실패 모두 JSON 한 줄입니다. 성공은 종료 코드 0, 실패는 1입니다. `running`은 로컬 허브가 응답하는지 나타냅니다. `modori status`의 엔진 작업 진행 상태와 구분하세요. `version`은 실행 중이거나 설치된 허브의 버전이며 설치 전에는 CLI 버전입니다. QR에는 `url`만 넣고 값이 없으면 표시하지 않습니다.
+
+```json
+{"ok":true,"installed":true,"running":true,"engine":"codex","version":"0.1.0","url":"https://example.test.ts.net:17862","engines":["codex"],"error":null,"message":null}
+```
+
+실패하면 `error`에 `tailscale_required`, `engine_required`, `conflict`, `busy`, `invalid_config`, `service_failed` 중 하나가 오며 `message`에 안내가 있습니다. Tailscale에 로그인하고 Serve를 허용한 상태에서 설치합니다. 설정이 변경된 Serve 경로나 타 서비스는 덮어쓰지 않습니다.
+
+### 여러 기기의 알림
+
+한 컴퓨터만 허브로 설정하고 나머지 컴퓨터와 폰은 같은 HTTPS 주소를 사용하는 클라이언트로 둡니다. 같은 소유자의 기기마다 알림을 받을 수 있습니다. Mac은 기기별 WebSocket 수신 위치를 로컬에 저장하고 Android는 FCM 신호를 받은 뒤 자체 위치부터 전달 목록을 조회합니다. 앱을 완전히 종료한 Mac에는 실시간 알림이 오지 않습니다. FCM에는 별도 발송 설정이 필요합니다.
+
+메시지 수신 위치와 방별 읽음 위치는 다른 번호입니다. 읽음 위치는 소유자의 기기 전체에 공유하고 이전 값으로 되돌리지 않습니다. WebSocket 재접속 시 새 메시지가 없어도 읽음 상태를 즉시 보냅니다. 기기 등록 시 같은 기기의 이전 토큰을 대체하고 메시지 본문 대신 ID 또는 읽음 동기화 신호만 보냅니다.

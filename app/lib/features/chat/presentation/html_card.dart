@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/external_link.dart';
+import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
@@ -66,12 +68,14 @@ class HtmlCard extends StatelessWidget {
       pageBuilder: (_, animation, _) => AttachmentMotion(
         origin: origin,
         animation: animation,
-        child: Scaffold(
-          appBar: AppBar(
-            leading: const CloseButton(),
-            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: MacWindowPage(
+          child: Scaffold(
+            appBar: AppBar(
+              leading: const CloseButton(),
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            body: SafeArea(child: VisibleSurface(child: source != null ? _Document(source!) : _Download(url!))),
           ),
-          body: SafeArea(child: VisibleSurface(child: source != null ? _Document(source!) : _Download(url!))),
         ),
       ),
     );
@@ -87,17 +91,12 @@ class HtmlCard extends StatelessWidget {
     final tooBig = (size ?? 0) > _maxHtml;
     final icon = ColoredBox(
       color: p.botBubble,
-      child: Icon(Icons.code_rounded, size: 30, color: p.link),
+      child: Icon(Icons.code_rounded, size: 30, color: p.text),
     );
-    return Material(
-      clipBehavior: Clip.antiAlias,
-      color: p.card,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: tooBig ? null : () => _open(context),
-        child: Padding(
-          padding: const EdgeInsets.all(11),
-          child: Row(
+    return SoftCard(
+      onTap: tooBig ? null : () => _open(context),
+      padding: const EdgeInsets.all(11),
+      child: Row(
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
@@ -139,8 +138,6 @@ class HtmlCard extends StatelessWidget {
               if (!tooBig) ...[const SizedBox(width: 6), Icon(Icons.open_in_full, size: 16, color: p.textMuted)],
             ],
           ),
-        ),
-      ),
     );
   }
 }

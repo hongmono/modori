@@ -79,13 +79,13 @@ class PhotoTransfer extends StatelessWidget {
           ),
         for (final doc in docs)
           _MovingAttachment(
-            spec: (surface: surface, target: doc.target, start: doc.from, index: null, radius: 15),
+            spec: (surface: surface, target: doc.target, start: doc.from, index: null, radius: SoftCard.cardRadius),
             clock: clock,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: p.card,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.text.withValues(alpha: .27)),
+                borderRadius: BorderRadius.circular(SoftCard.cardRadius),
+                boxShadow: p.cardShadow,
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),

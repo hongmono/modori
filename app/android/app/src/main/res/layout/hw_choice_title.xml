@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" style="@style/HwText" android:text="위젯" android:textSize="20sp" android:textFontWeight="500" android:paddingHorizontal="20dp" android:paddingVertical="14dp"/>

@@ -9,6 +9,7 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/tasks/domain/board.dart';
 
@@ -135,9 +136,12 @@ class _KanbanState extends State<Kanban> {
     );
   }
 
+  /// Room beside the cards for their shadow, which the lists would clip.
+  double get bleed => widget.compact ? 8 : 4;
+
   Widget column(Lane lane) {
     final items = widget.lanes[lane]!;
-    return ListView.builder(
+    return ScrollEdge(bottom: !isMac, child: ListView.builder(
       key: PageStorageKey('cards-${lane.name}'),
       primary: false,
       padding: const EdgeInsets.only(top: 8, bottom: 16),
@@ -160,23 +164,30 @@ class _KanbanState extends State<Kanban> {
           item: item,
           now: widget.now,
           onOpen: widget.onOpen,
+          bleed: bleed,
         );
       },
-    );
+    ));
   }
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: isMac ? 13 : widget.compact ? 12 : 6),
+    padding: EdgeInsets.symmetric(horizontal: (isMac ? 13 : widget.compact ? 12 : 6) - bleed),
     child: Column(
       children: [
-        Row(
-          children: [
-            for (final lane in Lane.values)
-              Expanded(
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: header(lane)),
-              ),
-          ],
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: widget.compact ? bleed : 0),
+          child: Row(
+            children: [
+              for (final lane in Lane.values)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: widget.compact ? 2 : 2 + bleed),
+                    child: header(lane),
+                  ),
+                ),
+            ],
+          ),
         ),
         Expanded(
           child: widget.compact
@@ -201,7 +212,8 @@ class _KanbanState extends State<Kanban> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({super.key, required this.item, required this.now, required this.onOpen});
+  const _Card({super.key, required this.item, required this.now, required this.onOpen, required this.bleed});
+  final double bleed;
   final BoardItem item;
   final DateTime now;
   final OpenCard onOpen;
@@ -232,14 +244,9 @@ class _Card extends StatelessWidget {
     final chip = row == null ? '일반 작업' : row.model ?? '모델 미상';
     final muted = t.bodySmall!.copyWith(color: p.textMuted);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
-      child: Material(
-        color: p.card,
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: p.line),
-          borderRadius: BorderRadius.circular(isMac ? 12 : 16),
-        ),
-        clipBehavior: Clip.antiAlias,
+      padding: EdgeInsets.fromLTRB(3 + bleed, 0, 3 + bleed, 10),
+      child: SoftCard(
+        radius: isMac ? 12 : 16,
         child: GestureDetector(
           onSecondaryTapDown: (d) => menu(context, d.globalPosition),
           child: InkWell(

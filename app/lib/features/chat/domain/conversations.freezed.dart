@@ -588,7 +588,7 @@ as bool,
 /// @nodoc
 mixin _$RoomDirectory {
 
- List<Room> get rooms;@JsonKey(readValue: _readChannels) List<Channel> get channels;
+ List<Room> get rooms;@JsonKey(readValue: _readChannels) List<Channel> get channels;@JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? get looks;
 /// Create a copy of RoomDirectory
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -600,20 +600,20 @@ $RoomDirectoryCopyWith<RoomDirectory> get copyWith => _$RoomDirectoryCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as RoomDirectory;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RoomDirectory&&const DeepCollectionEquality().equals(other.rooms, _this.rooms)&&const DeepCollectionEquality().equals(other.channels, _this.channels));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RoomDirectory&&const DeepCollectionEquality().equals(other.rooms, _this.rooms)&&const DeepCollectionEquality().equals(other.channels, _this.channels)&&const DeepCollectionEquality().equals(other.looks, _this.looks));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as RoomDirectory;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.rooms),const DeepCollectionEquality().hash(_this.channels));
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.rooms),const DeepCollectionEquality().hash(_this.channels),const DeepCollectionEquality().hash(_this.looks));
 }
 
 @override
 String toString() {
   final _this = this as RoomDirectory;
-  return 'RoomDirectory(rooms: ${_this.rooms}, channels: ${_this.channels})';
+  return 'RoomDirectory(rooms: ${_this.rooms}, channels: ${_this.channels}, looks: ${_this.looks})';
 }
 
 
@@ -624,7 +624,7 @@ abstract mixin class $RoomDirectoryCopyWith<$Res>  {
   factory $RoomDirectoryCopyWith(RoomDirectory value, $Res Function(RoomDirectory) _then) = _$RoomDirectoryCopyWithImpl;
 @useResult
 $Res call({
- List<Room> rooms,@JsonKey(readValue: _readChannels) List<Channel> channels
+ List<Room> rooms,@JsonKey(readValue: _readChannels) List<Channel> channels,@JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? looks
 });
 
 
@@ -641,11 +641,12 @@ class _$RoomDirectoryCopyWithImpl<$Res>
 
 /// Create a copy of RoomDirectory
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? rooms = null,Object? channels = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? rooms = null,Object? channels = null,Object? looks = freezed,}) {
   return _then(RoomDirectory(
 null == rooms ? _self.rooms : rooms // ignore: cast_nullable_to_non_nullable
 as List<Room>,null == channels ? _self.channels : channels // ignore: cast_nullable_to_non_nullable
-as List<Channel>,
+as List<Channel>,looks: freezed == looks ? _self.looks : looks // ignore: cast_nullable_to_non_nullable
+as Map<String, ChannelLook>?,
   ));
 }
 
@@ -730,10 +731,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels, @JsonKey(fromJson: _readLooks)  Map<String, ChannelLook>? looks)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _RoomDirectory() when $default != null:
-return $default(_that.rooms,_that.channels);case _:
+return $default(_that.rooms,_that.channels,_that.looks);case _:
   return orElse();
 
 }
@@ -751,10 +752,10 @@ return $default(_that.rooms,_that.channels);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels, @JsonKey(fromJson: _readLooks)  Map<String, ChannelLook>? looks)  $default,) {final _that = this;
 switch (_that) {
 case _RoomDirectory():
-return $default(_that.rooms,_that.channels);case _:
+return $default(_that.rooms,_that.channels,_that.looks);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -771,10 +772,10 @@ return $default(_that.rooms,_that.channels);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels, @JsonKey(fromJson: _readLooks)  Map<String, ChannelLook>? looks)?  $default,) {final _that = this;
 switch (_that) {
 case _RoomDirectory() when $default != null:
-return $default(_that.rooms,_that.channels);case _:
+return $default(_that.rooms,_that.channels,_that.looks);case _:
   return null;
 
 }
@@ -786,7 +787,7 @@ return $default(_that.rooms,_that.channels);case _:
 @JsonSerializable(createToJson: false)
 
 class _RoomDirectory implements RoomDirectory {
-  const _RoomDirectory( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels): _rooms = rooms,_channels = channels;
+  const _RoomDirectory( List<Room> rooms, @JsonKey(readValue: _readChannels)  List<Channel> channels, {@JsonKey(fromJson: _readLooks)  Map<String, ChannelLook>? looks}): _rooms = rooms,_channels = channels,_looks = looks;
   factory _RoomDirectory.fromJson(Map<String, dynamic> json) => _$RoomDirectoryFromJson(json);
 
  final  List<Room> _rooms;
@@ -803,6 +804,15 @@ class _RoomDirectory implements RoomDirectory {
   return EqualUnmodifiableListView(_channels);
 }
 
+ final  Map<String, ChannelLook>? _looks;
+@override@JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? get looks {
+  final value = _looks;
+  if (value == null) return null;
+  if (_looks is EqualUnmodifiableMapView) return _looks;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(value);
+}
+
 
 /// Create a copy of RoomDirectory
 /// with the given fields replaced by the non-null parameter values.
@@ -814,18 +824,18 @@ _$RoomDirectoryCopyWith<_RoomDirectory> get copyWith => __$RoomDirectoryCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RoomDirectory&&const DeepCollectionEquality().equals(other.rooms, _rooms)&&const DeepCollectionEquality().equals(other.channels, _channels));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RoomDirectory&&const DeepCollectionEquality().equals(other.rooms, _rooms)&&const DeepCollectionEquality().equals(other.channels, _channels)&&const DeepCollectionEquality().equals(other.looks, _looks));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rooms),const DeepCollectionEquality().hash(_channels));
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rooms),const DeepCollectionEquality().hash(_channels),const DeepCollectionEquality().hash(_looks));
 }
 
 @override
 String toString() {
-    return 'RoomDirectory(rooms: $rooms, channels: $channels)';
+    return 'RoomDirectory(rooms: $rooms, channels: $channels, looks: $looks)';
 }
 
 
@@ -836,7 +846,7 @@ abstract mixin class _$RoomDirectoryCopyWith<$Res> implements $RoomDirectoryCopy
   factory _$RoomDirectoryCopyWith(_RoomDirectory value, $Res Function(_RoomDirectory) _then) = __$RoomDirectoryCopyWithImpl;
 @override @useResult
 $Res call({
- List<Room> rooms,@JsonKey(readValue: _readChannels) List<Channel> channels
+ List<Room> rooms,@JsonKey(readValue: _readChannels) List<Channel> channels,@JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? looks
 });
 
 
@@ -853,11 +863,12 @@ class __$RoomDirectoryCopyWithImpl<$Res>
 
 /// Create a copy of RoomDirectory
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? rooms = null,Object? channels = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? rooms = null,Object? channels = null,Object? looks = freezed,}) {
   return _then(_RoomDirectory(
 null == rooms ? _self._rooms : rooms // ignore: cast_nullable_to_non_nullable
 as List<Room>,null == channels ? _self._channels : channels // ignore: cast_nullable_to_non_nullable
-as List<Channel>,
+as List<Channel>,looks: freezed == looks ? _self._looks : looks // ignore: cast_nullable_to_non_nullable
+as Map<String, ChannelLook>?,
   ));
 }
 

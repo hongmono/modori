@@ -14,6 +14,7 @@ import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/navigation/presentation/shell.dart';
 import 'package:modori/features/settings/data/updater.dart';
@@ -98,6 +99,7 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
       ..maximumSizeBytes = 16 << 20
       ..maximumSize = 64;
     WidgetsBinding.instance.addObserver(this);
+    watchTransparency();
     if (isMac) {
       // A window launched behind another app can have no lifecycle event
       // until first activation. Never acknowledge its messages in the meantime.
@@ -111,6 +113,9 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
           _keyWindow = call.arguments == true;
           _updateActivity();
         }
+        if (call.method == 'fullScreen' && mounted) {
+          MacWindow.fullScreen.value = call.arguments == true;
+        }
       });
       MacTitleRow.channel.invokeMethod<bool>('isKey').then((value) {
         if (!mounted || value == null || _keyWindow != null) return;
@@ -122,7 +127,10 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    if (isMac) MacTitleRow.channel.setMethodCallHandler(null);
+    if (isMac) {
+      MacTitleRow.channel.setMethodCallHandler(null);
+      MacWindow.fullScreen.value = false;
+    }
     widget.state.character.detach();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -155,7 +163,8 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
             theme: _theme(Brightness.light, ref.watch(settingsProvider.select((p) => p.accent)) ?? assistant.color),
             darkTheme: _theme(Brightness.dark, ref.watch(settingsProvider.select((p) => p.accent)) ?? assistant.color),
             themeMode: ref.watch(settingsProvider.select((s) => s.themeMode)),
-            builder: (context, child) => Consumer(
+            builder: (context, child) => SurfaceSettings(
+              child: Consumer(
               builder: (context, ref, wrapped) {
                 final scale = ref.watch(settingsProvider.select((p) => p.fontPercent)) / 100;
                 if (scale == 1) return wrapped!;
@@ -166,6 +175,7 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
                 );
               },
               child: TickerMode(enabled: !_resting, child: TapFeedback(child: child!)),
+              ),
             ),
             home: ValueListenableBuilder(
               valueListenable: widget.state.setup,

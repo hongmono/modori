@@ -8,6 +8,7 @@ import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/extension_icon.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/spaces/presentation/summary.dart';
@@ -128,14 +129,16 @@ class _PostCardsState extends State<PostCards> {
                 onTapOutside: (_) => FocusScope.of(context).unfocus(),
                 decoration: isMac
                     ? macSearch(context, '제목·본문 검색', clear: clear)
-                    : InputDecoration(
-                        counterText: '',
-                        filled: true,
-                        fillColor: p.inputFill,
-                        prefixIcon: const Icon(Symbols.search),
-                        hintText: '제목·본문 검색',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                        suffixIcon: clear,
+                    : floatField(
+                        context,
+                        InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                          counterText: '',
+                          prefixIcon: const Icon(Symbols.search),
+                          hintText: '제목·본문 검색',
+                          suffixIcon: clear,
+                        ),
                       ),
               ),
               const SizedBox(height: 16),
@@ -143,6 +146,9 @@ class _PostCardsState extends State<PostCards> {
               if (block['tags'] && feed.tags.isNotEmpty)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  // The phone's chips already bring some of the gap with their touch target.
+                  padding: EdgeInsets.only(top: isMac ? 10 : 4),
                   child: Row(
                     children: [
                       for (final tag in feed.tags)
@@ -344,7 +350,7 @@ class _PostCardsState extends State<PostCards> {
               Expanded(
                 child: Text(
                   row['title'],
-                  style: t.titleMedium!.copyWith(fontWeight: FontWeight.w600),
+                  style: t.titleMedium!.copyWith(fontWeight: FontWeight.w600, color: active ? p.link : null),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -371,12 +377,12 @@ class _PostCardsState extends State<PostCards> {
                 children: [
                   for (final tag in chips)
                     DecoratedBox(
-                      decoration: ShapeDecoration(color: p.accent.withValues(alpha: .12), shape: const StadiumBorder()),
+                      decoration: ShapeDecoration(color: active ? p.selected : p.inputFill, shape: const StadiumBorder()),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         child: Text(
                           tag,
-                          style: t.labelSmall!.copyWith(color: p.link),
+                          style: t.labelSmall!.copyWith(color: p.textMuted),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -388,25 +394,24 @@ class _PostCardsState extends State<PostCards> {
         ],
       ),
     );
-    return Material(
+    return Semantics(
       key: ValueKey('post-${row['id']}'),
-      color: active
-          ? p.selected
-          : b['style'] == 'filled'
-          ? p.card
-          : Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isMac ? 12 : 18),
-        side: isMac || active || b['style'] == 'outlined' ? BorderSide(color: active ? p.accent : p.line) : BorderSide.none,
-      ),
-      child: InkWell(
+      selected: active,
+      child: SoftCard(
+        raised: active,
         onTap: () => s.chat.openRoom(row['id']),
         child: grid
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (b['image']) AspectRatio(aspectRatio: 1.4, child: photo),
+                  if (b['image'])
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(SoftCard.cardRadius - 6),
+                        child: AspectRatio(aspectRatio: 1.4, child: photo),
+                      ),
+                    ),
                   content,
                 ],
               )

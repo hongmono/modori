@@ -42,6 +42,11 @@ class CharacterRig {
     _resident.add(this);
     if (_resting) _release();
   }
+  @visibleForTesting
+  CharacterRig.forTest(this.id, Uint8List portrait)
+    : portrait = MemoryImage(portrait),
+      _bytes = Uint8List(0),
+      decoded = ValueNotifier(null);
   final String id;
   final Uint8List _bytes;
   final ValueNotifier<rive.File?> decoded;
@@ -175,10 +180,10 @@ class CharacterSession {
     }
   }
 
-  void refresh() {
+  void refresh({bool background = false}) {
     _poll?.cancel();
     final api = _api;
-    if (!_foreground || api == null) return;
+    if ((!_foreground && !background) || api == null) return;
     unawaited(_sync(api, ++_generation));
   }
 

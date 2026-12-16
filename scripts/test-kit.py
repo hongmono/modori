@@ -1,5 +1,7 @@
 """Offline Unix acceptance test. The installer, hub, CLI and SQLite are real.
 Only download, service manager, Tailscale and model processes are doubles.
+The hub must be built with --features test-serve, which trusts the login header
+that Tailscale Serve would have written.
 """
 from pathlib import Path
 import hashlib, json, os, platform, shutil, signal, socket, subprocess, sys, tempfile, time
@@ -11,7 +13,7 @@ from branding import read_brand
 brand = read_brand()
 slug = brand["slug"]
 repo = Path(__file__).resolve().parents[1]
-binary = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else repo/"target/release/modori"
+binary = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else repo/"target/debug/modori"
 assert binary.is_file()
 shim = r'''
 import json, os, pathlib, plistlib, shutil, signal, subprocess, sys
@@ -167,7 +169,8 @@ def check(engine):
             assert api("profile")["name"]=="Aster"
             assert api("profile")["color"]==brand["color"]
             assert brand["nameEn"] in result and brand["name"] in result
-            assert [e["id"] for e in api("capabilities")["extensions"]]==["library"]
+            assert [e["id"] for e in api("capabilities")["extensions"]]==["alerts","library"]
+            assert [e["enabled"] for e in api("capabilities")["extensions"]]==[False,True]
             assert "실제로 일을" in result
             workspace=data/"workspace"
             for folder in (".agents",".claude"):
@@ -179,7 +182,7 @@ def check(engine):
             shutil.copyfile(skill/"examples/ledger.json",workspace/"screens/ledger.json")
             assert api("screens/ledger")["title"]=="가계부"
             api("screens/ledger/actions",{"action":"add","values":{"amount":"8500"}})
-            assert len(api("rooms")["channels"])==1
+            assert [c["id"] for c in api("rooms")["channels"]]==["chat","alerts"]
             if engine=="claude":
                 check_surfaces(home, port, env, api, wait_for)
             assert json.loads(cli("status"))["available"]

@@ -65,4 +65,51 @@ void main() {
       expect(find.byType(CharacterHeader), findsNothing);
     }, variant: TargetPlatformVariant.only(platform));
   }
+
+  for (final (platform, size) in [
+    (TargetPlatform.android, const Size(344, 796)),
+    (TargetPlatform.macOS, const Size(800, 810)),
+  ]) {
+    testWidgets('progress is a small white capsule beside the face at $size', (t) async {
+      final long = '앱 파일과 예약된 일을 하나씩 확인하고 있어요. ' * 6;
+      final hub = ChatHub()..fillChat(1);
+      for (final room in hub.contract['rooms']) {
+        if (room['id'] == 'chat' || room['id'] == 'walk') room.addAll({'typing': true, 'status': '앱 파일 확인 중'});
+      }
+      final semantics = t.ensureSemantics();
+      final app = await pumpApp(t, size, hub: hub);
+      final progress = find.byType(ProgressCapsule);
+      final pill = find.byKey(const ValueKey('progress-pill'));
+      final portrait = find.descendant(of: progress, matching: find.byType(Character));
+      final face = t.getRect(portrait);
+      final capsule = t.getRect(pill);
+      expect(face.width, closeTo(30, .01));
+      expect(face.height, closeTo(30, .01));
+      expect(capsule.height, closeTo(26, .01));
+      expect(capsule.left - face.right, closeTo(6, .01));
+      expect(capsule.center.dy, closeTo(face.center.dy, .5));
+      final shape = t.widget<Container>(pill).decoration! as ShapeDecoration;
+      expect(shape.color?.a, 1, reason: 'a white capsule, without an outline');
+      expect((shape.shape as StadiumBorder).side, BorderSide.none);
+      expect(shape.shape, isA<StadiumBorder>());
+
+      hub.contract['rooms'].firstWhere((r) => r['id'] == 'chat')['status'] = long;
+      app.chat.directory = await hub.directory();
+      await t.pumpAndSettle();
+      expect(t.getSize(pill).height, closeTo(26, .01));
+      expect(t.getRect(pill).right, lessThan(size.width));
+      expect(find.bySemanticsLabel(RegExp(RegExp.escape(long.trim()))), findsOneWidget);
+
+      t.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpAndSettle();
+      expect(t.getSize(pill).height, closeTo(35, .01));
+
+      app.chat.openRoom('walk');
+      await t.pumpAndSettle();
+      expect(pill, findsOneWidget);
+      expect(portrait, findsNothing);
+      semantics.dispose();
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 }

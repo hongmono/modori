@@ -4,7 +4,7 @@ use super::*;
 use axum::response::{IntoResponse, Response};
 use std::io::Read;
 mod generate;
-mod rig;
+pub(crate) mod rig;
 
 #[derive(Default)]
 pub(super) struct State {

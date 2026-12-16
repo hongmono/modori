@@ -1,6 +1,8 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
 bool get isDesktop => isMac || defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux;
@@ -12,9 +14,6 @@ Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, I
   return showMenu<String>(
     context: context,
     position: RelativeRect.fromSize(bounds.globalToLocal(at) & Size.zero, bounds.size),
-    color: context.palette.card,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    elevation: 6,
     requestFocus: true,
     items: [
       if (header != null) PopupMenuItem(enabled: false, child: header),
@@ -36,10 +35,15 @@ Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, I
 
 Future<void> macSheet(BuildContext context, WidgetBuilder builder, {double width = 550}) => showDialog<void>(
   context: context,
-  builder: (context) => Dialog(
-    insetPadding: const EdgeInsets.fromLTRB(20, 50, 20, 20),
-    backgroundColor: context.palette.sidebar,
-    clipBehavior: Clip.antiAlias,
+  builder: (context) => ValueListenableBuilder<bool>(
+    valueListenable: MacWindow.fullScreen,
+    builder: (context, fullScreen, child) => Dialog(
+      insetPadding: MacWindow.dialogInset(fullScreen),
+      // In the dark a sheet goes below its cards, not beside them.
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? context.palette.background : context.palette.sidebar,
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    ),
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width, maxHeight: 680),
       child: builder(context),
@@ -92,6 +96,23 @@ class MacTraversal extends StatelessWidget {
 
 // Only empty chrome participates in window dragging. Buttons above it keep
 // their normal hit targets, and AppKit owns the real window controls.
+class MacWindow {
+  static final ValueNotifier<bool> fullScreen = ValueNotifier(false);
+  static const double titleBarHeight = 50;
+  static const double trafficLightsWidth = 80;
+  static const Rect trafficLightsZone = Rect.fromLTWH(0, 0, trafficLightsWidth, titleBarHeight);
+
+  static double topInset(bool fullScreen) => isMac && !fullScreen ? titleBarHeight : 0;
+  static double leadingInset(bool fullScreen) => isMac && !fullScreen ? trafficLightsWidth : 0;
+
+  static EdgeInsets dialogInset(bool fullScreen, {double horizontal = 20, double bottom = 20}) => EdgeInsets.fromLTRB(
+    horizontal,
+    isMac && !fullScreen ? titleBarHeight : bottom,
+    horizontal,
+    bottom,
+  );
+}
+
 class MacTitleRow extends StatelessWidget {
   const MacTitleRow({super.key, required this.child});
   final Widget child;
@@ -99,7 +120,7 @@ class MacTitleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 50,
+    height: MacWindow.titleBarHeight,
     child: Stack(
       fit: StackFit.expand,
       children: [
@@ -115,6 +136,119 @@ class MacTitleRow extends StatelessWidget {
   );
 }
 
+/// Window buttons over the content: small white circles that float, like the
+/// round buttons on the phone.
+class MacFloatButtons extends StatelessWidget {
+  const MacFloatButtons({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), p = context.palette;
+    return IconButtonTheme(
+      data: IconButtonThemeData(
+        style: theme.iconButtonTheme.style!.copyWith(
+          fixedSize: const WidgetStatePropertyAll(Size.square(34)),
+          minimumSize: const WidgetStatePropertyAll(Size.zero),
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          visualDensity: VisualDensity.standard,
+          backgroundColor: WidgetStatePropertyAll(p.circle),
+          shape: const WidgetStatePropertyAll(CircleBorder()),
+          elevation: WidgetStatePropertyAll(theme.brightness == Brightness.dark ? 0 : 5),
+          shadowColor: WidgetStatePropertyAll(p.shadow),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Compact single-row header for full-window media overlays on macOS so photos
+/// fill the viewport directly below the controls instead of wasting a separate
+/// black titlebar band. Leading controls shift right of the traffic lights when
+/// windowed and reclaim the space in fullscreen; phones render a plain Row.
+class MacOverlayHeader extends StatelessWidget {
+  const MacOverlayHeader({super.key, this.leading, this.middle, this.trailing = const []});
+  final Widget? leading, middle;
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isMac) {
+      return Row(
+        children: [
+          ?leading,
+          if (middle != null) Expanded(child: middle!),
+          ...trailing,
+        ],
+      );
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: MacWindow.fullScreen,
+      builder: (_, fullScreen, _) => MacTitleRow(
+        key: const ValueKey('mac-overlay-header'),
+        child: Row(
+          children: [
+            SizedBox(width: MacWindow.leadingInset(fullScreen)),
+            ?leading,
+            if (middle != null) Expanded(child: IgnorePointer(child: middle!)),
+            ...trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Reserves the macOS traffic-light titlebar band on full-window pages and
+/// keeps the empty space beside the window controls draggable. Collapses in
+/// fullscreen and is a no-op on non-macOS platforms.
+class MacWindowPage extends StatelessWidget {
+  const MacWindowPage({super.key, required this.child, this.color});
+  final Widget child;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isMac) return child;
+    return ValueListenableBuilder<bool>(
+      valueListenable: MacWindow.fullScreen,
+      builder: (context, fullScreen, content) {
+        final bar = color ?? Theme.of(context).scaffoldBackgroundColor;
+        return Column(
+          children: [
+            if (!fullScreen)
+              ColoredBox(
+                key: const ValueKey('mac-window-titlebar'),
+                color: bar,
+                child: const MacTitleRow(child: SizedBox.shrink()),
+              ),
+            Expanded(key: const ValueKey('mac-window-body'), child: content!),
+          ],
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+class MacPageTransitionsBuilder extends PageTransitionsBuilder {
+  const MacPageTransitionsBuilder();
+  static const _fallback = CupertinoPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final page = route.isFirst ? child : MacWindowPage(child: child);
+    return _fallback.buildTransitions(route, context, animation, secondaryAnimation, page);
+  }
+}
+
 // EditableText explicitly re-enables scrollbars on multiline fields when
 // copying the inherited behavior. Suppress them at the builder instead.
 class MacScrollBehavior extends MaterialScrollBehavior {
@@ -126,12 +260,8 @@ class MacScrollBehavior extends MaterialScrollBehavior {
 
 InputDecoration macSearch(BuildContext context, String hint, {Widget? clear}) {
   final p = context.palette;
-  final outline = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(8),
-    borderSide: BorderSide(color: p.tabSelectedBorder),
-  );
   const iconBox = BoxConstraints(minWidth: 32, minHeight: 32);
-  return InputDecoration(
+  return floatField(context, InputDecoration(
     isDense: true,
     counterText: '',
     hintText: hint,
@@ -141,12 +271,7 @@ InputDecoration macSearch(BuildContext context, String hint, {Widget? clear}) {
     suffixIcon: clear,
     suffixIconConstraints: iconBox,
     contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-    filled: true,
-    fillColor: p.card,
-    border: outline,
-    enabledBorder: outline,
-    focusedBorder: outline.copyWith(borderSide: BorderSide(color: p.link, width: 2)),
-  );
+  ));
 }
 
 class MacEmpty extends StatelessWidget {

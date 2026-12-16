@@ -1,11 +1,15 @@
 import Cocoa
 import FlutterMacOS
+import WebKit
 
 let productName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
 
 @main
 enum Modori {
   static func main() {
+    if CommandLine.arguments.contains("--verify-alerts") {
+      exit(MacAlerts.runSelfTest() ? 0 : 1)
+    }
     ProcessInfo.processInfo.processName = productName
     let app = NSApplication.shared
     let delegate = AppDelegate()
@@ -76,9 +80,12 @@ final class AppDelegate: FlutterAppDelegate {
       edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
     }
     shortcut(edit, "명령 열기", "/", "commands")
+    shortcut(edit, "메시지 입력", "l", "focusComposer")
     let view = menu("보기")
     shortcut(view, "방 이동…", "k", "rooms")
     shortcut(view, "사이드바 토글", "b", "toggleSidebar")
+    shortcut(view, "오른쪽 칸 토글", "b", "toggleProfilePanel")
+    view.items.last?.keyEquivalentModifierMask = [.command, .option]
     shortcut(view, "새로고침", "r", "refresh")
     shortcut(view, "대화 맨 위로", String(UnicodeScalar(NSUpArrowFunctionKey)!), "top")
     shortcut(view, "대화 맨 아래로", String(UnicodeScalar(NSDownArrowFunctionKey)!), "bottom")
@@ -92,11 +99,27 @@ final class AppDelegate: FlutterAppDelegate {
     NSApp.mainMenu = bar
   }
 
+  private func isInsideWebView(_ responder: NSResponder?) -> Bool {
+    var current = responder as? NSView
+    while let view = current {
+      if view is WKWebView { return true }
+      current = view.superview
+    }
+    return false
+  }
+
   @objc private func dispatchShortcut(_ sender: NSMenuItem) {
     guard let action = sender.representedObject as? String else { return }
     if let input = window.firstResponder as? NSTextInputClient, input.hasMarkedText() { return }
     if !window.isVisible { showWindow() }
-    desktop.invokeMethod(action, arguments: nil)
+    desktop.invokeMethod(action, arguments: nil) { [weak self] result in
+      guard let self, action == "focusComposer", result as? Bool == true else { return }
+      if self.isInsideWebView(self.window.firstResponder),
+         let flutterView = self.window.contentViewController?.view {
+        self.window.makeFirstResponder(flutterView)
+        self.desktop.invokeMethod("refocusComposer", arguments: nil)
+      }
+    }
   }
   @objc private func showWindow() { window.reveal() }
 

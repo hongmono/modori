@@ -7,31 +7,43 @@ import 'package:modori/core/product.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
-import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/task_attention.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
-import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/domain/conversations.dart' show OwnerReads;
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/library/presentation/library.dart';
 import 'package:modori/features/navigation/presentation/arrange_list.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
+import 'package:modori/features/navigation/presentation/sidebar_row.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
 import 'package:modori/features/spaces/presentation/space_settings.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 
+import 'package:modori/features/navigation/presentation/channel_glyph.dart';
 import 'package:modori/features/navigation/presentation/channel_links.dart';
+import 'package:modori/features/navigation/presentation/channel_look.dart';
 
 import 'package:modori/features/settings/presentation/extensions.dart';
 
-List<String> desktopChannels(AppState app) => ['chat', for (final link in channelLinks(app)) link.id];
+const _tasks = (id: 'tasks', title: '작업');
+const _alerts = 'alerts';
+
+/// In sidebar order, for the number shortcuts.
+List<String> desktopChannels(AppState app) => [
+  'chat',
+  if (app.assistant.value.tasks) _tasks.id,
+  if (app.assistant.value.alerts) _alerts,
+  for (final link in channelLinks(app)) link.id,
+];
 
 void openChannel(BuildContext context, String id, {VoidCallback? dismiss}) {
   final app = readApp(context);
-  final kind = channelLinks(app).where((link) => link.id == id).firstOrNull?.kind;
-  if (kind == 'tasks') {
+  if (id == _tasks.id && app.assistant.value.tasks) {
     app.selectTab(AppTab.tasks);
   } else {
     app.chat.openRoom(id);
@@ -45,14 +57,13 @@ void openLibrary(BuildContext context, bool memories, VoidCallback? dismiss) {
   final screen = LibraryScreen(api: s.repository as LibraryApi, memories: memories);
   dismiss?.call();
   if (!isMac) s.goHome();
-  s.container
-      .read(outsideChannelProvider.notifier)
-      .show(
-        () => isMac
-            ? macSheet(nav.context, (_) => screen, width: 720)
-            : nav.push<void>(MaterialPageRoute(builder: (_) => DrawerDestination(child: screen))),
-      );
+  isMac
+      ? macSheet(nav.context, (_) => screen, width: 720)
+      : nav.push<void>(MaterialPageRoute(builder: (_) => DrawerDestination(child: screen)));
 }
+
+/// The Mac sidebar floats as one panel inside the window.
+const macSidebarRadius = 18.0;
 
 class Sidebar extends ConsumerWidget {
   const Sidebar({super.key, this.onPicked, this.onDismiss});
@@ -67,10 +78,10 @@ class Sidebar extends ConsumerWidget {
     ref.watch(chatProvider.select((c) => (c.roomId, c.directory, c.seen)));
 
     final s = readApp(context);
+    final waiting = waitingTasks(context, ref);
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final compact = isMac || !_drawer && MediaQuery.sizeOf(context).height < 480;
-    final title = t.bodyLarge!.copyWith(fontSize: isMac ? 13.5 : 17, fontWeight: _drawer && !isMac ? FontWeight.w700 : FontWeight.w400);
     final sub = t.bodySmall!.copyWith(color: p.textMuted);
 
     final api = s.repository;
@@ -81,75 +92,58 @@ class Sidebar extends ConsumerWidget {
       onTap: () => openLibrary(context, memories, onPicked),
     );
 
-    Widget badgedIcon(String id, Widget icon) {
-      final unread = s.chat.channelUnreadCount(id);
-      return Badge(
-        isLabelVisible: unread > 0,
-        label: s.repository is OwnerReads ? Text(unread > 99 ? '99+' : '$unread') : null,
-        backgroundColor: isMac ? p.link : p.accent,
-        child: icon,
-      );
-    }
-
     void editAssistant() {
       final nav = Navigator.of(context);
       onPicked?.call();
-      s.container
-          .read(outsideChannelProvider.notifier)
-          .show(
-            () => isMac
-                ? macSheet(nav.context, (_) => const ProfileEditor(), width: 620)
-                : nav.push<void>(MaterialPageRoute(builder: (_) => const ProfileEditor())),
-          );
+      showProfile(nav.context);
     }
 
-    Widget channel(Channel c, {String? kind}) {
-      final active = kind == 'tasks' ? s.tab == AppTab.tasks : s.tab == AppTab.chat && (s.chat.activeChannel?.id ?? s.chat.roomId) == c.id;
-      final look = context.assistant.extensionFor(c.id)?['icon'];
-      final picture = extensionPicture(look);
-      final icon = c.isForum
-          ? extensionSymbol(look) ?? Symbols.forum
-          : extensionSymbol(look) ?? switch (kind) {
-              'tasks' => Symbols.checklist,
-              'screen' => Symbols.dashboard,
-              'alerts' => Symbols.notifications,
-              _ => Symbols.tag,
-            };
-      final shape = isMac
-          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))
-          : StadiumBorder(side: BorderSide(color: active ? p.tabSelectedBorder : Colors.transparent));
-      return Material(
-        key: ValueKey('channel-${c.id}'),
-        color: active ? p.selected : Colors.transparent,
-        shape: shape,
-        child: ListTile(
-          shape: shape,
-          dense: compact,
-          minTileHeight: isMac
-              ? 34
-              : compact
-              ? 42
-              : null,
-          minVerticalPadding: compact ? 2 : null,
-          leading: badgedIcon(
-            c.id,
-            c.id == 'chat'
-                ? Character.profile(size: isMac ? 24 : 30)
-                : picture != null
-                ? ExtensionPicture(picture, size: isMac ? 18 : 22)
-                : Icon(icon, color: active ? p.accent : p.textMuted, size: isMac ? 18 : 22),
-          ),
-          minLeadingWidth: isMac ? 18 : 22,
-          horizontalTitleGap: isMac ? 9 : 12,
-          title: Text(
-            c.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: active ? title.copyWith(fontWeight: FontWeight.w700) : title,
-          ),
-          onTap: () => openChannel(context, c.id, dismiss: onPicked),
-          onLongPress: c.id == 'chat' && s.repository is ProfileApi ? editAssistant : null,
-        ),
+    void mainMenu(Offset? at) {
+      final profile = s.repository is ProfileApi;
+      if (!s.chat.supportsLooks) {
+        if (profile) editAssistant();
+        return;
+      }
+      rowMenu(context, s.chat.mainTitle, at: at, [
+        (decorateItem.$2, decorateItem.$3, () => editChannelLook(context, 'chat')),
+        if (profile) ('비서 프로필', Symbols.face, editAssistant),
+      ]);
+    }
+
+    Widget channel(String id, String name, String kind, {VoidCallback? onLongPress}) {
+      final main = id == 'chat';
+      final active = kind == 'tasks' ? s.tab == AppTab.tasks : s.tab == AppTab.chat && (s.chat.activeChannel?.id ?? s.chat.roomId) == id;
+      final icon = s.chat.look(id)?.icon;
+      Widget? glyph;
+      if (!main || icon != null) {
+        glyph = ChannelGlyph(
+          icon,
+          size: SidebarRow.slot,
+          color: active ? p.accent : p.text,
+          fallback: defaultGlyph(s, id, kind: kind, size: SidebarRow.slot, color: active ? p.accent : p.textMuted),
+        );
+        if (icon != null && s.boards.summary(id)?.pinned == true) glyph = PinnedMark(child: glyph);
+      }
+      return SidebarRow(
+        key: ValueKey('${kind == 'space' ? 'space' : 'channel'}-$id'),
+        title: name,
+        glyph: glyph,
+        active: active,
+        compact: compact,
+        bold: _drawer && !isMac,
+        unread: s.chat.channelUnreadCount(id),
+        counted: s.repository is OwnerReads,
+        trailing: kind == 'tasks' && waiting > 0
+            ? Semantics(
+                label: waitingTasksLabel(waiting),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: CircleAvatar(key: const ValueKey('task-dot'), radius: 4, backgroundColor: p.needsInput),
+                ),
+              )
+            : null,
+        onTap: () => openChannel(context, id, dismiss: onPicked),
+        onLongPress: main && !isMac && (s.chat.supportsLooks || s.repository is ProfileApi) ? () => mainMenu(null) : onLongPress,
       );
     }
 
@@ -157,9 +151,10 @@ class Sidebar extends ConsumerWidget {
     final ids = links.map((e) => e.id).toList();
     final byId = {for (final link in links) link.id: link};
     final channels = {for (final c in s.chat.channels) c.id: c};
-    final main = Channel('chat', context.assistant.name, isForum: false);
+    final main = channel('chat', s.chat.mainTitle, 'main');
+    final shortcuts = desktopChannels(s);
     Widget hint(String id, Widget child) {
-      final index = id == 'chat' ? 1 : ids.indexOf(id) + 2;
+      final index = shortcuts.indexOf(id) + 1;
       return isDesktop && index <= 9 ? Tooltip(message: shortcutHint('이동', '$index'), child: child) : child;
     }
 
@@ -170,14 +165,17 @@ class Sidebar extends ConsumerWidget {
       }
       final nav = Navigator.of(context);
       onPicked?.call();
-      s.container
-          .read(outsideChannelProvider.notifier)
-          .show(
-            () => isMac
-                ? macSheet(nav.context, (_) => const ExtensionsScreen(), width: 620)
-                : nav.push<void>(MaterialPageRoute(builder: (_) => const DrawerDestination(child: ExtensionsScreen()))),
-          );
+      isMac
+          ? macSheet(nav.context, (_) => const ExtensionsScreen(), width: 620)
+          : nav.push<void>(MaterialPageRoute(builder: (_) => const DrawerDestination(child: ExtensionsScreen())));
     }
+
+    void rowOptions(String id, String title, Offset? at) => s.chat.supportsLooks
+        ? rowMenu(context, title, at: at, [
+            (decorateItem.$2, decorateItem.$3, () => editChannelLook(context, id)),
+            (context.assistant.unified ? '채널 관리' : '채널 배치', Symbols.tune, manage),
+          ])
+        : manage();
 
     Widget entries() => ArrangeList(
       ids: ids,
@@ -187,48 +185,32 @@ class Sidebar extends ConsumerWidget {
         final space = s.boards.summary(id);
         if (space != null) {
           spaceMenu(context, space, onArchived: onPicked, at: at);
-        } else if (channels[id] != null && !const {'alerts', 'design'}.contains(id)) {
+        } else if (channels[id] != null && id != 'design') {
           channelMenu(context, channels[id]!, at: at);
         } else {
-          manage();
+          rowOptions(id, byId[id]!.title, at);
         }
       },
       item: (id) {
         final link = byId[id]!;
-        if (link.kind != 'space') return hint(id, channel(Channel(id, link.title, isForum: link.kind == 'forum'), kind: link.kind));
-        final space = s.boards.summary(id);
-        return hint(
-          id,
-          ListTile(
-            key: ValueKey('space-$id'),
-            shape: isMac ? null : const StadiumBorder(),
-            dense: compact,
-            selected: s.chat.roomId == id && s.tab == AppTab.chat,
-            selectedTileColor: p.selected,
-            selectedColor: p.text,
-            leading: badgedIcon(
-              id,
-              Icon(space?.pinned == true ? Symbols.push_pin : Symbols.dashboard, size: isMac ? 18 : 21, color: p.textMuted),
-            ),
-            title: Text(link.title, style: title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => openChannel(context, id, dismiss: onPicked),
-          ),
-        );
+        return hint(id, channel(id, link.title, link.kind));
       },
     );
 
     final navigation = <Widget>[
-      hint(
-        'chat',
-        isMac
-            ? MacRow(
-                secondary: (at) {
-                  if (s.repository is ProfileApi) editAssistant();
-                },
-                child: channel(main),
-              )
-            : channel(main),
-      ),
+      hint('chat', isMac ? MacRow(secondary: mainMenu, child: main) : main),
+      if (context.assistant.tasks)
+        () {
+          final row = channel(_tasks.id, _tasks.title, 'tasks');
+          return hint(_tasks.id, isMac ? MacRow(child: row) : row);
+        }(),
+      if (context.assistant.alerts)
+        () {
+          final title = context.assistant.alertsTitle;
+          void options([Offset? at]) => rowOptions(_alerts, title, at);
+          final row = channel(_alerts, title, 'alerts', onLongPress: isMac ? null : options);
+          return hint(_alerts, isMac ? MacRow(secondary: options, child: row) : row);
+        }(),
       if (ids.isNotEmpty || s.boards.supportsSpaces || context.assistant.unified)
         ExpansionTile(
           key: const PageStorageKey('channels-heading'),
@@ -256,7 +238,7 @@ class Sidebar extends ConsumerWidget {
           children: [entries()],
         ),
       if (canOpenAutomations(context.assistant, api)) ...[
-        const Divider(height: 22),
+        const SizedBox(height: 22),
         library(false),
         if (context.assistant.library) library(true),
       ],
@@ -264,7 +246,9 @@ class Sidebar extends ConsumerWidget {
     if (isMac) {
       return Material(
         key: const ValueKey('sidebar'),
-        color: _drawer ? p.sidebar : Colors.transparent,
+        color: p.sidebar,
+        borderRadius: BorderRadius.circular(macSidebarRadius),
+        clipBehavior: Clip.antiAlias,
         child: FocusTraversalGroup(
           child: ListTileTheme(
             data: ListTileThemeData(
@@ -279,31 +263,21 @@ class Sidebar extends ConsumerWidget {
             ),
             child: Column(
               children: [
-                MacTitleRow(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: IconButton(
-                        key: const ValueKey('sidebar-menu'),
-                        tooltip: '사이드바 숨기기  ⌘B',
-                        onPressed: onDismiss ?? onPicked ?? s.settings.toggleSidebar,
-                        icon: const Icon(Symbols.dock_to_left, size: 20),
-                      ),
+                const MacTitleRow(child: SizedBox.shrink()),
+                Expanded(
+                  child: ScrollEdge(
+                    color: p.sidebar,
+                    bottom: true,
+                    child: ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      children: [
+                        ...navigation,
+                        if (s.chat.chatError != null)
+                          TextButton.icon(onPressed: s.chat.syncChat, icon: const Icon(Symbols.refresh), label: const Text('다시 연결')),
+                      ],
                     ),
                   ),
                 ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    children: [
-                      ...navigation,
-                      if (s.chat.chatError != null)
-                        TextButton.icon(onPressed: s.chat.syncChat, icon: const Icon(Symbols.refresh), label: const Text('다시 연결')),
-                    ],
-                  ),
-                ),
-                const Divider(),
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: MacRow(
@@ -331,7 +305,7 @@ class Sidebar extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    const Character.profile(size: 32),
+                    const Character.profile(size: 32, still: true),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -345,20 +319,15 @@ class Sidebar extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
-                Divider(height: 1, color: p.line),
               ],
             ),
           )
         : Align(
             alignment: Alignment.centerLeft,
-            child: Container(
+            child: FloatSurface(
+              child: Container(
               height: 46,
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: ShapeDecoration(
-                color: p.circle,
-                shape: StadiumBorder(side: BorderSide(color: p.circle == p.sidebar ? p.line : Colors.transparent)),
-                shadows: [BoxShadow(color: p.shadow, blurRadius: 12, offset: const Offset(0, 2))],
-              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -377,6 +346,7 @@ class Sidebar extends ConsumerWidget {
                 ],
               ),
             ),
+            ),
           );
 
     return Material(
@@ -386,7 +356,11 @@ class Sidebar extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: ListView(
+            child: ScrollEdge(
+              color: p.sidebar,
+              bottom: true,
+              extent: 28,
+              child: ListView(
               padding: EdgeInsets.fromLTRB(14, (compact ? 4 : 10) + MediaQuery.paddingOf(context).top, 14, compact ? 4 : 16),
               children: [
                 top,
@@ -399,6 +373,7 @@ class Sidebar extends ConsumerWidget {
                   ),
                 ...navigation,
               ],
+            ),
             ),
           ),
           if (!compact)

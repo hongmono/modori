@@ -61,7 +61,7 @@ impl Store {
         Ok(rooms)
     }
     pub fn directory(&self, engine: bool) -> Result<V> {
-        let rooms = self.rooms()?;
+        let mut rooms = self.rooms()?;
         if engine {
             return Ok(json!({"rooms":rooms}));
         }
@@ -119,7 +119,16 @@ impl Store {
                 c["title"] = json!(l)
             }
         }
-        Ok(json!({"rooms":rooms,"channels":channels}))
+        // A channel with a single room is the same row and header to the owner.
+        for r in &mut rooms {
+            if r["forum"].is_null()
+                && r["id"] != "chat"
+                && let Some(l) = pref(r).and_then(|p| p["label"].as_str())
+            {
+                r["title"] = json!(l)
+            }
+        }
+        Ok(json!({"rooms":rooms,"channels":channels,"looks":self.looks()?}))
     }
     pub fn page(&self, room: &str, before: i64) -> Result<V> {
         positive(&json!(before))?;
@@ -148,9 +157,12 @@ impl Store {
         check((0..=9007199254740991).contains(&cursor), 400)?;
         let mut events = vec![];
         if since.is_some() {
+            // The feed can be turned off after an alert was queued and before a device fetched it.
+            let skipped = if engine { json!([]) } else { json!(self.quiet) };
             for row in self.rows(
-                "SELECT seq,data FROM deliveries WHERE audience=? AND seq>? ORDER BY seq LIMIT 100",
-                params![if engine { "engine" } else { "phone" }, cursor],
+                "SELECT seq,data FROM deliveries WHERE audience=? AND seq>?
+ AND coalesce(json_extract(data,'$.channelId'),'') NOT IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT 100",
+                params![if engine { "engine" } else { "phone" }, cursor, skipped],
             )? {
                 let mut e = parse(&row)?;
                 cursor = n(&row["seq"]);
@@ -184,7 +196,14 @@ impl Store {
                     .iter()
                     .map(|r| {
                         let count = n(&r["unreadCount"]);
-                        json!({"id":r["id"],"readSeq":r["readSeq"],"unreadCount":count,"badgeCount":if r["forum"].is_null(){count}else{count.min(1)}})
+                        let badge = if self.quiet.contains(s(&r["id"])) {
+                            0
+                        } else if r["forum"].is_null() {
+                            count
+                        } else {
+                            count.min(1)
+                        };
+                        json!({"id":r["id"],"readSeq":r["readSeq"],"unreadCount":count,"badgeCount":badge})
                     })
                     .collect(),
             )
@@ -539,7 +558,7 @@ impl Store {
                         || cmd == "send"
                             && (room == "chat"
                                 || flag(&result["question"])
-                                || flag(&self.c.channel(room)["notify"]))))
+                                || self.notifies(room))))
         {
             let _ = self.rpc("notify", json!({"id":result["id"],"read":cmd=="read"}));
         }
@@ -709,7 +728,7 @@ impl Store {
         )?;
         if engine {
             self.stop(room, None)?;
-            if room == "chat" || question || flag(&self.c.channel(room)["notify"]) {
+            if room == "chat" || question || self.notifies(room) {
                 self.emit(
                     "phone",
                     json!({"channelId":room,"messageId":id,"messageSeq":seq,"question":question}),

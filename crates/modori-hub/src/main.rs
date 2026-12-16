@@ -16,6 +16,8 @@ mod engine;
 mod extensions;
 mod http;
 mod library;
+mod looks;
+mod peer;
 mod plugin;
 mod profile;
 mod screens;
@@ -23,7 +25,10 @@ mod setup;
 mod spaces;
 #[cfg(unix)]
 mod supervisor;
+mod tailnet;
 mod update;
+mod widget_art;
+mod widgets;
 
 const SLUG: &str = env!("BRAND_SLUG");
 const PRODUCT: &str = env!("BRAND_NAME_EN");
@@ -198,7 +203,8 @@ impl Config {
         };
         let mut channels = vec![json!({"id":"chat","title":profile.name,"kind":"chat"})];
         let mut extensions: Vec<V> = Vec::new();
-        for ext in items(&settings["extensions"]) {
+        let builtin = extensions::builtin_alerts(&settings);
+        for ext in items(&settings["extensions"]).iter().chain(&builtin) {
             let mut ext = ext.clone();
             ensure!(
                 valid_id(s(&ext["id"])) && !extensions.iter().any(|x| x["id"] == ext["id"]),
@@ -325,6 +331,9 @@ struct Store {
     activity: plugin::Activity,
     services: V,
     screen_hashes: screens::Hashes,
+    widget_push: widgets::Signal,
+    widget_requests: std::collections::HashMap<String, i64>,
+    quiet: std::collections::HashSet<String>,
 }
 impl std::ops::Deref for Store {
     type Target = Connection;
@@ -361,6 +370,9 @@ impl Store {
             activity: Default::default(),
             services: json!([]),
             screen_hashes: Default::default(),
+            widget_push: Default::default(),
+            widget_requests: Default::default(),
+            quiet: Default::default(),
         };
         if !st.c.dev {
             st.screen_hashes = st.screen_signatures();
@@ -369,6 +381,10 @@ impl Store {
         }
         if st.plugin.is_some() {
             st.refresh()?
+        }
+        // A broken preference file must not keep the hub from starting.
+        if st.sync_quiet().is_err() {
+            eprintln!("extension settings unavailable");
         }
         Ok(st)
     }
@@ -446,6 +462,7 @@ struct Hub {
     wake: tokio::sync::watch::Sender<u64>,
     writes: Arc<tokio::sync::RwLock<()>>,
     running: Arc<std::sync::atomic::AtomicBool>,
+    tailnet: Arc<tailnet::Tailnet>,
 }
 impl Hub {
     async fn run<T: Send + 'static>(
@@ -507,6 +524,7 @@ async fn main() -> Result<()> {
                 wake: tokio::sync::watch::channel(0).0,
                 writes: Default::default(),
                 running: Default::default(),
+                tailnet: Arc::new(tailnet::Tailnet::new(setup::tailscale)),
             };
             http::serve(hub).await
         }

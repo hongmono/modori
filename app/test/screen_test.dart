@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/features/screens/catalog.dart';
 
 import 'dart:convert';
@@ -38,12 +39,12 @@ void main() {
       addTearDown(() => t.binding.setSurfaceSize(null));
       final api = Ledger(), revision = ValueNotifier(0);
       await t.pumpWidget(
-        MaterialApp(
+        ProviderScope(child: MaterialApp(
           theme: buildTheme(size.width == 340 ? Brightness.dark : Brightness.light),
           home: Scaffold(
             body: ChannelScreen(id: 'ledger', title: '가계부', server: '', api: api, revision: revision, onMenu: () {}),
           ),
-        ),
+        )),
       );
       await t.pumpAndSettle();
       expect(find.text('점심'), findsOneWidget);

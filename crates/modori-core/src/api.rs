@@ -310,6 +310,21 @@ impl Hub {
     pub async fn upload_avatar(&self, file: Upload) -> Result<String> {
         crate::media::avatar(&self.0, file).await
     }
+    /// Returns the picture to save with `update_channel`, as JSON.
+    pub async fn upload_icon(&self, file: Upload) -> Result<String> {
+        crate::media::icon(&self.0, file).await
+    }
+    pub async fn update_channel(&self, id: String, body: String) -> Result<()> {
+        let h = &self.0;
+        h.request(
+            h.url(&["channels", &id])?,
+            Some(serde_json::from_str(&body)?),
+            200,
+            false,
+        )
+        .await?;
+        Ok(())
+    }
     pub async fn character(&self, body: Option<String>) -> Result<String> {
         let h = &self.0;
         let change = body.as_deref().map(serde_json::from_str).transpose()?;
@@ -456,6 +471,12 @@ impl AttachmentStream {
             .map_err(|e| e.without_url())?
             .map(|bytes| bytes.to_vec()))
     }
+}
+
+/// Why the renderer must not be given this file, or null if it may try.
+pub fn check_rive(bytes: Vec<u8>) -> Option<String> {
+    let code = modori_protocol::rive::check(&bytes).err()?;
+    crate::media::refusal(code).map(str::to_owned)
 }
 
 pub async fn verify_release(path: String, expected: String) -> Result<()> {

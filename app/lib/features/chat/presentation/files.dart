@@ -11,6 +11,7 @@ import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
@@ -103,13 +104,9 @@ class AttachmentBundle extends StatelessWidget {
     for (final file in files) {
       ((file['contentType'] as String).startsWith('image/') ? images : docs).add(file);
     }
-    final p = context.palette;
-    final grouped = docs.isNotEmpty && files.length > 1;
     final album = images.length > 1;
     return Container(
       constraints: album ? null : const BoxConstraints(maxWidth: 292),
-      padding: grouped && !album ? const EdgeInsets.all(8) : EdgeInsets.zero,
-      decoration: grouped ? BoxDecoration(color: p.botBubble, borderRadius: BorderRadius.circular(22)) : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -120,11 +117,9 @@ class AttachmentBundle extends StatelessWidget {
             Attachment(images.single, server, photoAnchor: photoAnchor, localPhoto: localPhotos.firstOrNull),
           for (final (i, file) in docs.indexed)
             Padding(
-              padding: album
-                  ? EdgeInsets.fromLTRB(8, 6, 8, i == docs.length - 1 ? 8 : 0)
-                  : EdgeInsets.only(top: i == 0 && images.isEmpty ? 0 : 6),
+              padding: EdgeInsets.only(top: i == 0 && images.isEmpty ? 0 : 10),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: grouped ? 276 : 292),
+                constraints: const BoxConstraints(maxWidth: 292),
                 child: Attachment(file, server, key: i < fileAnchors.length ? fileAnchors[i] : null),
               ),
             ),
@@ -236,7 +231,7 @@ class Attachment extends StatelessWidget {
         RegExp(r'\.(txt|md|csv|log|json|ya?ml|xml|tsv)$', caseSensitive: false).hasMatch(name);
     final preview = file['htmlPreview'] as Json?;
     final header = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
         children: [
           Icon(
@@ -247,7 +242,7 @@ class Attachment extends StatelessWidget {
                 : text
                 ? Icons.description_outlined
                 : Icons.insert_drive_file_outlined,
-            color: p.link,
+            color: p.text,
             size: 22,
           ),
           const SizedBox(width: 9),
@@ -266,23 +261,18 @@ class Attachment extends StatelessWidget {
       ),
     );
     final available = file['id'] != null;
-    return Material(
-      color: p.card,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-        side: BorderSide(color: p.text.withValues(alpha: .27)),
-      ),
+    if (html && available) {
+      return HtmlCard(
+        url: url,
+        title: preview?['title'] ?? name,
+        size: size,
+        summary: preview?['summary'] ?? length,
+        thumbnail: preview?['thumbnail'] == null ? null : fileUri(server, preview!['thumbnail']),
+      );
+    }
+    return SoftCard(
       child: available && audioAttachment(type, name)
           ? AudioClip(url, name, type, key: ValueKey(url))
-          : html && available
-          ? HtmlCard(
-              url: url,
-              title: preview?['title'] ?? name,
-              size: size,
-              summary: preview?['summary'] ?? length,
-              thumbnail: preview?['thumbnail'] == null ? null : fileUri(server, preview!['thumbnail']),
-            )
           : InkWell(
               onTap: !available
                   ? null

@@ -1,0 +1,305 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:modori/core/domain/models.dart';
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/app_state.dart';
+import 'package:modori/features/chat/presentation/character.dart';
+import 'package:modori/features/chat/presentation/message.dart';
+import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/settings/presentation/profile.dart';
+import 'package:modori/features/tasks/domain/tasks.dart';
+
+import 'conversations_test.dart' show ChatHub;
+import 'kanban_test.dart' show sample;
+import 'profile_screen_test.dart' show PersonalHub;
+import 'support/fake_hub.dart';
+
+class _WorkHub extends ChatHub implements SessionApi {
+  int reads = 0;
+  @override
+  Future<List<Task>> tasks() async => [];
+  @override
+  Future<SessionSnapshot> sessions() async {
+    reads++;
+    return (
+      rows: [
+        for (var i = 1; i <= 4; i++) sample('run$i', SessionState.working, minutes: i * 10),
+        sample('ask', SessionState.needsInput),
+      ],
+      disconnected: <String>{},
+      archivedIds: <String>{},
+    );
+  }
+
+  void work(String? status) => contract['rooms'].firstWhere((r) => r['id'] == 'chat').addAll({'typing': status != null, 'status': status});
+}
+
+void main() {
+  final header = find.byType(CharacterHeader);
+  final panel = find.byKey(const ValueKey('profile-panel'));
+  final toggle = find.byKey(const ValueKey('profile-panel-toggle'));
+  final inChat = find.descendant(of: find.byType(ListView), matching: find.byKey(const ValueKey('progress-pill')));
+  final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+  for (final size in [const Size(390, 844), const Size(880, 920)]) {
+    testWidgets('face follows the reader without moving the text at $size', (t) async {
+      final app = await pumpApp(t, size, hub: ChatHub()..fillChat(40));
+      expect(t.getSize(header).width, 76);
+      expect(t.getRect(header).center.dx, greaterThan(size.width / 2 - 1));
+      final list = find.byKey(const PageStorageKey('chat'));
+      final position = t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
+      final gesture = await t.startGesture(t.getCenter(list));
+      await gesture.moveBy(const Offset(0, 30));
+      await t.pump();
+      var last = 76.0;
+      for (var i = 0; i < 12; i++) {
+        final tile = find.byWidgetPredicate((w) => w is MessageTile && w.message.id == 'm36');
+        final before = t.getTopLeft(tile).dy, offset = position.pixels;
+        await gesture.moveBy(const Offset(0, 12));
+        await t.pump();
+        expect(t.getTopLeft(tile).dy - before, closeTo(position.pixels - offset, .01));
+        final now = t.getSize(header).width;
+        expect(now, lessThanOrEqualTo(last));
+        expect(last - now, lessThan(8));
+        last = now;
+      }
+      expect(last, 34);
+      await gesture.up();
+      await t.pumpAndSettle();
+      app.chat.openRoom('walk');
+      await t.pumpAndSettle();
+      expect(header, findsNothing);
+      app.goHome();
+      await t.pumpAndSettle();
+      await t.drag(list, const Offset(0, -900));
+      await t.pumpAndSettle();
+      expect(t.getSize(header).width, 76);
+    });
+  }
+
+  testWidgets('a conversation barely longer than the window keeps its large face and its end', (t) async {
+    await pumpApp(t, const Size(390, 844), hub: ChatHub()..fillChat(17));
+    final list = find.byKey(const PageStorageKey('chat'));
+    final position = t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
+    expect(position.maxScrollExtent, inExclusiveRange(0, 148));
+    position.jumpTo(position.maxScrollExtent);
+    final end = position.pixels;
+    await t.pumpAndSettle();
+    expect(position.pixels, end);
+    expect(t.getSize(header).width, 76);
+    expect(
+      t.getTopLeft(find.byWidgetPredicate((w) => w is MessageTile && w.message.id == 'm1')).dy,
+      greaterThan(t.getBottomLeft(header).dy),
+    );
+  });
+
+  testWidgets('keyboard and short windows start small', (t) async {
+    await pumpApp(t, const Size(390, 844), hub: ChatHub()..fillChat(20));
+    t.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await t.pumpAndSettle();
+    expect(t.getSize(header).width, 34);
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(t.getSize(header).width, 76);
+    setSize(t, const Size(920, 410));
+    await t.pumpAndSettle();
+    expect(t.getSize(header).width, 34);
+  });
+
+  for (final (platform, size) in [
+    (TargetPlatform.android, const Size(390, 844)),
+    (TargetPlatform.macOS, const Size(900, 760)),
+    (TargetPlatform.macOS, const Size(1400, 800)),
+  ]) {
+    testWidgets('the face reads as the assistant and opens the profile at $size', (t) async {
+      final semantics = t.ensureSemantics();
+      final hub = PersonalHub()..fillChat(3);
+      final app = await pumpApp(t, size, hub: hub);
+      app.assistant.value = await hub.assistant();
+      await t.pumpAndSettle();
+      final face = find.byKey(const ValueKey('assistant-face'));
+      expect(
+        t.getSemantics(face),
+        matchesSemantics(label: '루나', isButton: true, hasTapAction: true, hasFocusAction: true, isFocusable: true, onTapHint: '프로필 편집'),
+      );
+      await t.tap(face);
+      await t.pumpAndSettle();
+      expect(find.byType(ProfileEditor), findsOneWidget);
+      semantics.dispose();
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('the Mac panel shows current work, pushes the chat and remembers its choice', (t) async {
+    final hub = _WorkHub()
+      ..fillChat(30)
+      ..work('앱 화면 확인 중');
+    final app = await pumpApp(t, const Size(1280, 800), hub: hub);
+    expect(panel, findsOneWidget);
+    expect(t.getSize(header).width, 132);
+    expect(t.getRect(header).center.dx, closeTo(t.getRect(panel).center.dx, .5));
+    expect(find.descendant(of: panel, matching: find.text('앱 화면 확인 중')), findsOneWidget);
+    expect(t.getRect(find.byKey(const ValueKey('progress-pill'))).center.dx, closeTo(t.getRect(panel).center.dx, 1));
+    expect(inChat, findsNothing);
+    // Full width conversation beside the panel.
+    expect(t.getSize(find.byKey(const ValueKey('mac-workspace'))).width, greaterThanOrEqualTo(760));
+    // The one waiting for the owner leads, and no more than four are listed.
+    final rows = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('panel-work-'));
+    expect(rows, findsNWidgets(4));
+    expect(find.descendant(of: rows.first, matching: find.text('확인 필요')), findsOneWidget);
+    expect(find.descendant(of: rows.at(1), matching: find.textContaining('째')), findsOneWidget);
+
+    final list = t.getRect(rows.first);
+    hub.work(null);
+    app.chat.directory = await hub.directory();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('progress-pill')), findsNothing);
+    expect(t.getRect(rows.first), list);
+    hub.work('앱 화면 확인 중');
+    app.chat.directory = await hub.directory();
+    await t.pumpAndSettle();
+
+    // One face throughout, with no jump in either direction or on reversal.
+    final tile = find.byType(MessageTile).first;
+    Future<void> follow() async {
+      var rect = t.getRect(header);
+      var width = t.getSize(tile).width;
+      for (var i = 0; i < 40; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        expect(header, findsOneWidget);
+        final next = t.getRect(header);
+        expect((next.center - rect.center).distance, lessThan(90));
+        expect(t.getSize(tile).width, closeTo(width, .01), reason: 'the text must not reflow');
+        width = t.getSize(tile).width;
+        rect = next;
+      }
+    }
+
+    await t.tap(toggle);
+    await t.pump();
+    await follow();
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(app.prefs.getBool('profilePanel'), isFalse);
+    expect(t.getSize(header).width, 76);
+    expect(t.getRect(header).center.dx, closeTo(t.getRect(find.byKey(const ValueKey('mac-workspace'))).center.dx, .5));
+    expect(inChat, findsOneWidget);
+
+    await t.tap(toggle);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 16));
+    await t.pump(const Duration(milliseconds: 32));
+    await t.tap(toggle);
+    await t.pump();
+    await follow();
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+
+    // The shortcut shares the preference.
+    await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(app.settings.sidebarOpen, isTrue);
+
+    await t.tap(rows.first);
+    await t.pumpAndSettle();
+    expect(app.tab, AppTab.tasks);
+    expect(app.workState.selectedTaskId, 'ask');
+    expect(panel, findsNothing);
+    expect(toggle, findsNothing);
+  }, variant: mac);
+
+  testWidgets('narrow windows and other rooms', (t) async {
+    final hub = _WorkHub()
+      ..fillChat(30)
+      ..work('앱 화면 확인 중');
+    hub.contract['rooms'].firstWhere((r) => r['id'] == 'walk').addAll({'typing': true, 'status': '영상 고르는 중'});
+    final app = await pumpApp(t, const Size(1400, 800), hub: hub);
+    setSize(t, const Size(600, 700));
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(toggle, findsNothing);
+    expect(app.settings.profilePanel, isTrue);
+    expect(t.getSize(header).width, 76);
+    final reads = hub.reads;
+    await app.work.syncSessions();
+    expect(hub.reads, reads, reason: 'hidden work is not read');
+    setSize(t, const Size(1400, 800));
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(hub.reads, greaterThan(reads));
+    app.chat.openRoom('english');
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(header, findsOneWidget);
+  }, variant: mac);
+
+  testWidgets('a reply after hidden work arrives without a capsule to morph from', (t) async {
+    final hub = _WorkHub()
+      ..fillChat(3)
+      ..work('앱 화면 확인 중');
+    final app = await pumpApp(t, const Size(1280, 800), hub: hub);
+    final old = find.byWidgetPredicate((w) => w is MessageTile && w.message.id == 'm3');
+    final tile = find.byWidgetPredicate((w) => w is MessageTile && w.message.id == 'reply');
+    final rows = hub.contract['pages']['chat']['messages'] as List;
+    rows.insert(0, {...rows.first as Map<String, dynamic>, 'seq': 99, 'id': 'reply', 'author': 'engine', 'text': '확인했어요'});
+    hub
+      ..work(null)
+      ..contract['rooms'].firstWhere((r) => r['id'] == 'chat')['version'] = 'answered';
+    await app.chat.syncChat();
+    var y = t.getTopLeft(old).dy;
+    final start = y;
+    for (var i = 0; i < 40; i++) {
+      await t.pump(const Duration(milliseconds: 16));
+      final next = t.getTopLeft(old).dy;
+      // Older messages make room in one direction, without a jump.
+      expect(next, lessThanOrEqualTo(y + .01));
+      expect(y - next, lessThan(16));
+      y = next;
+    }
+    await t.pumpAndSettle();
+    expect(tile, findsOneWidget);
+    expect(start - t.getTopLeft(old).dy, greaterThan(20));
+    expect(find.byKey(const ValueKey('progress-pill')), findsNothing);
+  }, variant: mac);
+
+  testWidgets('only the header face may move', (t) async {
+    final hub = _WorkHub()
+      ..fillChat(3)
+      ..work('앱 화면 확인 중');
+    for (final size in [const Size(900, 800), const Size(1280, 800)]) {
+      await pumpApp(t, size, hub: hub);
+      final moving = find.byWidgetPredicate((w) => w is Character && !w.still);
+      expect(moving, findsOneWidget);
+      expect(find.descendant(of: header, matching: moving), findsOneWidget);
+      expect(find.byType(ProgressCapsule), findsWidgets);
+    }
+  }, variant: mac);
+
+  testWidgets('a window cut low puts the panel away and brings it back', (t) async {
+    await pumpApp(t, const Size(1280, 800), hub: _WorkHub()..fillChat(3));
+    expect(panel, findsOneWidget);
+    t.view.physicalSize = const Size(1280, 200);
+    // A frame at a time: an overflow on the way out fails the test.
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 40));
+    }
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    t.view.physicalSize = const Size(1280, 800);
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+  }, variant: mac);
+
+  testWidgets('the phone drawer adds no second moving face', (t) async {
+    await pumpApp(t, const Size(390, 844), hub: ChatHub()..fillChat(3));
+    await t.tap(find.byTooltip('메뉴'));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Drawer), matching: find.byType(Character)), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is Character && !w.still), findsOneWidget);
+  });
+}

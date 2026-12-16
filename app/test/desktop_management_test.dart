@@ -107,8 +107,8 @@ class Mixed extends Managed {
   );
   @override
   Future<void> orderExtensions(List<String> ids) async {
-    expect(ids, ['private-sky', 'videos', 'tasks']);
-    order = [...ids, 'design', 'watchers', 'approvals'];
+    expect(ids, ['private-sky', 'videos']);
+    order = [...ids, 'design', 'watchers', 'tasks', 'approvals'];
   }
 }
 
@@ -158,8 +158,12 @@ void main() {
     expect(find.text('채널'), findsOneWidget);
     expect(find.text('채팅 채널'), findsNothing);
     expect(find.text('포럼 채널'), findsNothing);
-    expect(desktopChannels(app), ['chat', 'videos', 'sky', 'tasks']);
+    expect(desktopChannels(app), ['chat', 'tasks', 'videos', 'sky']);
     Finder channel(String id) => find.byKey(ValueKey('channel-$id'));
+    expect(channel('tasks'), findsOneWidget);
+    expect(channel('approvals'), findsNothing, reason: 'an older hub still registers it');
+    expect(tester.getTopLeft(channel('tasks')).dy, greaterThan(tester.getTopLeft(channel('chat')).dy));
+    expect(tester.getTopLeft(channel('tasks')).dy, lessThan(tester.getTopLeft(find.text('채널')).dy));
     final from = tester.getCenter(channel('sky'));
     final to = tester.getCenter(channel('videos'));
     final gesture = await tester.startGesture(from);
@@ -171,7 +175,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(desktopChannels(app), ['chat', 'sky', 'videos', 'tasks']);
+    expect(desktopChannels(app), ['chat', 'tasks', 'sky', 'videos']);
     await tester.tap(channel('sky'));
     await tester.pumpAndSettle();
     expect(app.chat.roomId, 'sky');

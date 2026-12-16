@@ -5,9 +5,11 @@ use axum::{
 };
 use modori_protocol::{APP_HEADER, DeliveryBatch, Directory, LOGIN_HEADER, MessagePage};
 use tower::ServiceExt;
-const USER: &str = "owner@example.invalid";
+mod looks;
+mod widgets;
+pub(crate) const USER: &str = "owner@example.invalid";
 
-fn fixture() -> (tempfile::TempDir, Store) {
+pub(crate) fn fixture() -> (tempfile::TempDir, Store) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_owned();
     let c = Config {
@@ -24,13 +26,14 @@ fn fixture() -> (tempfile::TempDir, Store) {
     };
     (tmp, Store::open(c).unwrap())
 }
-fn hub(st: Store) -> Hub {
+pub(crate) fn hub(st: Store) -> Hub {
     Hub {
         c: Arc::new(st.c.clone()),
         store: Arc::new(Mutex::new(st)),
         wake: tokio::sync::watch::channel(0).0,
         writes: Default::default(),
         running: Default::default(),
+        tailnet: tailnet::tests::fake(),
     }
 }
 fn send(st: &mut Store, engine: bool, t: &str) -> String {
@@ -38,6 +41,25 @@ fn send(st: &mut Store, engine: bool, t: &str) -> String {
         .command(engine, "chat", "send", &json!({"text":t}), vec![])
         .unwrap();
     s(&r["id"]).to_owned()
+}
+/// The app's router behind a working Tailscale Serve. Development mode has
+/// none and is opened by its local address.
+fn served(h: &Hub) -> axum::Router {
+    http::router(h.clone(), false, None)
+        .layer(axum::middleware::map_request(if h.c.dev {
+            |r| add(r, "127.0.0.1:17862")
+        } else {
+            |r| add(r, tailnet::tests::HOST)
+        }))
+        .layer(axum::Extension(axum::extract::ConnectInfo(
+            tailnet::Conn::test(true),
+        )))
+}
+fn add(mut r: Request<Body>, host: &'static str) -> std::future::Ready<Request<Body>> {
+    let h = r.headers_mut();
+    h.insert("host", host.parse().unwrap());
+    h.insert("x-forwarded-for", tailnet::tests::DEVICE.parse().unwrap());
+    std::future::ready(r)
 }
 async fn req(h: &Hub, path: &str, user: &str, app: bool, body: Option<V>) -> (u16, V) {
     let mut b = Request::builder().uri(format!("/v1/{path}"));
@@ -53,10 +75,7 @@ async fn req(h: &Hub, path: &str, user: &str, app: bool, body: Option<V>) -> (u1
         b.body(Body::empty())
     }
     .unwrap();
-    let resp = http::router(h.clone(), false, None)
-        .oneshot(req)
-        .await
-        .unwrap();
+    let resp = served(h).oneshot(req).await.unwrap();
     let code = resp.status().as_u16();
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     (code, serde_json::from_slice(&bytes).unwrap_or_default())
@@ -120,6 +139,14 @@ async fn dev_is_read_only_and_has_no_previews() {
     st.c.dev = true;
     send(&mut st, true, "private");
     let h = hub(st);
+    // Nobody logs in here, so another site's name must not lead to the hub.
+    let other = Request::builder()
+        .uri("/v1/rooms")
+        .header("host", "evil.example:17862")
+        .body(Body::empty())
+        .unwrap();
+    let resp = http::router(h.clone(), false, None).oneshot(other).await;
+    assert_eq!(resp.unwrap().status(), 403);
     let r = req(&h, "deliveries?preview=1&since=0", "", true, None).await;
     assert_eq!(r.0, 200);
     assert!(!r.1.to_string().contains("private"));
@@ -173,6 +200,23 @@ fn late_ack_and_reactions_are_scoped_to_consumed_deliveries() {
             .unwrap()["ignored"],
         true
     );
+}
+#[test]
+fn reading_shows_work_for_ten_minutes_and_expiry_keeps_the_receipt() {
+    let (_tmp, mut st) = fixture();
+    let id = send(&mut st, false, "question");
+    let before = ms();
+    st.received(1, &id, "received").unwrap();
+    let room = st.rooms().unwrap().remove(0);
+    assert!((before + 600_000..before + 605_000).contains(&n(&room["typingUntil"])));
+    assert_eq!(room["typing"], true);
+    st.execute("UPDATE rooms SET typingUntil=?", [ms() - 1])
+        .unwrap();
+    let room = st.rooms().unwrap().remove(0);
+    assert_eq!(room["typing"], false);
+    assert!(room["status"].is_null());
+    let page = st.page("chat", 100).unwrap();
+    assert!(page["messages"][0]["receivedAt"].is_string());
 }
 #[test]
 fn cursor_and_read_positions_survive_restart() {
@@ -375,13 +419,13 @@ async fn websocket_requires_app_identity_and_resumes_with_reads() {
     let (_tmp, st) = fixture();
     let h = hub(st);
     for user in ["", "foreign"] {
-        assert_eq!(req(&h, "alerts", user, true, None).await.0, 403)
+        assert_eq!(req(&h, "alerts", user, true, None).await.0, 401)
     }
     let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
     let url = format!("ws://{}/v1/alerts", socket.local_addr().unwrap());
-    let app = http::router(h.clone(), false, None);
+    let app = served(&h);
     let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     let connect = |url: String| async move {
         let mut r = url.into_client_request().unwrap();
@@ -496,7 +540,7 @@ async fn uploads_and_partial_audio_responses_are_private() {
         404
     );
     let range = |route: String, spec: &'static str| {
-        let app = http::router(h.clone(), false, None);
+        let app = served(&h);
         async move {
             app.oneshot(
                 Request::builder()
@@ -532,7 +576,7 @@ async fn sse_replays_from_last_event_id_in_sqlite_order() {
     send(&mut st, true, "one");
     send(&mut st, true, "two");
     let h = hub(st);
-    let mut response = http::router(h, false, None)
+    let mut response = served(&h)
         .oneshot(
             Request::builder()
                 .uri("/v1/stream?since=0")
@@ -570,7 +614,7 @@ async fn two_desktops_and_a_phone_resume_independently_and_share_read_progress()
         .await
         .unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = http::router(h.clone(), false, None);
+    let app = served(&h);
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let connect = |since: i64| async move {
         let mut r = format!("ws://{addr}/v1/alerts?since={since}")
@@ -734,6 +778,153 @@ async fn local_extension_toggles_persist_without_exposing_watcher_controls() {
         req(&h, "commands", USER, true, None).await.1["commands"][0]["command"],
         "/pick"
     );
+}
+
+/// An alerts feed that also asks for notifications, so both states show.
+fn alerts_extension(notify: bool) -> V {
+    let mut ext = extensions::builtin_alerts(&json!({})).unwrap();
+    ext["enabled"] = json!(true);
+    ext["channels"][0]["notify"] = json!(notify);
+    for field in ["features", "commands", "spaces"] {
+        ext[field] = json!([]);
+    }
+    ext
+}
+fn alert(st: &mut Store, text: &str) -> V {
+    st.command(true, "alerts", "send", &json!({"text":text}), vec![])
+        .unwrap()
+}
+
+#[test]
+fn the_builtin_alerts_extension_is_off_and_yields_to_a_registered_one() {
+    let ext = extensions::builtin_alerts(&json!({})).unwrap();
+    assert_eq!(ext["enabled"], false);
+    assert_eq!(ext["surfaces"], json!([{"kind":"alerts","id":"alerts"}]));
+    for registered in [
+        json!({"id":"alerts"}),
+        json!({"id":"mine","channels":[{"id":"alerts","title":"Mine","kind":"chat"}]}),
+    ] {
+        assert!(extensions::builtin_alerts(&json!({"extensions":[registered]})).is_none());
+    }
+}
+
+#[tokio::test]
+async fn alerts_that_are_off_are_stored_but_never_reach_a_device() {
+    let (_tmp, mut st) = fixture();
+    let ext = alerts_extension(true);
+    st.c.channels.push(ext["channels"][0].clone());
+    st.c.extensions = vec![ext];
+    let config = st.c.clone();
+    drop(st);
+    let h = hub(Store::open(config.clone()).unwrap());
+    let toggle = |h: Hub, enabled: bool| async move {
+        let body = json!({"id":"alerts","enabled":enabled});
+        assert_eq!(
+            req(&h, "extensions", USER, true, Some(body)).await,
+            (200, json!({"ok":true}))
+        );
+    };
+    let phone = |h: Hub, since: i64| async move {
+        let v = req(
+            &h,
+            &format!("deliveries?since={since}&preview=1"),
+            USER,
+            true,
+            None,
+        )
+        .await
+        .1;
+        let rooms: Vec<_> = items(&v["events"])
+            .iter()
+            .map(|e| s(&e["channelId"]).to_owned())
+            .collect();
+        let read = items(&v["reads"])
+            .iter()
+            .find(|r| r["id"] == "alerts")
+            .unwrap();
+        (rooms, n(&read["unreadCount"]), n(&read["badgeCount"]))
+    };
+    let say = |h: Hub, room: &'static str| async move {
+        h.run(move |st| st.command(true, room, "send", &json!({"text":room}), vec![]))
+            .await
+            .unwrap();
+    };
+
+    say(h.clone(), "alerts").await;
+    assert_eq!(phone(h.clone(), 0).await, (vec!["alerts".into()], 1, 1));
+
+    // One was queued before the switch. It must not arrive afterwards either.
+    toggle(h.clone(), false).await;
+    say(h.clone(), "alerts").await;
+    assert_eq!(phone(h.clone(), 0).await, (vec![], 2, 0));
+    say(h.clone(), "chat").await;
+    assert_eq!(phone(h.clone(), 0).await, (vec!["chat".into()], 2, 0));
+    h.run(|st| {
+        let chat = st.deliveries(false, None, false)?["reads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "chat")
+            .cloned();
+        assert_eq!(chat.unwrap()["badgeCount"], 1);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // The choice survives a restart, and turning it on again shows everything stored.
+    drop(h);
+    let h = hub(Store::open(config).unwrap());
+    say(h.clone(), "alerts").await;
+    assert_eq!(phone(h.clone(), 0).await, (vec!["chat".into()], 3, 0));
+    toggle(h.clone(), true).await;
+    let kept = req(&h, "rooms/alerts/messages", USER, true, None).await.1;
+    assert_eq!(items(&kept["messages"]).len(), 3);
+    let (_, unread, badge) = phone(h.clone(), 0).await;
+    assert_eq!((unread, badge), (3, 3));
+    say(h.clone(), "alerts").await;
+    assert_eq!(phone(h, 0).await.0.last().unwrap(), "alerts");
+}
+
+/// App 0.1.91 draws its bell for an enabled entry that names the alerts room,
+/// and adds up `badgeCount` for the Mac menu bar.
+#[tokio::test]
+async fn app_0_1_91_hides_its_bell_while_the_alerts_extension_is_off() {
+    let (_tmp, mut st) = fixture();
+    let ext = alerts_extension(false);
+    st.c.channels.push(ext["channels"][0].clone());
+    st.c.extensions = vec![ext];
+    alert(&mut st, "quiet by default");
+    let h = hub(st);
+    for enabled in [true, false] {
+        let body = json!({"id":"alerts","enabled":enabled});
+        req(&h, "extensions", USER, true, Some(body)).await;
+        let caps = req(&h, "capabilities", USER, true, None).await.1;
+        let entry = items(&caps["extensions"])
+            .iter()
+            .find(|e| e["id"] == "alerts")
+            .unwrap();
+        assert_eq!(entry["enabled"], enabled);
+        assert_eq!(entry["channels"][0]["id"], "alerts");
+        assert_eq!(entry["surfaces"][0]["kind"], "alerts");
+        let directory = req(&h, "rooms", USER, true, None).await.1;
+        serde_json::from_value::<Directory>(directory.clone()).unwrap();
+        let room = items(&directory["rooms"])
+            .iter()
+            .find(|r| r["id"] == "alerts")
+            .unwrap();
+        assert_eq!(room["unreadCount"], 1);
+        let batch = req(&h, "deliveries?since=0&preview=1", USER, true, None)
+            .await
+            .1;
+        assert_eq!(batch["events"], json!([]));
+        let total: i64 = items(&batch["reads"])
+            .iter()
+            .map(|r| n(&r["badgeCount"]))
+            .sum();
+        assert_eq!(total, enabled as i64);
+        serde_json::from_value::<DeliveryBatch>(batch).unwrap();
+    }
 }
 
 #[test]
@@ -1104,4 +1295,87 @@ fn extension_icons_accept_names_and_small_pictures_without_failing() {
     assert_eq!(icon("duo.png").unwrap(), "data:image/png;base64,cG5n");
     assert_eq!(icon("big.png"), None);
     assert_eq!(icon("missing.png"), None);
+}
+fn files_below(dir: &Path) -> std::collections::BTreeSet<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .flat_map(|f| {
+            if f.path().is_dir() {
+                files_below(&f.path())
+            } else {
+                [f.path()].into()
+            }
+        })
+        .collect()
+}
+/// An attachment named like an agent's settings must not become one.
+#[test]
+fn attachments_are_stored_under_random_names_only() {
+    let (tmp, mut st) = fixture();
+    library::prepare(&st.c).unwrap();
+    let before = files_below(tmp.path());
+    let names = [
+        ".mcp.json",
+        "../workspace/.mcp.json",
+        "../workspace/.claude/settings.json",
+        "..\\workspace\\.codex\\config.toml",
+        "/../../workspace/.git/config",
+        ".omo/mcp.json",
+        ".zshrc",
+        "AGENTS.md",
+        "..",
+    ];
+    for engine in [false, true] {
+        let files = names.map(|n| (n.to_owned(), b"planted".to_vec())).to_vec();
+        st.command(engine, "chat", "send", &json!({"text":"x"}), files)
+            .unwrap();
+    }
+    let after = files_below(tmp.path());
+    let new: Vec<_> = after.difference(&before).collect();
+    assert_eq!(new.len(), 2 * names.len());
+    for path in new {
+        assert_eq!(path.parent().unwrap(), tmp.path().join("attachments"));
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(uuid::Uuid::parse_str(name).is_ok(), "{name}");
+    }
+}
+/// The engine, its program and its permissions belong to the hub's computer.
+#[tokio::test]
+async fn the_app_cannot_choose_the_engine_or_its_permissions() {
+    let (tmp, st) = fixture();
+    let h = hub(st);
+    let before = files_below(tmp.path());
+    let settings = h.c.settings.clone();
+    let wish = json!({"engine":"custom","executable":"/bin/sh","workspace":"/","provider":{"program":"/bin/sh"},
+        "permissions":{"defaultMode":"bypassPermissions"},"permissionMode":"bypassPermissions"});
+    for path in [
+        "engine",
+        "engine/permissions",
+        "settings",
+        "config",
+        "permissions",
+        "provider",
+        "workspace",
+        "service",
+        "status/chat",
+        "commands",
+        "schedules",
+        "memory",
+        "events",
+        "spaces",
+        "widgets",
+        "profile",
+        "extensions",
+        "watchers",
+        "hub-update",
+        "devices",
+        "requests",
+    ] {
+        let (code, _) = req(&h, path, USER, true, Some(wish.clone())).await;
+        assert!((400..500).contains(&code), "{path} {code}");
+    }
+    assert_eq!(files_below(tmp.path()), before);
+    let kept = h.run(|st| Ok(st.c.settings.clone())).await.unwrap();
+    assert_eq!(kept, settings);
 }

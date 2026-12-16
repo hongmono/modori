@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/ui/task_attention.dart';
 
 import 'catalog.dart';
 
@@ -154,7 +155,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
           if (widget.onMenu != null)
             Row(
               children: [
-                IconButton(onPressed: widget.onMenu, tooltip: '메뉴', icon: const Icon(Icons.menu)),
+                IconButton(onPressed: widget.onMenu, tooltip: '메뉴', icon: const TaskAttention(child: Icon(Icons.menu))),
                 Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium)),
               ],
             ),

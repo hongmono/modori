@@ -45,28 +45,27 @@ void main() {
     expect(_opacityOf(tester, find.text('방금 보낸 새 요청')), 1);
   });
 
-  testWidgets('tabs crossfade in place while their controls stay fixed', (tester) async {
-    await pumpApp(tester, const Size(410, 920));
-    await tester.tap(find.text('작업').last);
+  testWidgets('chat and tasks crossfade in place', (tester) async {
+    final state = await pumpApp(tester, const Size(410, 920));
+    state.selectTab(AppTab.tasks);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     final content = find.byKey(const ValueKey('channel-content'));
     final fades = tester.widgetList<FadeTransition>(find.descendant(of: content, matching: find.byType(FadeTransition)));
     expect(fades.where((f) => f.opacity.value > 0 && f.opacity.value < 1).length, greaterThanOrEqualTo(2));
-    expect(find.byKey(const ValueKey('tabbar')), findsOneWidget);
     expect(find.byKey(const ValueKey('draft')), findsOneWidget, reason: 'outgoing chat still fading out');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('draft')), findsNothing);
   });
 
-  testWidgets('with reduced motion, arrivals and tab switches land in one frame', (tester) async {
+  testWidgets('with reduced motion, arrivals and pane switches land in one frame', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final state = await pumpApp(tester, const Size(410, 920));
     await _arrive(tester, state);
     await tester.pump();
     expect(_opacityOf(tester, find.text('방금 보낸 새 요청')), 1);
-    await tester.tap(find.text('작업').last);
+    state.selectTab(AppTab.tasks);
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('draft')), findsNothing);

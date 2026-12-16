@@ -6,7 +6,7 @@ import 'package:modori/core/ui/motion.dart';
 
 export 'package:modori/core/ui/attachment_motion.dart';
 
-Future<void> showAttachment(BuildContext context, Widget child, {bool fullscreen = false}) {
+Future<void> showAttachment(BuildContext context, Widget child, {bool fullscreen = false, bool chrome = true}) {
   final origin = AttachmentOrigin(context);
   final duration = Motion.of(context, Motion.page);
   FocusScope.of(context).unfocus();
@@ -25,12 +25,28 @@ Future<void> showAttachment(BuildContext context, Widget child, {bool fullscreen
           color: fullscreen ? Colors.black : DialogTheme.of(context).backgroundColor ?? Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(fullscreen ? 0 : isMac ? 14 : 28),
           clipBehavior: Clip.antiAlias,
-          child: VisibleSurface(child: RepaintBoundary(child: child)),
+          child: VisibleSurface(
+            child: RepaintBoundary(child: fullscreen && chrome ? MacWindowPage(color: Colors.black, child: child) : child),
+          ),
         ),
       );
       if (fullscreen) return surface;
-      return SafeArea(
-        child: Dialog(backgroundColor: Colors.transparent, elevation: 0, child: surface),
+      if (!isMac) {
+        return SafeArea(
+          child: Dialog(backgroundColor: Colors.transparent, elevation: 0, child: surface),
+        );
+      }
+      return ValueListenableBuilder<bool>(
+        valueListenable: MacWindow.fullScreen,
+        builder: (_, fullScreen, child) => SafeArea(
+          child: Dialog(
+            insetPadding: MacWindow.dialogInset(fullScreen),
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            child: child,
+          ),
+        ),
+        child: surface,
       );
     },
   );

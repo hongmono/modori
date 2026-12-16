@@ -14,6 +14,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/tasks/domain/board.dart';
@@ -65,7 +66,6 @@ class _TaskWorkspaceState extends ConsumerState<TaskWorkspace> {
       return Row(
         children: [
           SizedBox(width: 420, child: list),
-          VerticalDivider(width: 1, color: context.palette.line),
           Expanded(child: FadeThroughSwitcher(child: detail!)),
         ],
       );
@@ -184,7 +184,7 @@ class _TaskListState extends ConsumerState<TaskList> {
         if (onMenu != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: PageHeader(title: '', onMenu: onMenu),
+            child: PageHeader(title: '작업', onMenu: onMenu),
           )
         else if (!isMac)
           const SizedBox(height: 16),
@@ -207,17 +207,18 @@ class _TaskListState extends ConsumerState<TaskList> {
             ],
           ),
         ),
-        AnimatedSize(
-          duration: Motion.of(context, Motion.standard),
-          curve: Motion.move,
-          alignment: Alignment.topCenter,
-          child: s.workState.taskQuery == null
+        () {
+          final duration = Motion.of(context, Motion.standard);
+          final search = s.workState.taskQuery == null
               ? const SizedBox(width: double.infinity)
               : Padding(
                   padding: EdgeInsets.fromLTRB(edge, 6, edge, 4),
                   child: _SearchField(state: s),
-                ),
-        ),
+                );
+          return duration == Duration.zero
+              ? search
+              : AnimatedSize(duration: duration, curve: Motion.move, alignment: Alignment.topCenter, child: search);
+        }(),
         Expanded(
           child: FadeThroughSwitcher(
             child: RefreshIndicator(
@@ -450,18 +451,13 @@ class TaskDetailView extends ConsumerWidget {
         Expanded(
           child: summary == null
               ? const Center(child: CircularProgressIndicator())
-              : ListView(
+              : ScrollEdge(bottom: true, child: ListView(
                   key: PageStorageKey('task-detail-$id'),
                   padding: EdgeInsets.fromLTRB(edge, 4, edge, 16),
                   children: [
-                    Container(
+                    SoftCard(
+                      radius: isMac ? 14 : 28,
                       padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
-                      decoration: BoxDecoration(
-                        color: p.card,
-                        borderRadius: BorderRadius.circular(isMac ? 12 : 28),
-                        border: Border.all(color: p.line),
-                        boxShadow: isMac ? null : [BoxShadow(color: p.shadow, blurRadius: 18, offset: const Offset(0, 6))],
-                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -540,7 +536,7 @@ class TaskDetailView extends ConsumerWidget {
                       ),
                     ),
                   ],
-                ),
+                )),
         ),
         if (!isMac)
           Padding(
@@ -598,7 +594,7 @@ class _CheckTable extends StatelessWidget {
       child: Column(
         children: [
           for (final (i, c) in checks.indexed) ...[
-            if (i > 0) Divider(color: p.line),
+            if (i > 0) const InsetLine(indent: 32),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
@@ -656,7 +652,7 @@ class _SearchFieldState extends State<_SearchField> {
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: ShapeDecoration(color: p.inputFill, shape: const StadiumBorder()),
+      decoration: FloatDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
       child: Row(
         children: [
           Icon(Symbols.search, size: 20, color: p.textMuted),

@@ -1,4 +1,6 @@
-import 'package:modori/features/chat/presentation/character.dart';
+import 'dart:ui' show lerpDouble;
+
+import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/core/assistant.dart';
 
 import 'dart:async';
@@ -17,6 +19,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -46,6 +49,8 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProviderStateMixin {
+  // Absent around conversations opened outside the shell, which have no face.
+  FaceScopeState? _face;
   final _surface = GlobalKey(), _field = GlobalKey();
   final _tray = GlobalKey(), _history = GlobalKey(), _composer = GlobalKey();
   final _previews = List.generate(10, (_) => GlobalKey());
@@ -155,6 +160,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   // qualify: opening a room or paging backwards never animates history.
   void _arrivals(AppState s) {
     _delays.clear();
+    _readArrivals(s);
+    // A previous capsule may still be fading out in AnimatedSwitcher.
+    if (_shownCapsule == null && _capsule != null) _pill = GlobalKey();
+    _shownCapsule = _capsule;
+  }
+
+  // The Mac panel already shows what the assistant is doing in this room.
+  String? get _capsule => _inPanel ? null : _status;
+  String? _shownCapsule;
+  bool _inPanel = false;
+
+  void _readArrivals(AppState s) {
     if (s.chat.loadingRoom) {
       // A server switch can reuse the same room id. Discard all old page data.
       _reading = null;
@@ -183,8 +200,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     if (!_away || s.chat.alerts) {
       _status = status;
-      // A previous capsule may still be fading out in AnimatedSwitcher.
-      if (prior == null && _status != null) _pill = GlobalKey();
     }
     if (_outgoing case final draft?) {
       // chat.updated can supersede the POST refresh before its page arrives.
@@ -208,7 +223,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final replies = fresh.reversed.where((m) => !m.mine);
     // Both morphs share the clock. A fast reply can use its normal entrance
     // without restarting an outgoing paragraph mid-flight.
-    final morph = _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
+    final morph = !_inPanel && _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
     final from = morph ? bubbleBounds(_surface, _pill) : null;
     final now = WidgetsBinding.instance.currentFrameTimeStamp;
     for (final m in replies) {
@@ -228,7 +243,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   // Messages already on screen when this screen first had data; only ones arriving later animate in,
   // so opening the tab, scrolling back and fold/unfold stay still.
   Set<String>? _seen;
-  final _scroll = ScrollController();
+  final _scroll = _NewestController();
   static const _nearBottom = 80.0;
   bool _away = false, _alertsList = false, _showArrow = false;
   int _pending = 0;
@@ -328,6 +343,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   void _scrolled() {
     _checkVisible();
     if (!_scroll.hasClients) return;
+    _shrinkFace();
     final threshold = _alertsList ? 240.0 : _nearBottom;
     final away = _scroll.offset > threshold || (_pending > 0 && _scroll.offset > .5);
     final arrow = _scroll.offset > 240;
@@ -340,6 +356,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       if (!away) _pending = 0;
     });
   }
+
+  // Reading back shrinks the face. The inset above the oldest message shrinks
+  // with it, so a conversation too short to absorb that keeps the large face:
+  // otherwise its end would move away from under the reader's finger.
+  bool _shrinks = false;
+  void _shrinkFace() {
+    final face = _face;
+    if (face == null || !_home || _scroll.position.outOfRange) return;
+    final offset = _scroll.offset;
+    if (offset <= 0) {
+      _shrinks = false;
+    } else if (!_shrinks) {
+      final (large, small) = _homeInsets;
+      _shrinks = _scroll.position.maxScrollExtent >= faceTravel + large - small;
+    }
+    face.scrolled(_shrinks ? (offset / faceTravel).clamp(0.0, 1.0) : 0);
+  }
+
+  bool get _home {
+    final chat = readApp(context).chat;
+    return chat.roomId == 'chat' && chat.conversations != null;
+  }
+
+  // The Mac face overlaps the toolbar above this pane.
+  (double, double) get _homeInsets => isMac ? (44.0, 12.0) : (104.0, 76.0);
+  double _homeInset(double collapse) => lerpDouble(_homeInsets.$1, _homeInsets.$2, collapse)!;
 
   @override
   void dispose() {
@@ -382,11 +424,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final layout = widget.layout;
     _alertsList = s.chat.alerts;
     final visible = TickerMode.valuesOf(context).enabled;
+    final home = _home;
+    final face = _face = FaceScope.maybeOf(context);
+    _inPanel = home && face?.panel == true;
     if (visible) _arrivals(s);
     final thread = s.chat.room?.forum != null;
     final onMenu = widget.onBoard ?? (thread ? s.chat.backToParent : widget.onMenu);
-    final home = s.chat.roomId == 'chat' && s.chat.conversations != null;
-    final count = s.chat.channelUnreadCount('alerts');
     // A Mac window can have a narrow conversation next to a persistent sidebar.
     // Size both the list and composer from the space left in this pane.
     final edge = isMac ? (bounds.maxWidth * .045).clamp(12.0, 32.0) : layout.edge;
@@ -405,7 +448,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         : layout.lowHeight
         ? 76.0
         : 88.0;
-    final fadeBottom = status + (cramped ? 0.0 : headerHeight);
+    final still = kAlwaysCompleteAnimation;
+    final motion = home && !cramped ? face?.motion ?? still : still;
+    double header() => status + (cramped ? 0.0 : home ? _homeInset(face?.value ?? 1) : headerHeight);
+    // Moving the banner resizes the list, so it ignores scrolling.
+    double bannerTop() => home && !cramped ? status + _homeInset(face?.compact.value ?? 1) : header();
     final roomForBanner = available >= 340;
     final clientBanner = showsBanner(s.updates.update);
     final banner = roomForBanner && (clientBanner || (s.inHomeChannel && ref.read(serverUpdateProvider).notify));
@@ -414,29 +461,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       children: [
         Column(
           children: [
-            if (roomForBanner)
-              AnimatedSize(
-                duration: Motion.of(context, Motion.standard),
-                curve: Motion.move,
-                child: !banner
+            if (roomForBanner) ...[
+              () {
+                final duration = Motion.of(context, Motion.standard);
+                final bannerChild = !banner
                     ? const SizedBox(width: double.infinity)
                     : Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 760),
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(edge, fadeBottom, edge, 4),
+                          child: AnimatedBuilder(
+                            animation: face?.compact ?? still,
+                            builder: (_, child) => Padding(
+                              padding: EdgeInsets.fromLTRB(edge, bannerTop(), edge, 4),
+                              child: child,
+                            ),
                             child: clientBanner ? const UpdateBanner() : const ServerUpdateTile(banner: true),
                           ),
                         ),
-                      ),
-              ),
+                      );
+                return duration == Duration.zero
+                    ? bannerChild
+                    : AnimatedSize(duration: duration, curve: Motion.move, child: bannerChild);
+              }(),
+            ],
             Expanded(
               child: LayoutBuilder(
                 // Scroll underneath the buttons. Only the start of the list needs
                 // clearance, and a visible update banner already provides it.
                 builder: (context, panel) => Column(
                   children: [
-                    if (visible) _timeline(s, panel.maxHeight, banner ? 8 : fadeBottom, edge) else const Spacer(),
+                    if (visible) _timeline(s, panel.maxHeight, banner ? () => 8 : header, motion, edge) else const Spacer(),
                     _composerArea(s, cramped, panel.maxHeight, edge),
                   ],
                 ),
@@ -452,15 +506,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
           top: 0,
           left: 0,
           right: 0,
-          height: fadeBottom,
           child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('chat-top-fade'),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [p.background, p.background.withValues(alpha: 0)],
+            child: AnimatedBuilder(
+              animation: motion,
+              builder: (_, child) => SizedBox(height: header(), child: child),
+              child: DecoratedBox(
+                key: const ValueKey('chat-top-fade'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [p.background, if (home) p.background.withValues(alpha: .92), p.background.withValues(alpha: 0)],
+                    stops: home ? const [0, .62, 1] : null,
+                  ),
                 ),
               ),
             ),
@@ -474,10 +532,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             child: Container(
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: p.background,
-                border: Border(bottom: BorderSide(color: p.line)),
-              ),
+              color: p.background,
               child: Row(
                 children: [
                   IconButton(tooltip: '목록으로', onPressed: onMenu, icon: const Icon(Symbols.arrow_back, size: 20)),
@@ -499,59 +554,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         if (!isMac && !cramped && home)
           Positioned(
             key: const ValueKey("character-header"),
-            top: status + (layout.lowHeight ? 2 : 7),
+            top: 0,
             left: 0,
             right: 0,
-            child: Center(child: CharacterHeader(size: layout.lowHeight ? 40 : 48)),
-          ),
-        if (!isMac && !cramped && home && context.assistant.hasChannel('alerts'))
-          Positioned(
-            top: status + (layout.lowHeight ? 6 : 10),
-            right: 12,
-            child: Badge(
-              key: const ValueKey('alerts-badge'),
-              isLabelVisible: count > 0,
-              label: Text(count > 99 ? '99+' : '$count'),
-              backgroundColor: p.accent,
-              offset: const Offset(-3, 0),
-              child: FloatCircle(
-                size: 44,
-                tooltip: '알림',
-                onTap: () {
-                  FocusScope.of(context).unfocus();
-                  s.chat.openRoom('alerts');
-                },
-                child: const Icon(Symbols.notifications),
-              ),
+            child: AnimatedBuilder(
+              animation: motion,
+              builder: (_, _) {
+                final collapse = face?.value ?? 1;
+                final size = faceSize(collapse);
+                // The small face lines up with the buttons beside it.
+                final center = lerpDouble(46, layout.lowHeight ? 28 : 32, collapse)!;
+                return Padding(
+                  padding: EdgeInsets.only(top: status + center - AssistantFace.box(size) / 2),
+                  child: Center(child: AssistantFace(size: size)),
+                );
+              },
             ),
-          ),
-        if (!isMac && !cramped && s.chat.alerts)
-          Positioned(
-            top: status + (layout.lowHeight ? 6 : 10),
-            right: 12,
-            child: FloatCircle(size: 44, tooltip: '대화로', onTap: s.chat.backToParent, child: const Icon(Symbols.close)),
           ),
         if (!isMac && !cramped && onMenu != null) ...[
           Positioned(
             top: status + (layout.lowHeight ? 6 : 10),
             left: 12,
-            child: FloatCircle(
-              size: 44,
-              onTap: onMenu,
-              tooltip: widget.onBoard != null
-                  ? '화면으로'
-                  : thread
-                  ? '글 목록으로'
-                  : '메뉴',
-              child: Icon(thread || widget.onBoard != null ? Symbols.arrow_back : Symbols.menu),
-            ),
+            child: thread || widget.onBoard != null
+                ? FloatCircle(
+                    size: 44,
+                    onTap: onMenu,
+                    tooltip: widget.onBoard != null ? '화면으로' : '글 목록으로',
+                    child: const Icon(Symbols.arrow_back),
+                  )
+                : MenuCircle(onTap: onMenu),
           ),
         ],
       ],
     );
   }
 
-  Widget _timeline(AppState s, double panelHeight, double topInset, double edge) {
+  Widget _timeline(AppState s, double panelHeight, double Function() inset, Listenable motion, double edge) {
     String? notice;
     if (_pending > 0) {
       notice = '새 메시지 $_pending개';
@@ -561,7 +599,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       notice = '답변 준비 중';
     }
     final showJump = _showArrow || notice != null;
-    _topInset = topInset;
+    final topInset = _topInset = inset();
     if (s.repository is OwnerReads && ModalRoute.isCurrentOf(context) == true && !DrawerCover.of(context)) _checkVisible();
     return Expanded(
       child: Center(
@@ -576,7 +614,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                   // Paint through that exact height, while keeping the same scroll limits and hit area.
                   final underlay = s.chat.alerts
                       ? 0.0
-                      : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight) + BottomTabInset.of(context);
+                      : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight);
+                  final children = _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList();
                   return OverflowBox(
                     alignment: Alignment.topCenter,
                     minHeight: viewport.maxHeight + underlay,
@@ -587,12 +626,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                         key: _history,
                         flight: _flight,
                         clock: _clock,
-                        child: ListView(
-                          key: PageStorageKey(s.chat.roomId),
-                          controller: _scroll,
-                          reverse: !s.chat.alerts,
-                          padding: EdgeInsets.fromLTRB(edge, topInset, edge, s.chat.alerts ? 16 : underlay),
-                          children: _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList(),
+                        // In a reversed list the top inset lies past the oldest
+                        // message, so changing it never moves what is on screen.
+                        child: AnimatedBuilder(
+                          animation: motion,
+                          builder: (_, _) => ListView(
+                            key: PageStorageKey(s.chat.roomId),
+                            controller: _scroll,
+                            reverse: !s.chat.alerts,
+                            padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
+                            children: children,
+                          ),
                         ),
                       ),
                     ),
@@ -687,8 +731,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     final bottomSpace = isMac
         ? 18.0
-        : layout.bottomTabs || View.of(context).viewInsets.bottom > 0
+        : View.of(context).viewInsets.bottom > 0
         ? 8.0
+        : layout.phone || layout.portrait
+        ? 12.0
         : 20.0;
     final compact = layout.lowHeight || cramped;
     final attached = !s.chat.sending && s.chat.attachments.isNotEmpty;
@@ -703,7 +749,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
-          bottom: s.chat.alerts ? 0 : -BottomTabInset.of(context),
           child: IgnorePointer(
             child: DecoratedBox(
               key: const ValueKey('chat-bottom-fade'),
@@ -715,10 +760,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                         end: Alignment.bottomCenter,
                         colors: [
                           p.background.withValues(alpha: 0),
-                          p.background.withValues(alpha: 0.60),
-                          p.background.withValues(alpha: 0.85),
+                          p.background.withValues(alpha: 0.78),
+                          p.background,
                         ],
-                        stops: const [0, 0.38, 1],
+                        stops: const [0, 0.34, 0.86],
                       ),
               ),
             ),
@@ -893,7 +938,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         'progress',
         _flight?.mine == false && _status == null
             ? const SizedBox.shrink()
-            : ProgressCapsule(_status, anchor: _pill, character: s.chat.roomId == 'chat' && !_away),
+            : ProgressCapsule(_capsule, anchor: _pill, character: s.chat.roomId == 'chat' && !_away),
       ));
     }
     if (s.chat.chatError != null) out.add(('chat-error', _Bubble(mine: false, text: s.chat.chatError!)));
@@ -909,6 +954,39 @@ String requestBody(AssistantRequest r) {
   if (sep >= 0) text = text.substring(sep + 5);
   text = text.replaceFirst(RegExp(r'^\[[^\]]+\]\s*'), '').trim();
   return text.isEmpty ? r.title : text;
+}
+
+/// Jumping back from old messages while a tall one arrives, the sliver asks to
+/// move on by the height it had not measured yet. At the newest message the
+/// list has to stay there, or the sent message lands off the end.
+class _NewestController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _NewestPosition(physics: physics, context: context, oldPosition: oldPosition, initialPixels: initialScrollOffset, keepScrollOffset: keepScrollOffset);
+}
+
+class _NewestPosition extends ScrollPositionWithSingleContext {
+  _NewestPosition({required super.physics, required super.context, super.oldPosition, super.initialPixels, super.keepScrollOffset});
+
+  bool _drifted = false;
+
+  @override
+  void correctBy(double correction) {
+    if (pixels == 0) _drifted = true;
+    super.correctBy(correction);
+  }
+
+  // The list has to take the correction to lay its tiles out consistently.
+  // Only then can the view go back to the end it was resting on.
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final settled = super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    if (!_drifted) return settled;
+    _drifted = false;
+    if (pixels == 0) return settled;
+    correctPixels(0);
+    return false;
+  }
 }
 
 class _Hello extends StatelessWidget {
@@ -958,7 +1036,7 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
-      padding: EdgeInsets.only(bottom: mine ? 10 : 18, left: mine ? 48 : 0, right: mine ? 0 : 48),
+      padding: EdgeInsets.only(bottom: messageGap, left: mine ? 48 : 0, right: mine ? 0 : 48),
       child: Column(
         crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
@@ -972,7 +1050,6 @@ class _Bubble extends StatelessWidget {
             RichMessage(
               text,
               style: bubbleStyle(context).copyWith(color: p.text),
-              bubble: p.botBubble,
             ),
         ],
       ),
@@ -1172,6 +1249,18 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
 
   void _focusComposer() => _focus.requestFocus();
 
+  bool _focusCurrentComposer({bool force = false}) {
+    if (!mounted) return false;
+    final s = readApp(context);
+    if (s.chat.readOnly || s.chat.alerts) return false;
+    if (!_focus.hasPrimaryFocus) {
+      _focus.requestFocus();
+    } else if (force) {
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    }
+    return true;
+  }
+
   static int _serial = 0;
   final _dropId = ++_serial;
   bool get _android => defaultTargetPlatform == TargetPlatform.android;
@@ -1244,7 +1333,9 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       );
     }
     if (isDesktop) {
-      _desktopApp = state..composerShortcut = _shortcut;
+      _desktopApp = state
+        ..composerShortcut = _shortcut
+        ..focusComposer = _focusCurrentComposer;
     }
     if (isMac && _compose != state.compose) {
       _compose?.removeListener(_focusComposer);
@@ -1268,6 +1359,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       _dropTarget = null;
     }
     if (_desktopApp?.composerShortcut == _shortcut) _desktopApp?.composerShortcut = null;
+    if (_desktopApp?.focusComposer == _focusCurrentComposer) _desktopApp?.focusComposer = null;
     _compose?.removeListener(_focusComposer);
     _focus.dispose();
     _c.dispose();
@@ -1533,7 +1625,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         Tooltip(
           message: isMac ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : '보내기',
           child: Material(
-            color: isMac && !ready && !s.chat.sending ? p.inputFill : p.send,
+            color: p.send,
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: MetaData(
@@ -1552,7 +1644,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
                             )
-                          : Icon(Symbols.arrow_upward, color: isMac && !ready ? p.textMuted : p.onSend, size: isMac ? 18 : 22),
+                          : Icon(Symbols.arrow_upward, color: p.onSend, size: isMac ? 18 : 22),
                     ),
                   ),
                 ),
@@ -1577,19 +1669,20 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final duration = Motion.of(context, const Duration(milliseconds: 210));
     final style = bubbleStyle(context);
     final oldHeight = widget.sendingFlight?.composerHeight;
-    final shell = ShapeDecoration(
-      color: isMac ? p.card : p.inputFill,
+    final corners = BorderRadius.circular(isMac ? 18 : 24);
+    final shell = FloatDecoration(
+      color: floatFill(context),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isMac ? 14 : 24),
+        borderRadius: corners,
         // Container adds the shape's inward stroke to its own padding.
         // Both states reserve 1 px. The extra focus pixel paints outside.
         side: isMac && _focus.hasFocus
             ? BorderSide(color: p.link, width: 2, strokeAlign: BorderSide.strokeAlignCenter)
-            : BorderSide(color: p.line),
+            : const BorderSide(color: Colors.transparent),
       ),
-      shadows: isMac ? null : [BoxShadow(color: p.shadow, blurRadius: 12, offset: const Offset(0, 2))],
+      shadows: p.floatShadow,
     );
-    Widget card(Widget? chip) => Container(
+    Widget body(Widget? chip) => Container(
       key: widget.shellKey,
       padding: EdgeInsets.fromLTRB(6, widget.compact ? 3 : 6, 8, widget.compact ? 3 : 6),
       decoration: oldHeight == null || oldHeight <= controls + (widget.compact ? 8 : 14) || widget.clock == null
@@ -1682,6 +1775,12 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+    Widget card(Widget? chip) => Stack(
+      children: [
+        Positioned.fill(child: GlassBackdrop(shape: RoundedRectangleBorder(borderRadius: corners))),
+        body(chip),
+      ],
     );
     return TextFieldTapRegion(
       groupId: _focus,

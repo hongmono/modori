@@ -1,0 +1,219 @@
+---
+version: alpha
+name: Modori
+description: Calm, warm personal-assistant chat app for phone and Mac, Korean first.
+colors:
+  primary: "#141414"
+  on-primary: "#FFFFFF"
+  secondary: "#66635D"
+  tertiary: "#D97757"
+  neutral: "#FCFAF7"
+  light:
+    background: "#FCFAF7"
+    surface: "#FFFFFF"
+    surface-sheet: "#F4F1EC"
+    surface-input: "#F0EEEA"
+    surface-float: "#FFFFFF"
+    surface-selected: "#E6E4DF"
+    line: "#ECE8E2"
+    text: "#1B1B1B"
+    text-muted: "#66635D"
+    bubble-user: "#F8CFBD"
+    action: "#141414"
+    on-action: "#FFFFFF"
+    link: "#94513B"
+    danger: "#C0453A"
+    warning: "#B7791F"
+    success: "#3F7F4A"
+    info: "#3C6FB0"
+  dark:
+    background: "#0B0B0B"
+    surface: "#1C1C1B"
+    surface-sheet: "#141413"
+    surface-input: "#2C2C2B"
+    surface-float: "#2A2A29"
+    surface-selected: "#343434"
+    line: "#292929"
+    text: "#F0EFEC"
+    text-muted: "#A3A29A"
+    bubble-user: "#502717"
+    action: "#F0EFEC"
+    on-action: "#0B0B0B"
+    link: "#D97757"
+    danger: "#E57367"
+    warning: "#E0A84A"
+    success: "#73B57E"
+    info: "#7CA6DE"
+typography:
+  title-lg:
+    fontFamily: Pretendard
+    fontSize: 20px
+    fontWeight: 600
+    lineHeight: 28px
+    letterSpacing: -0.1px
+  title-md:
+    fontFamily: Pretendard
+    fontSize: 17px
+    fontWeight: 600
+    lineHeight: 24px
+    letterSpacing: -0.1px
+  body-lg:
+    fontFamily: Pretendard
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 24px
+    letterSpacing: -0.1px
+  body-md:
+    fontFamily: Pretendard
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 22px
+    letterSpacing: -0.1px
+  body-sm:
+    fontFamily: Pretendard
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 18px
+    letterSpacing: -0.1px
+  label-lg:
+    fontFamily: Pretendard
+    fontSize: 15px
+    fontWeight: 500
+    lineHeight: 22px
+    letterSpacing: -0.1px
+  label-sm:
+    fontFamily: Pretendard
+    fontSize: 12px
+    fontWeight: 500
+    lineHeight: 16px
+    letterSpacing: -0.1px
+  code:
+    fontFamily: JetBrains Mono
+    fontSize: 13.94px
+    fontWeight: 400
+    lineHeight: 20.91px
+rounded:
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 28px
+  full: 9999px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  xxl: 32px
+components:
+  button-primary:
+    backgroundColor: "{colors.light.action}"
+    textColor: "{colors.light.on-action}"
+    typography: "{typography.label-lg}"
+    rounded: "{rounded.full}"
+    height: 44px
+  button-danger:
+    backgroundColor: "{colors.light.danger}"
+    textColor: "#FFFFFF"
+    typography: "{typography.label-lg}"
+    rounded: "{rounded.full}"
+    height: 44px
+  input:
+    backgroundColor: "{colors.light.surface-input}"
+    textColor: "{colors.light.text}"
+    typography: "{typography.body-lg}"
+    rounded: "{rounded.md}"
+    height: 48px
+  dialog:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.text}"
+    rounded: "{rounded.xl}"
+    padding: 24px
+    actionsBottomPadding: 20px
+    width: 342px
+  mac-dialog:
+    backgroundColor: "#FFFFFF"
+    darkBackgroundColor: "#2E2F33"
+    rounded: 14px
+    width: 360px
+    padding: 24px
+  mac-input:
+    backgroundColor: "#F0EEEA"
+    darkBackgroundColor: "#3A3B40"
+    rounded: 8px
+    height: 36px
+---
+
+# Modori
+
+## Overview
+
+Modori is one person's assistant, used on a phone and a Mac. It should feel like a tidy notebook with warm off-white paper, dark ink and one terracotta accent. Content lies flat on the paper. What the owner can press floats just above it. All interface copy is Korean.
+
+## Colors
+
+- **Ink (#141414)** fills primary actions and the send button in light mode.
+- **Warm grey (#66635D)** marks secondary text.
+- **Terracotta (#D97757)** is the default accent for the selected menu, switches that are on, focus and text buttons. Nothing else is orange. The user can customize the accent.
+- **Paper (#FCFAF7)** is the page background.
+
+Light and dark have the same roles. The tokens above are the phone values. The Mac app shares the warm paper in light mode, a shade lighter, and has cooler neutrals in dark mode: background #FDFCFA / #1E1F22, sidebar #F6F3EE / #2A2B2F, card #FFFFFF / #2E2F33, floating buttons #FFFFFF / #3C3D42, inputs #F0EEEA / #3A3B40, line #ECE8E2 / #424347, text #1B1B1B / #F1F1F3, muted text #66635D / #C7C8CF, user bubble #F9DED1 / #623A2E, accent #B95737 / #FFA383 and danger #B93434 / #FF8989 (light / dark). Its send button is ink in light mode and the accent in dark mode.
+
+In dark mode the same things are cards and floats as in light mode. Shadows do not show there, so each level is one step brighter than the one below it: page, card, float. Do not bring borders back to separate them. Text, muted text and links keep at least 4.5:1 on every surface, and test/surface_test.dart checks it.
+
+Status colors always come with text or an icon.
+
+## Typography
+
+Use Pretendard for interface text and JetBrains Mono for code. Markdown code is 82% of its surrounding text with 1.5 line height. In chat that gives 13.94px on phone and 12.3px on Mac. Titles are semibold and short. Body text stays at 15 to 16px on the phone. The Mac app uses the same roles one step smaller (body 13 to 14px, titles 15 to 17px).
+
+## Layout
+
+Use the 4px-based spacing scale. Phone screens have 16px side margins and touch targets of at least 44px. Dialogs use 24px side and top padding and 20px below the actions. Leave 8px between title and description, 20px before a form, 16px between fields and 24px before the buttons. On a phone, dialogs stay above the keyboard and their buttons remain visible.
+
+## Elevation & Depth
+
+There are three levels, all in app/lib/core/ui/surface.dart. None of them has an outline.
+
+- **Page.** Messages, text and lists lie flat on the background.
+- **Card** (SoftCard). White, with a faint shadow of 16px blur and 4px offset at 6% black. Files, code, tables, charts, posts, tasks and groups of settings.
+- **Float** (FloatSurface, FloatDecoration). White and translucent, with a wide shadow of 28px blur and 8px offset at 10% black. Only for things that are pressed and stay in place: round buttons at the top, the composer and the Mac sidebar. Answer buttons are opaque white capsules with a tighter shadow.
+
+Dialogs and menus use a dim backdrop and one soft shadow in light mode, and only the brighter surface in dark mode.
+
+**Glass.** On iPhone and Mac a float shows 72% of its fill (80% in dark mode) over a 20px blur. It is opaque with high contrast or reduced transparency turned on. On Android it is always opaque: the backdrop would be blurred again in every scrolled frame, and that cost has not been measured on the owner's phone. Use the shared widgets and never add a blur to a single screen.
+
+**Edges.** Content that scrolls under floating buttons fades out before it reaches them (ScrollEdge, FloatBar), so two texts are never read on top of each other.
+
+**Lines.** No line under titles, between columns, around cards or in the sidebar. Lines remain for checkboxes, keyboard focus, input errors, inner lines of tables, the left line of a quote, the mark of a chosen color or face, and the separators within a group of settings, which start at the label.
+
+## Shapes
+
+Buttons are full pills on the phone and 8px rounded on the Mac. Code blocks and phone inputs use 12px corners. Mac inputs use 8px. Cards use 18px on the phone and 14px on the Mac, the Mac sidebar 18px, phone dialogs and sheets 28px, and Mac dialogs 14px.
+
+## Components
+
+**Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
+
+**Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button.
+
+**Sidebar.** On the Mac it is a floating panel 8px from the window's edges. On the phone and the Fold it is a flat column a tone darker than the page. The selected row has the selected fill and an accent icon. Tasks and alerts are extensions: each has one row between the chat and the channels while it is on, and no button elsewhere.
+
+**Settings.** Rows sit in white grouped cards on the sheet, divided by faint lines that start at the label. The last row has none.
+
+**Dialog.** Use ModoriDialog in app/lib/core/ui/dialog.dart. A left-aligned title (20/600 phone, 17/600 Mac) precedes optional description, content and buttons. The title and content scroll together. Keep actions visible at 130% text size. No decorative icon unless it carries meaning.
+
+**Dialog buttons.** The main action is a filled ink button and cancel is a quiet text button beside it. Destructive actions use the danger color and name the action, such as "삭제". Never show two filled buttons together.
+
+**Input.** Use LabeledInput for a visible label above a filled field without an underline. A single note can use the dialog title as its label. Minimum field height is 48px on phone and 36px on Mac. Show the counter from 90% of the existing limit. Keep focus outlines. Password fields have a show/hide button inside the right edge. Errors appear as short text below the field with a danger border.
+
+**Busy state.** The main button keeps its width and shows a small spinner while fields are locked.
+
+## Do's and Don'ts
+
+- Do keep one clear main action per dialog.
+- Use action verbs such as "저장", "삭제" and "로그인".
+- Don't use decorative gradients, neon colors or stock illustrations. Glass and edge fades come only from the shared surfaces.
+- Don't replace a removed border with a grey fill.
+- Don't rely on placeholder text as the only label.
+- Don't introduce colors outside these tokens. In particular, dialogs and menus must not use the generated pink Material surface (#F7E4DF).

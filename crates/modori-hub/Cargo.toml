@@ -8,9 +8,15 @@ publish = false
 name = "modori"
 path = "src/main.rs"
 
+[features]
+# Takes every local connection for Tailscale Serve, so that the test scripts can
+# drive a real hub. Release builds refuse to compile with it.
+test-serve = []
+
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png","jpeg","webp","gif"] }
 modori-protocol.workspace = true
+modori-art = { path = "../modori-art", features = ["system-fonts"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 anyhow = "1"
@@ -31,6 +37,11 @@ tempfile = "3"
 libc = "0.2"
 base64 = "0.22"
 tokio-util = { version = "0.7", features = ["io"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock",
+  "Win32_Storage_FileSystem", "Win32_System_Pipes"] }
 
 [build-dependencies]
 serde_json.workspace = true

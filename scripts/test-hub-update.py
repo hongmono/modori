@@ -52,13 +52,13 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
     binary=base/"installed"
     for v,dest in [("1.0.0",binary),("1.1.0",release/asset)]:
         env=dict(os.environ,MODORI_RELEASE_VERSION=v,CARGO_TARGET_DIR=str(base/"target"),CARGO_PROFILE_DEV_DEBUG="0")
-        subprocess.run(["cargo","build","--offline","--locked","-q","-p","modori-hub"],cwd=project,env=env,check=True)
+        subprocess.run(["cargo","build","--offline","--locked","-q","-p","modori-hub","--features","test-serve"],cwd=project,env=env,check=True)
         shutil.copy(base/"target/debug/modori",dest)
     def publish(v):
         for name in signer["ASSETS"]:
             if name!=asset: (release/name).write_bytes(b"unused")
         (release/"SHA256SUMS").write_text("".join(hashlib.sha256((release/name).read_bytes()).hexdigest()+"  "+name+"\n" for name in signer["ASSETS"]))
-        data=signer["manifest"]("hub-v"+v,release)
+        data=signer["manifest"]("v"+v,release)
         (release/"hub-update.json").write_bytes(signer["sign"](data,private,public))
     publish("1.1.0")
     with socket.socket() as sock:

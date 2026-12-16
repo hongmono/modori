@@ -8,7 +8,7 @@ use std::{collections::HashMap, io::Cursor};
 const TEMPLATE: &[u8] = include_bytes!("../../../../app/assets/character/mochi.riv");
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-pub(super) fn decode(bytes: &[u8], reference: bool) -> Result<DynamicImage> {
+pub(crate) fn decode(bytes: &[u8], reference: bool) -> Result<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let format = reader.format();
     ensure!(

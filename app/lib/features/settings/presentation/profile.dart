@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 
@@ -18,6 +19,10 @@ const accents = <int, String>{
   0xff147a74: '청록',
   0xff508442: '풀빛',
 };
+
+Future<void> showProfile(BuildContext context) => isMac
+    ? macSheet(context, (_) => const ProfileEditor(), width: 620)
+    : Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const ProfileEditor()));
 
 class ProfileEditor extends StatefulWidget {
   const ProfileEditor({super.key});

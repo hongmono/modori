@@ -6,7 +6,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/presentation/progress.dart';
 
 part 'package:modori/features/chat/presentation/photo_transfer.dart';
 
@@ -20,6 +22,9 @@ Rect? bubbleBounds(GlobalKey surface, GlobalKey key) {
 
 EdgeInsets get ownerInsets => isMac ? const EdgeInsets.symmetric(horizontal: 13, vertical: 8) : const EdgeInsets.symmetric(horizontal: 16, vertical: 10);
 double get bubbleRadius => isMac ? 14 : 24;
+
+/// Space below a message. Without a bubble, only distance tells replies apart.
+double get messageGap => isMac ? 16 : 20;
 const ownerIndent = 40.0;
 
 TextStyle bubbleStyle(BuildContext context) => Theme.of(context).textTheme.bodyLarge!.copyWith(
@@ -142,16 +147,17 @@ class _FlightLayerState extends State<FlightLayer> {
     super.didChangeDependencies();
     final flight = widget.flight;
     if (flight.mine) return;
-    final theme = Theme.of(context).textTheme;
     label?.dispose();
     label = TextPainter(
       text: TextSpan(
         text: flight.label,
-        style: theme.bodyMedium!.copyWith(color: context.palette.text),
+        style: progressStyle(context),
       ),
+      maxLines: 1,
+      ellipsis: '…',
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: (flight.from.width - 61).clamp(1, double.infinity));
+    )..layout(maxWidth: (flight.from.width - progressInsets.horizontal).clamp(1, double.infinity));
   }
 
   @override
@@ -281,7 +287,7 @@ class _LiftRender extends RenderProxyBox {
     at = rect.topLeft + inset;
     if (partial) at += Offset(0, (initial.dy - source.top) * (1 - p));
     final shape = RRect.fromRectAndRadius(rect.shift(offset), Radius.circular(lerpDouble(18, bubbleRadius, p)!));
-    context.canvas.drawRRect(shape, Paint()..color = Color.lerp(palette.inputFill, palette.userBubble, p)!);
+    context.canvas.drawRRect(shape, Paint()..color = Color.lerp(palette.circle, palette.userBubble, p)!);
     void draw(PaintingContext ctx, Offset origin) => ctx.paintChild(child!, origin + at);
     if (partial) {
       context.pushClipRect(needsCompositing, offset, rect.deflate(6), draw, clipBehavior: Clip.hardEdge);
@@ -309,35 +315,28 @@ class _FlightPainter extends CustomPainter {
     final progress = Curves.easeOutCubic.transform(t);
     final finish = landing?.intersect(Offset.zero & size);
     final rect = finish == null || finish.isEmpty ? start : Rect.lerp(start, finish, progress)!;
-    final radius = Radius.circular(lerpDouble(22, bubbleRadius, progress)!);
+    final radius = Radius.circular(lerpDouble(source.height / 2, bubbleRadius, progress)!);
     final shape = RRect.fromRectAndRadius(rect, radius);
-    final opacity = 1 - const Interval(.58, .98, curve: Curves.easeOut).transform(t);
-    final color = palette.botBubble;
     canvas.save();
     canvas.clipRect(Offset.zero & size, doAntiAlias: false);
-    canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: opacity));
+    // The reply is plain text, so the capsule opens over it and dissolves.
+    final fill = 1 - const Interval(.2, .75, curve: Curves.easeOut).transform(t);
+    if (fill > 0) canvas.drawRRect(shape, Paint()..color = palette.circle.withValues(alpha: fill));
     final fade = 1 - const Interval(.02, .42).transform(t);
     if (fade > 0) {
       canvas.clipRect(rect, doAntiAlias: false);
-      final left = rect.left + 38;
-      final top = rect.top + 10;
+      final left = rect.left + progressInsets.left;
+      final top = rect.top + progressInsets.top;
       // Alpha on the glyphs avoids an offscreen texture for the entire bubble.
       final span = label.text! as TextSpan;
-      final ink = palette.text;
+      final ink = palette.textMuted;
       final color = ink.withValues(alpha: fade);
       if (span.style!.color != color) {
         label.text = TextSpan(
           text: span.text,
           style: span.style!.copyWith(color: color),
         );
-        label.layout(maxWidth: (source.width - 61).clamp(1, double.infinity));
-      }
-      for (var i = 0; i < 3; i++) {
-        canvas.drawCircle(
-          Offset(rect.left + 17 + i * 8, top + label.preferredLineHeight / 2),
-          2.5,
-          Paint()..color = palette.accent.withValues(alpha: fade),
-        );
+        label.layout(maxWidth: (source.width - progressInsets.horizontal).clamp(1, double.infinity));
       }
       label.paint(canvas, Offset(left, top));
     }

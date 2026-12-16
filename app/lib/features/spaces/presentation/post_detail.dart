@@ -11,8 +11,11 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/widgets.dart' show FloatCircle;
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/files.dart';
 import 'package:modori/features/chat/presentation/room_read.dart';
@@ -92,41 +95,35 @@ class PostDetail extends StatelessWidget {
                   key: PageStorageKey('detail-$thread'),
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
-                    SliverAppBar(
-                      toolbarHeight: isMac ? 48 : kToolbarHeight,
-                      primary: false,
-                      floating: true,
+                    FloatBar(
+                      height: isMac ? 48 : kToolbarHeight,
                       pinned: !layout.lowHeight,
-                      automaticallyImplyLeading: false,
-                      backgroundColor: p.background,
-                      surfaceTintColor: Colors.transparent,
-                      leading: IconButton(tooltip: '목록으로', onPressed: s.chat.backToParent, icon: const Icon(Symbols.arrow_back)),
-                      titleSpacing: 0,
-                      centerTitle: false,
+                      leading: FloatCircle(
+                        size: isMac ? 34 : 44,
+                        tooltip: '목록으로',
+                        onTap: s.chat.backToParent,
+                        child: Icon(Symbols.arrow_back, size: isMac ? 18 : null),
+                      ),
                       title: isMac
                           ? null
                           : Text(doc.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
                       actions: [
-                        TextButton.icon(
-                          style: TextButton.styleFrom(foregroundColor: p.text),
+                        OutlinedButton.icon(
                           onPressed: discuss,
                           icon: const Icon(Symbols.chat_bubble_outline, size: 20),
                           label: const Text('대화'),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 14),
                       ],
                     ),
                     if (panel != null)
                       SliverToBoxAdapter(
-                        child: Container(
-                          margin: EdgeInsets.fromLTRB(split ? 28 : 18, 4, split ? 28 : 18, 12),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: p.card,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: p.line),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(split ? 28 : 18, 4, split ? 28 : 18, 12),
+                          child: SoftCard(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            child: PostPanel(panel, links: links, onOpen: (url) => _visit(context, _uri(url)!)),
                           ),
-                          child: PostPanel(panel, links: links, onOpen: (url) => _visit(context, _uri(url)!)),
                         ),
                       ),
                     SliverPadding(
@@ -195,23 +192,26 @@ class PostDetail extends StatelessWidget {
     Widget picture(String id, {bool small = false}) {
       final url = fileUri(s.serverUrl,id).toString();
       return GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => Dialog(
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              alignment: Alignment.topRight,
-              children: [
-                InteractiveViewer(
-                  child: hubPicture(
-                    url,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Center(child: Text('사진을 열 수 없어요.')),
-                  ),
+        onTap: () => showAttachment(
+          context,
+          Stack(
+            alignment: Alignment.topRight,
+            children: [
+              InteractiveViewer(
+                child: hubPicture(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Center(child: Text('사진을 열 수 없어요.')),
                 ),
+              ),
+              if (isMac)
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Material(color: context.palette.card, shape: const CircleBorder(), child: const CloseButton()),
+                )
+              else
                 const CloseButton(),
-              ],
-            ),
+            ],
           ),
         ),
         child: ClipRRect(
@@ -317,7 +317,6 @@ class PostDetail extends StatelessWidget {
           final checked = List<String>.from(data['checked']);
           final count = value.where((item) => checked.contains(item['id'])).length;
           return section([
-            Divider(height: 1, color: p.line),
             for (final (i, item) in value.indexed) ...[
               if (item['group'] != '' && (i == 0 || value[i - 1]['group'] != item['group']))
                 Padding(
@@ -345,7 +344,6 @@ class PostDetail extends StatelessWidget {
                         if (error != null && context.mounted) _notice(context, error);
                       },
               ),
-              Divider(height: 1, indent: 48, color: p.line),
             ],
           ], info: [if (caption.isNotEmpty) caption, '$count / ${value.length}'].join('   ·   '));
         }
@@ -403,7 +401,6 @@ class PostDetail extends StatelessWidget {
         if (value is List && value.every((e) => e is Json && e['name'] is String)) {
           return section([
             for (final row in value) ...[
-              Divider(height: 1, color: p.line),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(row['name'], style: t.titleMedium),
@@ -412,7 +409,6 @@ class PostDetail extends StatelessWidget {
                 onTap: _uri(row['url']) == null ? null : () => _visit(context, _uri(row['url'])!),
               ),
             ],
-            Divider(height: 1, color: p.line),
           ]);
         }
       case 'review':
@@ -420,9 +416,7 @@ class PostDetail extends StatelessWidget {
       case 'note':
         return Padding(
           padding: const EdgeInsets.only(top: 20),
-          child: Material(
-            color: p.inputFill,
-            borderRadius: BorderRadius.circular(14),
+          child: SoftCard(
             child: ListTile(
               minVerticalPadding: 14,
               title: Text(label),

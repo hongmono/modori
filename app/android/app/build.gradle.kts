@@ -110,8 +110,8 @@ android.buildTypes.configureEach {
     android.sourceSets.getByName(variant).jniLibs.srcDir(directory.get().asFile)
     val buildCore = tasks.register<Exec>("buildModori${variant.replaceFirstChar { it.uppercaseChar() }}") {
         workingDir(coreRoot)
-        inputs.files(fileTree(coreRoot.resolve("crates/modori-core/src")), fileTree(coreRoot.resolve("crates/modori-protocol/src")))
-        inputs.files("../../../Cargo.lock", "../../../Cargo.toml", "../../../crates/modori-core/Cargo.toml", "../../../crates/modori-core/build.rs", "../../../branding.json", "../../../crates/modori-protocol/Cargo.toml")
+        inputs.files(fileTree(coreRoot.resolve("crates/modori-core/src")), fileTree(coreRoot.resolve("crates/modori-protocol/src")), fileTree(coreRoot.resolve("crates/modori-art/src")))
+        inputs.files("../../../Cargo.lock", "../../../Cargo.toml", "../../../crates/modori-core/Cargo.toml", "../../../crates/modori-core/build.rs", "../../../branding.json", "../../../crates/modori-protocol/Cargo.toml", "../../../crates/modori-art/Cargo.toml")
         inputs.property("abis", coreAbis)
         outputs.dir(directory)
         environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath)

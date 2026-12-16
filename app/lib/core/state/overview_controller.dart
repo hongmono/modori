@@ -37,6 +37,19 @@ class OverviewController extends Notifier<Overview> {
     }
   }
 
+  /// Keeps the waiting-task dot current between full refreshes.
+  Future<void> readCounts(HubRepository api) async {
+    final id = ++_generation;
+    try {
+      final dashboard = await api.dashboard();
+      if (ref.mounted && id == _generation && api == app.repository) {
+        state = (dashboard: dashboard, requests: state.requests, error: state.error);
+      }
+    } catch (_) {
+      // Keep the last counts until the next event or explicit refresh.
+    }
+  }
+
   Future<void> refresh() async {
     final id = ++_generation;
     final answers = ++_answers;

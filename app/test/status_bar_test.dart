@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/core/ui/theme.dart';
 
 import 'conversations_test.dart' show ChatHub, messageTile, scrollToFirst;
@@ -14,9 +15,14 @@ void main() {
   void checkHeader(WidgetTester tester) {
     final chat = find.byType(ChatScreen);
     expect(find.descendant(of: chat, matching: find.text('모도리-대화')), findsNothing);
-    final alerts = tester.getRect(find.byTooltip('알림'));
-    expect(alerts.top, greaterThan(status));
-    expect(tester.getRect(find.byKey(const ValueKey('alerts-badge'))).right, tester.getRect(chat).right - 12);
+    final face = tester.getRect(find.byKey(const ValueKey('character-header')));
+    expect(face.top, 0);
+    // Nothing is pressed in the top right corner.
+    final corner = tester.getRect(chat).topRight + const Offset(-34, status + 32);
+    for (final button in find.descendant(of: chat, matching: find.byType(FloatCircle)).evaluate()) {
+      final box = button.renderObject! as RenderBox;
+      expect((box.localToGlobal(Offset.zero) & box.size).contains(corner), isFalse);
+    }
   }
 
   testWidgets('unfolded: panes run up under the status bar, controls stay below it', (tester) async {
@@ -50,7 +56,7 @@ void main() {
     final state = await pumpApp(tester, const Size(410, 920), hub: ChatHub());
     await tester.tap(find.byTooltip('메뉴'));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(Drawer), matching: find.text('모도리')), findsOneWidget);
+    expect(find.descendant(of: find.byType(Drawer), matching: find.text('대화')), findsOneWidget);
     await tester.tap(find.text('영어-공부'));
     await tester.pumpAndSettle();
     expect(find.text('영어-공부'), findsNothing);
@@ -58,7 +64,7 @@ void main() {
     state.chat.openRoom('alerts');
     await tester.pumpAndSettle();
     expect(find.text('모도리-알림'), findsNothing);
-    expect(find.byTooltip('대화로'), findsOneWidget);
+    expect(find.byTooltip('메뉴'), findsOneWidget);
     state.chat.openRoom('walk');
     await tester.pumpAndSettle();
     expect(find.textContaining('겨울 산책 영상'), findsNothing);
@@ -73,23 +79,25 @@ void main() {
       for (final size in const [Size(410, 920), Size(920, 410), Size(880, 900), Size(900, 880)]) {
         setSize(tester, size);
         await tester.pumpAndSettle();
+        tester.widget<ListView>(find.byKey(const PageStorageKey('chat'))).controller!.jumpTo(0);
+        await tester.pumpAndSettle();
         checkHeader(tester);
         expect(find.byType(BackdropFilter), findsNothing);
         final fade = find.byKey(const ValueKey('chat-top-fade'));
         final rect = tester.getRect(fade);
         expect(rect.top, 0);
-        expect(rect.bottom, status + (size.height < 480 ? 76 : 88));
+        expect(rect.bottom, status + (size.height < 480 ? 76 : 104));
         final box = tester.widget<DecoratedBox>(fade).decoration as BoxDecoration;
         final gradient = box.gradient! as LinearGradient;
         final background = tester.element(fade).palette.background;
-        final controls = tester.getBottomLeft(find.byKey(const ValueKey('alerts-badge'))).dy;
+        final controls = status + 48;
         final list = find.byKey(const PageStorageKey('chat'));
         expect(tester.getTopLeft(list).dy, rect.top);
         expect((tester.widget<ListView>(list).padding! as EdgeInsets).top, rect.height);
         expect(gradient.begin, Alignment.topCenter);
         expect(gradient.end, Alignment.bottomCenter);
-        expect(gradient.colors, [background, background.withValues(alpha: 0)]);
-        expect(gradient.stops, isNull);
+        expect(gradient.colors.first, background);
+        expect(gradient.colors.last, background.withValues(alpha: 0));
         await scrollToFirst(tester);
         expect(tester.getTopLeft(messageTile('m1')).dy, greaterThanOrEqualTo(controls));
       }
@@ -101,7 +109,6 @@ void main() {
       await pumpApp(tester, const Size(1280, 800), theme: mode, hub: ChatHub()..fillChat(32));
       await scrollToFirst(tester);
       final top = tester.getTopLeft(messageTile('m1')).dy;
-      expect(top, greaterThanOrEqualTo(tester.getBottomLeft(find.byTooltip('알림')).dy));
       expect(top, greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const ValueKey('chat-top-fade'))).dy));
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

@@ -11,10 +11,6 @@ void main() {
     expect(l(760, 900).sidebarWidth, 248);
     expect(l(840, 900).sidebarWidth, 300);
     expect(l(1100, 900).splitDetail, isTrue);
-    expect(l(660, 400).bottomTabs, isTrue);
-    expect(l(700, 900).bottomTabs, isTrue);
-    expect(l(880, 880).bottomTabs, isFalse);
-    expect(l(1100, 1300).bottomTabs, isTrue);
     final low = l(920, 410);
     expect([low.lowHeight, low.sidebar, low.splitDetail], [true, true, false], reason: 'keep the sidebar on the short cover-landscape window');
   });

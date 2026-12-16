@@ -3,6 +3,7 @@ import 'package:modori/core/state/app_state.dart';
 
 /// The extension id owns order and visibility. Only the surface id addresses
 /// chats, unread counters, and the original documents.
+/// Tasks and alerts have their own rows above the channels, so they are not listed here.
 typedef ChannelLink = ({String id, String owner, String kind, String title});
 List<ChannelLink> channelLinks(AppState app) {
   final profile = app.assistant.value;
@@ -10,9 +11,9 @@ List<ChannelLink> channelLinks(AppState app) {
   final spaces = {for (final s in app.boards.spaces) s.id: s};
   final links = <String, ChannelLink>{};
   void add(String owner, String id, String kind, String label) {
-    if (id == 'chat' || spaces[id]?.visible == false) return;
+    if (id == 'chat' || id == 'alerts' || spaces[id]?.visible == false) return;
     if (kind == 'space' && !spaces.containsKey(id)) return;
-    if (!const {'chat', 'screen', 'forum', 'space', 'alerts', 'tasks'}.contains(kind)) return;
+    if (!const {'chat', 'screen', 'forum', 'space'}.contains(kind)) return;
     final title = spaces[id]?.title ?? channels[id]?.title ?? label;
     links[id] = (id: id, owner: owner, kind: kind, title: title);
   }
@@ -35,7 +36,12 @@ List<ChannelLink> channelLinks(AppState app) {
       if (!spaces.containsKey(c.id)) add(c.id, c.id, c.isForum ? 'forum' : 'chat', c.title);
     }
   }
-  return links.values.toList();
+  final pinned = {for (final s in app.boards.pins) s.id};
+  return [
+    for (final top in [true, false])
+      for (final link in links.values)
+        if (pinned.contains(link.id) == top) link,
+  ];
 }
 
 Future<String?> saveLinks(AppState app, List<String> order, List<ChannelLink> links) async {

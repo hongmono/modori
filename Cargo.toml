@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/modori-protocol", "crates/modori-hub", "crates/modori-core"]
+members = ["crates/modori-protocol", "crates/modori-art", "crates/modori-hub", "crates/modori-core"]
 
 [workspace.dependencies]
 modori-protocol = { path = "crates/modori-protocol" }

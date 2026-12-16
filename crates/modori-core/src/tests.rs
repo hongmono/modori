@@ -252,6 +252,27 @@ async fn reconnect_retries_only_supported_sends_and_reuses_message_id() {
     assert_eq!(calls[0], calls[1]);
 }
 
+/// scripts/test-public-release.py runs this against a whole release, with the hub's files beside the app's.
+#[tokio::test]
+#[ignore = "needs a release server"]
+async fn public_builds_update_from_a_served_release() {
+    let base = std::env::var("MODORI_TEST_RELEASES").unwrap();
+    let code: i64 = std::env::var("MODORI_TEST_CODE").unwrap().parse().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("package");
+    let path = path.to_str().unwrap();
+    for mac in [false, true] {
+        let found = crate::media::public_release(&base, mac).await.unwrap();
+        assert_eq!(found["versionCode"], code);
+        crate::media::public_download(&base, mac, path, |_, _| Ok(()))
+            .await
+            .unwrap();
+        crate::media::verify(path, found["sha256"].as_str().unwrap())
+            .await
+            .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn public_builds_read_release_files_and_treat_a_missing_one_as_no_update() {
     let base = serve(

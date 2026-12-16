@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/features/tasks/domain/board.dart';
 import 'package:modori/features/tasks/domain/tasks.dart';
 
 part 'task_controller.freezed.dart';
@@ -42,7 +43,7 @@ final taskProvider = NotifierProvider<TaskController, WorkState>(TaskController.
 class TaskController extends Notifier<WorkState> {
   late final app = ref.read(appProvider);
   Future<void>? _taskLoad;
-  bool _sessionPending = false;
+  bool _sessionPending = false, _panel = false;
   int _generation = 0;
   @override
   WorkState build() => const WorkState();
@@ -70,9 +71,21 @@ class TaskController extends Notifier<WorkState> {
     }
   }
 
+  /// Sessions are only read while something on screen lists them.
+  bool get showing => app.tab == AppTab.tasks || _panel;
+
+  /// The Mac panel lists current work beside the conversation.
+  void showPanel(bool open) {
+    if (_panel == open) return;
+    _panel = open;
+    if (!open) return;
+    if (app.assistant.value.tasks && state.tasks == null) unawaited(syncTasks());
+    unawaited(syncSessions());
+  }
+
   Future<void> syncSessions({bool quiet = false}) async {
     final api = app.repository;
-    if (!app.active || app.tab != AppTab.tasks || api is! SessionApi) {
+    if (!app.active || !showing || api is! SessionApi) {
       _generation++;
       _sessionPending = false;
       if (state.loadingSessions) state = state.copyWith(loadingSessions: false);
@@ -129,6 +142,15 @@ class TaskController extends Notifier<WorkState> {
   void selectTask(String? id) {
     state = state.copyWith(showingSession: false, selectedTaskId: id);
     if (id != null) unawaited(loadTask(id));
+  }
+
+  void openItem(BoardItem item) {
+    app.selectTab(AppTab.tasks);
+    if (item.session != null) {
+      selectSession(item.id);
+    } else {
+      selectTask(item.id);
+    }
   }
 
   void openTask(Task task) {

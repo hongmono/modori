@@ -92,8 +92,11 @@ class AssistantPortrait extends StatelessWidget {
 }
 
 class Character extends ConsumerWidget {
-  const Character(this.mood, {super.key, required this.size, this.preview});
-  const Character.profile({super.key, required this.size}) : mood = CharacterMood.idle, preview = null;
+  const Character(this.mood, {super.key, required this.size, this.preview, this.still = false});
+  const Character.profile({super.key, required this.size, this.still = false}) : mood = CharacterMood.idle, preview = null;
+
+  /// Small repeats of the face stay still, so only one moves at a time.
+  final bool still;
   final CharacterRig? preview;
   final CharacterMood mood;
   final double size;
@@ -106,26 +109,27 @@ class Character extends ConsumerWidget {
         ref.watch(foregroundProvider) &&
         !MediaQuery.disableAnimationsOf(context) &&
         ModalRoute.isCurrentOf(context) != false;
+    final moving = visible && preference != false && !still;
     final session = ref.read(appProvider).character;
     return ValueListenableBuilder(
       valueListenable: session.active,
       builder: (_, active, _) {
         final rig = preview ?? active;
-        final still = AssistantPortrait(size: size, rig: rig);
-        if (!visible || preference == false) return still;
+        final portrait = AssistantPortrait(size: size, rig: rig);
+        if (!moving) return portrait;
         return ValueListenableBuilder(
           valueListenable: CharacterRuntime.powerSaving,
           builder: (_, saving, _) {
-            if (saving && preference == null) return still;
+            if (saving && preference == null) return portrait;
             if (rig != null) {
               return ValueListenableBuilder(
                 valueListenable: rig.decoded,
-                builder: (_, file, _) => file == null ? still : CharacterPlayer(file, mood, size: size),
+                builder: (_, file, _) => file == null ? portrait : CharacterPlayer(file, mood, size: size),
               );
             }
             return ValueListenableBuilder(
               valueListenable: CharacterRuntime.file,
-              builder: (_, file, _) => file == null ? still : CharacterPlayer(file, mood, size: size),
+              builder: (_, file, _) => file == null ? portrait : CharacterPlayer(file, mood, size: size),
             );
           },
         );

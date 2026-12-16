@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/hw_clip" android:clipToOutline="true">
+    <ImageView android:id="@+id/hw_back" android:src="@drawable/hw_card" android:scaleType="fitXY" android:importantForAccessibility="no"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <ImageView android:id="@+id/hw_art" android:scaleType="fitXY" android:visibility="gone"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <LinearLayout android:id="@+id/hw_content" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+</FrameLayout>

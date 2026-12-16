@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -228,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('post-pasta')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('대화'));
+    await tester.tap(find.text('대화').last);
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(Dialog), matching: find.byType(ChatScreen)), findsOneWidget);
     await tester.tap(find.byTooltip('목록으로').last);
@@ -353,7 +354,7 @@ void main() {
     await s.chat.syncChat();
     await tester.pumpAndSettle();
     expect(s.chat.channelUnreadCount('recipe'), 1);
-    await tester.tap(find.text('대화'));
+    await tester.tap(find.text('대화').last);
     await tester.pumpAndSettle();
     expect(hub.reads.last, ('pasta', 8));
     expect(s.chat.channelUnreadCount('recipe'), 0);
@@ -597,7 +598,7 @@ void main() {
     });
   }
 
-  testWidgets('unchanged ticks do not rebuild chat, and 3 pins fit on small screens', (tester) async {
+  testWidgets('unchanged ticks do not rebuild chat, and pinned channels lead the list', (tester) async {
     final hub = _Hub();
     hub.docs.add({...hub.doc('space-week'), 'id': 'third', 'title': '매우 긴 제목의 세 번째 채널'});
     for (final d in hub.docs.where((d) => !d['attached'])) {
@@ -610,7 +611,11 @@ void main() {
     s.container.listen(chatProvider, (_, _) => notifications++);
     await s.chat.syncChat();
     expect(notifications, 0);
-    expect(find.byKey(const ValueKey('pin-third')), findsOneWidget);
+    final pins = {for (final space in s.boards.pins) space.id};
+    expect(pins, contains('third'));
+    final ids = channelLinks(s).map((link) => link.id).toList();
+    expect(ids.take(pins.length).toSet(), pins);
+    expect(ids.length, greaterThan(pins.length));
     expect(tester.takeException(), isNull);
   });
 
@@ -661,8 +666,7 @@ void main() {
     final s = await pumpApp(tester, const Size(880, 900), hub: hub);
     addTearDown(s.dispose);
     final channel = find.byKey(const ValueKey('channel-recipe'));
-    final pin = find.byKey(const ValueKey('pin-recipe'));
-    expect(pin, findsOneWidget);
+    expect(channelLinks(s).first.id, 'recipe');
     await tester.tap(channel);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('post-pasta')));
@@ -675,7 +679,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('‘레시피’'), findsOneWidget);
       expect(find.textContaining('글과 대화는 보존'), findsOneWidget);
-      expect(pin, findsNothing);
       expect(s.boards.pins.map((space) => space.id), contains('recipe'));
       expect(hub.actions, isEmpty);
     }
@@ -692,7 +695,6 @@ void main() {
     expect(s.boards.detail('recipe'), isNull);
     expect(s.chat.rooms.any((r) => r.id == 'pasta'), isTrue);
     expect(channel, findsNothing);
-    expect(pin, findsNothing);
     expect(find.byKey(const ValueKey('channel-videos')), findsOneWidget);
   });
 
@@ -787,22 +789,21 @@ void main() {
     await tap(find.byKey(const ValueKey('space-space-week')));
     await tap(find.byTooltip('채널 메뉴'));
     await tap(find.text('배치 및 예약'));
-    await tap(find.text('탭 고정'));
+    await tap(find.text('맨 위에 고정'));
     await tap(find.text('노출 예약'));
     await tap(find.text('저장'));
     expect(hub.actions.last['schedule']['days'], [1, 2, 3, 4, 5]);
-    final pin = find.byKey(const ValueKey('pin-space-week'));
-    expect(pin, findsNothing);
     s.chat.openRoom('chat');
     await tester.pumpAndSettle();
-    expect(pin, findsOneWidget);
-    await tap(pin);
+    expect(channelLinks(s).first.id, 'space-week');
+    await tap(find.byTooltip('메뉴'));
+    await tap(find.byKey(const ValueKey('space-space-week')));
     expect(s.chat.roomId, 'space-week');
     await tap(find.byTooltip('채널 메뉴'));
     await tap(find.text('배치 및 예약'));
     await tap(find.text('숨김'));
     await tap(find.text('저장'));
-    expect(pin, findsNothing);
+    expect(channelLinks(s).map((link) => link.id), isNot(contains('space-week')));
     await tap(find.byTooltip('메뉴'));
     expect(find.byKey(const ValueKey('space-space-week')), findsNothing);
     await tap(find.byTooltip('채널 배치'));
@@ -873,9 +874,9 @@ void main() {
     await tap(find.byKey(const ValueKey('channel-recipe')));
     await tap(find.byTooltip('채널 메뉴'));
     await tap(find.text('배치 및 예약'));
-    await tap(find.text('탭 고정'));
+    await tap(find.text('맨 위에 고정'));
     await tap(find.text('저장'));
-    expect(find.byKey(const ValueKey('pin-recipe')), findsNothing);
+    expect(channelLinks(s).first.id, 'recipe');
     expect(s.boards.pins.map((space) => space.id), contains('recipe'));
     await tap(find.byTooltip('채널 메뉴'));
     await tap(find.text('배치 및 예약'));
@@ -929,7 +930,7 @@ void main() {
       expect(find.text('팬에서 3분 볶아요.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
-    await tester.tap(find.text('대화'));
+    await tester.tap(find.text('대화').last);
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
     await tester.tap(find.byTooltip('화면으로'));

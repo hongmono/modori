@@ -7,10 +7,11 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
-import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, ownerIndent, ownerInsets;
+import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, messageGap, ownerIndent, ownerInsets;
 import 'package:modori/features/chat/presentation/files.dart';
 import 'package:modori/features/chat/presentation/login_field.dart';
 import 'package:modori/features/chat/presentation/message_menu.dart';
@@ -146,8 +147,8 @@ class _MessageTileState extends State<MessageTile> {
     final q = m.question!, multi = q['multi'] == true;
     final options = List<String>.from(q['options']);
     return Wrap(
-      spacing: 6,
-      runSpacing: 4,
+      spacing: 8,
+      runSpacing: 8,
       children: [
         for (final (index, label) in options.indexed)
           if (multi)
@@ -230,11 +231,11 @@ class _MessageTileState extends State<MessageTile> {
         ? null
         : !caption
         ? withBadge(bundle)
-        : Padding(padding: const EdgeInsets.only(bottom: 6), child: bundle);
+        : Padding(padding: const EdgeInsets.only(bottom: 10), child: bundle);
     final parts = <Widget>[
       if (m.replyPreview case final quote?)
         Container(
-          margin: const EdgeInsets.only(bottom: 4),
+          margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(
             border: Border(left: BorderSide(color: p.accent, width: 2)),
           ),
@@ -262,7 +263,6 @@ class _MessageTileState extends State<MessageTile> {
             app: s,
             server: s.serverUrl,
             style: style.copyWith(color: p.text),
-            bubble: p.botBubble,
           ),
       if (m.mine)
         for (final link in RegExp(r'https?://[^\s<>]+').allMatches(m.text))
@@ -270,17 +270,20 @@ class _MessageTileState extends State<MessageTile> {
             onPressed: () => openLink(link[0]),
             child: Text(link[0]!, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
-      if (!native && (m.question != null || m.login != null)) Padding(padding: const EdgeInsets.only(top: 6), child: answerCard()),
+      if (!native && (m.question != null || m.login != null)) Padding(padding: const EdgeInsets.only(top: 12), child: answerCard()),
       if (m.reactions.isNotEmpty) Text(m.reactions.join('  ')),
       if (m.edited) Text('수정됨', style: t.bodySmall),
     ];
-    final content = Column(
+    Widget content = Column(
       crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         for (final part in parts)
           if (album && part != attachments) Padding(padding: inset, child: part) else part,
       ],
     );
+    // A reply is plain text on the page. Lifted over the dimmed conversation
+    // by the long-press menu, it needs a surface of its own.
+    if (widget.preview && !m.mine) content = SoftCard(color: p.card, padding: const EdgeInsets.all(14), child: content);
     final body = GestureDetector(
       onLongPress: widget.preview || isMac ? null : menu,
       onSecondaryTapUp: widget.preview || !isMac ? null : (event) => menu(event.globalPosition),
@@ -288,10 +291,8 @@ class _MessageTileState extends State<MessageTile> {
         padding:
             EdgeInsets.only(
               bottom: widget.aboveComposer
-                  ? 4
-                  : isMac
-                  ? 10
-                  : 16,
+                  ? 12
+                  : messageGap,
             ) +
             (album ? EdgeInsets.zero : inset),
         child: content,
@@ -321,7 +322,7 @@ class _TranscriptBubble extends StatelessWidget {
     final picture = extensionPicture(extension?['icon']);
     final String name = isAssistant ? context.assistant.name : extension?['speaker'] ?? message.author;
     return Padding(
-      padding: EdgeInsets.only(left: isAssistant ? 38 : 0, right: isAssistant ? 0 : 38, bottom: 12),
+      padding: EdgeInsets.only(left: isAssistant ? 38 : 0, right: isAssistant ? 0 : 38, bottom: messageGap),
       child: Column(
         crossAxisAlignment: isAssistant ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
@@ -333,13 +334,16 @@ class _TranscriptBubble extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 5),
-          DecoratedBox(
-            decoration: BoxDecoration(color: isAssistant ? p.userBubble : p.botBubble, borderRadius: BorderRadius.circular(20)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-              child: Text(message.text, style: style.copyWith(color: isAssistant ? p.userBubbleText : p.text)),
-            ),
-          ),
+          if (isAssistant)
+            DecoratedBox(
+              decoration: BoxDecoration(color: p.userBubble, borderRadius: BorderRadius.circular(20)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                child: Text(message.text, style: style.copyWith(color: p.userBubbleText)),
+              ),
+            )
+          else
+            Text(message.text, style: style.copyWith(color: p.text)),
         ],
       ),
     );

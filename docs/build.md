@@ -26,12 +26,16 @@ python3 scripts/branding.py
 |---|---|
 | `name`, `nameEn` | 한국어와 영어 제품 이름 |
 | `slug` | 허브 명령의 이름, 데이터 폴더, 배포 파일 이름에 쓰는 영문 소문자 |
-| `androidApplicationId`, `bundleId` | 앱 ID. **처음 배포하기 전에 본인 것으로 바꾸고 그 뒤에는 바꾸지 않습니다.** 바꾸면 다른 앱이 됩니다 |
+| `androidApplicationId`, `bundleId` | 앱 ID. **처음 배포하기 전에 본인 것으로 바꾸고 그 뒤에는 바꾸지 않습니다.** 바꾸면 다른 앱이 되고 저장한 자료도 이어지지 않습니다. Android ID에는 하이픈을, `bundleId`에는 밑줄을 쓸 수 없습니다 |
+| `androidNamespace` | Android 코드의 패키지 이름. 앱 ID와 달라도 됩니다. 홈 화면에 놓은 위젯이 이 이름을 기억하므로 배포한 뒤에는 바꾸지 않습니다. 밑줄과 대문자는 쓸 수 없습니다 |
 | `appleTeamId` | macOS 앱 업데이트를 검사할 Apple 개발자 팀 ID |
+| `macUpdateBundle` | macOS 업데이트 압축 파일 안의 앱 이름. 비우면 `<nameEn>.app`입니다. 배포한 뒤 `nameEn`을 바꿀 때만 옛 이름을 적습니다 |
+| `copyright` | macOS와 Windows 파일 정보에 적을 저작권자 |
 | `icon`, `notificationIcon` | 앱 아이콘과 알림 아이콘 그림 |
 | `color`, `notificationColor` | 대표 색 |
 | `defaultHubUrl` | 앱에 미리 넣을 허브 주소. 비우면 첫 화면에서 물어봅니다 |
 | `appReleases`, `hubReleases`, `hubUpdateKey` | [업데이트 주소](#업데이트-주소) |
+| `sponsorUrl` | 설정의 "개발자 후원하기"가 브라우저로 여는 `https` 주소. 비우면 줄이 나오지 않습니다. iOS에서는 값이 있어도 나오지 않습니다 |
 
 대화 화면의 캐릭터는 `app/assets/character/`, 비서의 얼굴 그림은 `app/assets/images/`, 비서의 첫 이름과 호칭은 `app/assets/installation.json`에 있습니다. 배포할 때 바꿔야 하는 그림은 [NOTICE](../NOTICE.md)에 적었습니다.
 
@@ -47,7 +51,7 @@ flutter build windows --release
 
 macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
 
-iOS는 Xcode와 Apple 개발자 계정이 필요합니다. `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
+iOS는 Xcode와 Apple 개발자 계정이 필요합니다. 처음에는 `PLATFORM_NAME=iphoneos sh scripts/build-ios-core.sh`로 코어를 먼저 빌드합니다(시뮬레이터는 `iphonesimulator`). `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
 
 ### Android 서명
 
@@ -81,6 +85,8 @@ keyPassword=...
 
 `versionCode`는 `app/pubspec.yaml`의 `version`에서 `+` 뒤 숫자입니다. Android는 같은 열쇠로 서명해야 하고, macOS는 `appleTeamId` 팀의 Developer ID 서명과 공증이 필요합니다.
 
+`prepare` 명령([아래](#한-릴리스로-공개))이 만들어 줍니다.
+
 ### 허브
 
 허브는 서명한 배포 파일만 설치합니다. 본인 열쇠를 만들고 공개키를 `hubUpdateKey`에, 배포 저장소를 `hubReleases`에 넣습니다. 비밀 열쇠는 저장소에 넣지 마세요. OpenSSL 3이 필요합니다.
@@ -90,22 +96,36 @@ openssl genpkey -algorithm ED25519 -out ~/hub-signing.pem
 openssl pkey -in ~/hub-signing.pem -pubout -outform DER | tail -c 32 | base64
 ```
 
-배포할 때는 다섯 플랫폼의 허브를 `MODORI_RELEASE_VERSION=1.2.0`으로 빌드합니다. 실행 파일의 이름을 `<slug>-macos-arm64`, `<slug>-macos-x64`, `<slug>-linux-arm64`, `<slug>-linux-x64`, `<slug>-windows-x64.exe`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
+배포할 때는 다섯 플랫폼의 허브를 `MODORI_RELEASE_VERSION=1.2.0`으로 빌드합니다. 버전은 `app/pubspec.yaml`의 `+` 앞부분과 같게 합니다. 실행 파일의 이름을 `<slug>-macos-arm64`, `<slug>-macos-x64`, `<slug>-linux-arm64`, `<slug>-linux-x64`, `<slug>-windows-x64.exe`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
 
 ```sh
-sh scripts/package-kit.sh https://github.com/계정/저장소/releases/latest/download
-MODORI_HUB_SIGNING_KEY=~/hub-signing.pem python3 scripts/sign-hub-update.py hub-v1.2.0 dist/<slug>
+sh scripts/package-kit.sh https://github.com/계정/저장소/releases/download/v1.2.0
+MODORI_HUB_SIGNING_KEY=~/hub-signing.pem python3 scripts/sign-hub-update.py v1.2.0 dist/<slug>
 ```
 
-폴더의 파일을 모두 `hub-v1.2.0` 릴리스에 올립니다. 앱 릴리스와 허브 릴리스는 서로 다른 저장소에 두세요. 둘 다 최신 릴리스를 읽습니다.
+### 한 릴리스로 공개
+
+앱과 허브를 같은 저장소의 같은 릴리스에 올립니다. `appReleases`와 `hubReleases`에 같은 저장소를 넣습니다. 모두 최신 릴리스를 읽으므로 **빠진 파일이 있는 릴리스를 최신으로 공개하면 업데이트가 끊깁니다.** 아래 명령은 파일이 모두 있을 때만 공개합니다.
+
+서명한 `modori.apk`, 공증한 `modori-macos.zip`, `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`을 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
+
+```sh
+python3 scripts/public-release.py prepare v1.2.0 dist/<slug>
+python3 scripts/public-release.py check v1.2.0 dist/<slug>
+python3 scripts/public-release.py publish v1.2.0 dist/<slug>
+```
+
+Linux나 Windows 앱을 내지 않으려면 `--without linux`처럼 적습니다.
 
 ## 테스트
 
 ```sh
 cargo test --locked --workspace
 python3 scripts/test-branding.py
-cargo build --locked --release -p modori-hub && python3 scripts/test-kit.py   # macOS, Linux
+cargo build --locked -p modori-hub --features test-serve && python3 scripts/test-kit.py   # macOS, Linux
+python3 scripts/app-fixtures.py                                               # 앱 시험 자료가 허브 응답과 같은지
 python3 scripts/test-hub-update.py                                            # OpenSSL 3 필요
+python3 scripts/test-public-release.py                                        # OpenSSL 3 필요, macOS, Linux
 cd app && flutter analyze && flutter test
 cd android && ./gradlew :app:testDebugUnitTest                                # Java 21 필요. APK를 한 번 빌드한 뒤 실행
 ```

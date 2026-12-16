@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="16dp" android:paddingVertical="6dp">
+    <LinearLayout android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="16dp" android:background="@drawable/hw_choice_card">
+        <ImageView android:id="@+id/hw_art" android:layout_width="112dp" android:layout_height="100dp" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+        <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:paddingStart="16dp">
+            <TextView android:id="@+id/hw_text" style="@style/HwText" android:textSize="17sp" android:textFontWeight="500" android:maxLines="2"/>
+            <TextView android:id="@+id/hw_value" style="@style/HwMuted" android:maxLines="2" android:paddingTop="4dp"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

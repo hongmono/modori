@@ -113,7 +113,7 @@ void main() {
     });
   }
 
-  testWidgets('one drawer tap switches directly between non-main channels, tasks and approvals', (tester) async {
+  testWidgets('one drawer tap switches directly between non-main channels and tasks', (tester) async {
     final state = await pumpApp(tester, const Size(410, 920));
     final selections = <String>[];
     state.container.listen(chatProvider, (_, _) => selections.add(state.chat.roomId));
@@ -134,15 +134,13 @@ void main() {
     await pick('sky');
     await pick('recipe');
     await pick('videos');
-    for (final tab in ['작업', '승인']) {
-      expect(find.text(tab), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(state.atHome, isTrue);
-      await tester.tap(find.descendant(of: find.byKey(const ValueKey('tabbar')), matching: find.text(tab)));
-      await tester.pumpAndSettle();
-      await pick(tab == '작업' ? 'sea' : 'english');
-    }
+    await tester.tap(find.byTooltip('메뉴'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('channel-tasks')));
+    await tester.pumpAndSettle();
+    expect((state.tab, state.chat.roomId), (AppTab.tasks, 'chat'));
+    expect(find.byType(Drawer), findsNothing);
+    await pick('sea');
   });
 
   testWidgets('wide: the sidebar menu hides the sidebar, the screen menu brings it back, and it is remembered', (tester) async {

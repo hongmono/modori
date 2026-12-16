@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 
@@ -22,47 +24,61 @@ class PinnedSummary extends StatelessWidget {
     final p = context.palette;
     final groups = List<Json>.from(data['groups']);
     final style = Theme.of(context).textTheme;
-    void show() => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
-          children: [
-            for (final (i, group) in groups.indexed) ...[
-              if (i > 0) const Divider(),
-              Text(group['detail']?['title'] ?? group['title'], style: style.titleMedium),
-              if ((group['rows'] as List).isEmpty) Text(group['detail']?['empty'] ?? group['empty'] ?? ''),
-              for (final row in group['rows'])
-                ListTile(contentPadding: EdgeInsets.zero, title: Text(row['title']), subtitle: Text(row['detail'] ?? row['value'])),
-            ],
-            for (final note in data['notes'] as List? ?? const [])
-              Text(
-                note['text'],
-                style: note['tone'] == 'danger' ? TextStyle(color: p.danger) : style.bodySmall?.copyWith(color: _tone(context, note['tone'])),
-              ),
-          ],
-        ),
-      ),
+    Widget sheetBody(BuildContext context) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+      children: [
+        for (final (i, group) in groups.indexed) ...[
+          if (i > 0) const SizedBox(height: 18),
+          Text(group['detail']?['title'] ?? group['title'], style: style.titleMedium),
+          if ((group['rows'] as List).isEmpty) Text(group['detail']?['empty'] ?? group['empty'] ?? ''),
+          for (final row in group['rows'])
+            ListTile(contentPadding: EdgeInsets.zero, title: Text(row['title']), subtitle: Text(row['detail'] ?? row['value'])),
+        ],
+        for (final note in data['notes'] as List? ?? const [])
+          Text(
+            note['text'],
+            style: note['tone'] == 'danger' ? TextStyle(color: p.danger) : style.bodySmall?.copyWith(color: _tone(context, note['tone'])),
+          ),
+      ],
     );
+    void show() {
+      if (isMac) {
+        macSheet(
+          context,
+          (context) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(data['title'] ?? '요약', style: style.titleMedium)),
+                    const CloseButton(),
+                  ],
+                ),
+              ),
+              Flexible(child: sheetBody(context)),
+            ],
+          ),
+        );
+        return;
+      }
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (context) => SafeArea(child: sheetBody(context)),
+      );
+    }
     return ColoredBox(
       color: p.background,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Material(
-          color: p.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: p.line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: show,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: SoftCard(
+          onTap: show,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: LayoutBuilder(
                 builder: (context, bounds) {
                   final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
@@ -137,15 +153,13 @@ class PinnedSummary extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             for (int i = 0; i < groups.length; i++) ...[
-                              if (i > 0) Divider(height: 16, color: p.line),
+                              if (i > 0) const SizedBox(height: 14),
                               group(i),
                             ],
                           ],
                         );
                 },
               ),
-            ),
-          ),
         ),
       ),
     );

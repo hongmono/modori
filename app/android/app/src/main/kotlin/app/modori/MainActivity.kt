@@ -138,6 +138,7 @@ class MainActivity : FlutterActivity() {
             File(cacheDir, "image-shares").listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
         }.start()
         flutterEngine.platformViewsController.registry.registerViewFactory("modori/html", HtmlSpaceFactory(flutterEngine.dartExecutor.binaryMessenger))
+        HomeWidgets.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         alerts = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "modori/alerts")
         alerts.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -198,6 +199,7 @@ class MainActivity : FlutterActivity() {
                         edit.apply()
                     }
                     RemainingWidget.refreshIfPlaced(this)
+                    HomeWidgets.refreshIfPlaced(this)
                     if (enable && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         if (reply != null) return@setMethodCallHandler result.success(false)
                         reply = result

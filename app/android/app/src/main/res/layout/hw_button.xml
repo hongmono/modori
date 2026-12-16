@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/hw_control" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp">
+    <TextView android:id="@+id/hw_text" style="@style/HwText" android:textColor="@color/hw_text" android:textSize="14sp" android:textFontWeight="500" android:gravity="center"
+        android:minHeight="44dp" android:paddingHorizontal="14dp" android:background="@drawable/hw_pill"/>
+</FrameLayout>

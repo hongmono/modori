@@ -7,6 +7,7 @@ import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -43,7 +44,6 @@ class SpacePane extends StatelessWidget {
             ? Row(
                 children: [
                   Expanded(flex: 11, child: board),
-                  VerticalDivider(width: 1, color: context.palette.line),
                   Expanded(flex: 10, child: chat),
                 ],
               )
@@ -78,24 +78,15 @@ class SpaceBoard extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 840),
           child: RefreshIndicator(
             onRefresh: s.boards.syncSpaces,
-            child: CustomScrollView(
+            child: ScrollEdge(extent: isMac ? 20 : 8, child: CustomScrollView(
               key: PageStorageKey('board-${space.id}'),
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 if (!isMac)
-                  SliverAppBar(
-                    primary: false,
-                    floating: true,
-                    backgroundColor: p.background,
-                    surfaceTintColor: Colors.transparent,
-                    automaticallyImplyLeading: false,
-                    centerTitle: false,
-                    titleSpacing: onMenu == null ? 16 : 4,
-                    leading: onMenu == null
-                        ? null
-                        : Center(
-                            child: FloatCircle(size: 44, tooltip: '메뉴', onTap: onMenu!, child: const Icon(Symbols.menu)),
-                          ),
+                  FloatBar(
+                    height: kToolbarHeight,
+                    start: onMenu == null ? 16 : 12,
+                    leading: onMenu == null ? null : MenuCircle(onTap: onMenu!),
                     title: Text(title, style: Theme.of(context).textTheme.titleLarge, overflow: TextOverflow.ellipsis),
                     actions: [
                       if (onChat != null) IconButton(tooltip: '채널 대화', onPressed: onChat, icon: const Icon(Symbols.chat_bubble)),
@@ -141,7 +132,7 @@ class SpaceBoard extends StatelessWidget {
                     ),
                 const SliverToBoxAdapter(child: SizedBox(height: 28)),
               ],
-            ),
+            )),
           ),
         ),
       ),
@@ -189,10 +180,7 @@ class _Block extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(4, 6, 0, 8),
               child: Text(label, style: t.titleMedium!.copyWith(fontWeight: FontWeight.w600)),
             ),
-            Material(
-              color: p.card,
-              borderRadius: BorderRadius.circular(isMac ? 12 : 18),
-              clipBehavior: Clip.antiAlias,
+            SoftCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -202,7 +190,7 @@ class _Block extends StatelessWidget {
                       child: Text('항목이 없어요', style: TextStyle(color: p.textMuted)),
                     ),
                   for (final (i, item) in items.indexed) ...[
-                    if (i > 0) Divider(height: 1, indent: 16, endIndent: 16, color: p.line),
+                    if (i > 0) InsetLine(indent: item['type'] == 'check' ? 64 : 16),
                     _Block(space, item, key: ValueKey(item['id'])),
                   ],
                 ],
@@ -233,9 +221,7 @@ class _Block extends StatelessWidget {
           onChanged: s.boards.spaceBusy ? null : send,
         );
       case 'note':
-        return Material(
-          color: p.inputFill,
-          borderRadius: BorderRadius.circular(isMac ? 12 : 18),
+        return SoftCard(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             title: Text(label, style: t.titleMedium),

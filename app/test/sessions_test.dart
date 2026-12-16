@@ -70,8 +70,8 @@ Future<void> lane(WidgetTester tester, String name) async {
 void main() {
   testWidgets('a sleeping MacBook does not hide the live mini board', (tester) async {
     final hub = _LiveHub()..sleeping = true;
-    await pumpApp(tester, const Size(410, 920), hub: hub);
-    await tester.tap(find.text('작업').last);
+    final state = await pumpApp(tester, const Size(410, 920), hub: hub);
+    state.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
     expect(find.text('맥북 T3 연결 안 됨'), findsOneWidget);
     expect(find.textContaining('갱신하지 못했어요'), findsNothing);
@@ -80,8 +80,8 @@ void main() {
   for (final size in [const Size(410, 920), const Size(880, 900)]) {
     testWidgets('one tap shows a loading state, independent tasks and T3, then keeps cached rows at $size', (tester) async {
       final hub = _SlowTasks();
-      await pumpApp(tester, size, hub: hub);
-      await tester.tap(find.text('작업').last);
+      final state = await pumpApp(tester, size, hub: hub);
+      state.selectTab(AppTab.tasks);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('현재 활동 없음'), findsNothing);
@@ -107,7 +107,7 @@ void main() {
       expect(find.byKey(const ValueKey('task-mcp:lane-photo')), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('작업').last);
+      state.selectTab(AppTab.tasks);
       await tester.pumpAndSettle();
       expect(hub.calls, 2);
       await lane(tester, 'running');

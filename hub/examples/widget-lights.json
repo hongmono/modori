@@ -1,0 +1,23 @@
+{
+  "title": "집 조명",
+  "source": "space-REPLACE-WITH-HOME-SPACE",
+  "request": "requested",
+  "stale": {"path":"/offline"},
+  "components": [
+    {"id":"root","component":"Column","children":["title","lights"]},
+    {"id":"title","component":"Heading","text":"집 조명"},
+    {"id":"lights","component":"Row","children":["living","kitchen"]},
+    {"id":"living","component":"Toggle","icon":"light","label":"거실",
+     "value":{"path":"/home/devices/key=lamp/state"},"enabled":{"path":"/home/devices/key=lamp/available"},
+     "on":{"event":{"name":"living-on"}},"off":{"event":{"name":"living-off"}}},
+    {"id":"kitchen","component":"Toggle","icon":"light","label":"주방",
+     "value":{"path":"/home/devices/key=kitchen/state"},"enabled":{"path":"/home/devices/key=kitchen/available"},
+     "on":{"event":{"name":"kitchen-on"}},"off":{"event":{"name":"kitchen-off"}}}
+  ],
+  "actions": {
+    "living-on": {"type":"command","key":"lamp","values":{"action":"on"}},
+    "living-off": {"type":"command","key":"lamp","values":{"action":"off"}},
+    "kitchen-on": {"type":"command","key":"kitchen","values":{"action":"on"}},
+    "kitchen-off": {"type":"command","key":"kitchen","values":{"action":"off"}}
+  }
+}

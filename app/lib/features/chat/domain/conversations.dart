@@ -47,9 +47,31 @@ abstract class Channel with _$Channel {
   factory Channel.fromJson(Map<String, dynamic> json) => _$ChannelFromJson(json);
 }
 
+/// A picture is either one of the provided icons ([name]) or an uploaded [file].
+typedef ChannelIcon = ({String? name, String? file, String? type});
+typedef ChannelLook = ({String? title, ChannelIcon? icon});
+
+ChannelIcon? parseIcon(Object? json) => switch (json) {
+  {'name': final String name} => (name: name, file: null, type: null),
+  {'file': final String file, 'type': final String type} => (name: null, file: file, type: type),
+  _ => null,
+};
+Map<String, ChannelLook>? _readLooks(Object? json) => json is! Map
+    ? null
+    : {
+        for (final e in json.entries)
+          if (e.value case final Map look)
+            e.key as String: (title: look['title'] is String ? look['title'] as String : null, icon: parseIcon(look['icon'])),
+      };
+
 @Freezed(toJson: false)
 abstract class RoomDirectory with _$RoomDirectory {
-  const factory RoomDirectory(List<Room> rooms, @JsonKey(readValue: _readChannels) List<Channel> channels) = _RoomDirectory;
+  /// [looks] holds the sidebar's own names and pictures. Null on a hub that cannot save them.
+  const factory RoomDirectory(
+    List<Room> rooms,
+    @JsonKey(readValue: _readChannels) List<Channel> channels, {
+    @JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? looks,
+  }) = _RoomDirectory;
   factory RoomDirectory.fromJson(Map<String, dynamic> json) => _$RoomDirectoryFromJson(json);
 }
 

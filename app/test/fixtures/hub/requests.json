@@ -59,11 +59,11 @@
       "id": "req_agent_old0006",
       "at": "2026-12-05T06:10:00.000Z",
       "source": "agent",
-      "title": "윈도우 서명 인증서 만료일 확인해 줘.",
-      "text": "[에이전트: builder 요청] 윈도우 서명 인증서 만료일 확인해 줘.",
+      "title": "달토끼 도서관 회원증 날짜 확인해 줘.",
+      "text": "[에이전트: builder 요청] 달토끼 도서관 회원증 날짜 확인해 줘.",
       "thread": null,
       "state": "answered",
-      "answer": "```html\n<p>윈도우 서명 인증서는 <b>2027년 3월 2일</b>에 만료돼요.</p>\n<ul><li>발급: Sectigo</li><li>갱신 알림: <i>2월 중순</i></li></ul>\n<img src=\"https://example.com/cert.png\" alt=\"인증서\">\n```",
+      "answer": "```html\n<p>달토끼 도서관 회원증은 <b>2030년 1월 1일</b>까지예요.</p>\n<ul><li>발급: 구름 창구</li><li>갱신 알림: <i>첫눈 오는 날</i></li></ul>\n<img src=\"https://example.com/card.png\" alt=\"회원증\">\n```",
       "answeredAt": "2026-12-05T06:15:00.000Z"
     },
     {

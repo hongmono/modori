@@ -65,11 +65,11 @@ void main() {
     expect(find.byType(Drawer), findsNothing);
   });
 
-  testWidgets('channels, forum indexes and approvals reveal the drawer but post details do not', (tester) async {
+  testWidgets('channels, forum indexes and tasks reveal the drawer but post details do not', (tester) async {
     final state = await pumpApp(tester, const Size(410, 920), hub: ChatHub());
-    for (final id in ['english', 'videos', 'recipe', 'approvals', 'pasta']) {
-      if (id == 'approvals') {
-        state.selectTab(AppTab.approvals);
+    for (final id in ['english', 'videos', 'recipe', 'tasks', 'pasta']) {
+      if (id == 'tasks') {
+        state.selectTab(AppTab.tasks);
       } else {
         state.chat.openRoom(id);
       }

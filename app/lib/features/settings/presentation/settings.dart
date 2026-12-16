@@ -4,11 +4,13 @@ import 'profile.dart';
 
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
 import 'package:modori/features/library/presentation/library.dart';
 
 import '../data/hub_address.dart';
 import 'server_update.dart';
 import 'extensions.dart';
+import 'home_widgets.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,8 +21,8 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/settings/presentation/quota_panel.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
@@ -29,25 +31,24 @@ import 'package:modori/features/settings/presentation/update_banner.dart';
 Future<void> showSettings(BuildContext context) {
   final app = readApp(context);
   if (!isMac) app.goHome();
-  return app.container
-      .read(outsideChannelProvider.notifier)
-      .show(
-        () => isMac
-            ? macSheet(context, (_) => const SettingsSheet())
-            : showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                showDragHandle: true,
-                builder: (_) => const FractionallySizedBox(heightFactor: 0.94, child: SettingsSheet()),
-              ),
-      );
+  return isMac
+      ? macSheet(context, (_) => const SettingsSheet())
+      : showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (_) => const FractionallySizedBox(heightFactor: 0.94, child: SettingsSheet()),
+        );
 }
 
 typedef _Item = ({String label, Widget row});
 
 class SettingsSheet extends ConsumerStatefulWidget {
-  const SettingsSheet({super.key});
+  const SettingsSheet({super.key, this.sponsor = sponsorUrl});
+
+  /// Page that supports the developer, from branding.json. Empty hides the row.
+  final String sponsor;
 
   @override
   ConsumerState<SettingsSheet> createState() => _SettingsSheetState();
@@ -294,6 +295,23 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         '채널',
         [
           (label: '채널 관리', row: _Row(icon: Symbols.extension, label: '채널 관리', chevron: true, onTap: () => page(const ExtensionsScreen()))),
+          if (Theme.of(context).platform == TargetPlatform.android)
+            (
+              label: '홈 화면 위젯 추가',
+              row: _Row(
+                icon: Symbols.widgets,
+                label: '홈 화면 위젯',
+                chevron: true,
+                onTap: () => page(
+                  HomeWidgetsScreen(
+                    onChat: () {
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                      s.chat.openRoom('chat', conversation: true);
+                    },
+                  ),
+                ),
+              ),
+            ),
           if (canOpenAutomations(context.assistant, s.repository))
             (
               label: '$automationTitle 시간 맞춰 계속 지켜보기 예약된 일 일정 감시',
@@ -401,6 +419,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               trailing: up.action == null ? null : Text(up.action!, style: muted.copyWith(color: p.link)),
             ),
           ),
+          if (!ios && widget.sponsor.isNotEmpty)
+            (
+              label: '개발자 후원하기',
+              row: _Row(
+                key: const ValueKey('settings-sponsor'),
+                icon: Symbols.favorite,
+                label: '개발자 후원하기',
+                trailing: Icon(Symbols.open_in_new, size: 20, color: p.textMuted),
+                onTap: () => openLink(widget.sponsor),
+              ),
+            ),
         ],
         null,
       ),
@@ -444,9 +473,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 Text('설정', style: t.titleMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w600)),
                 Positioned(
                   right: 16,
-                  child: Material(
-                    color: p.circle,
-                    shape: StadiumBorder(side: BorderSide(color: p.tabSelectedBorder)),
+                  child: FloatSurface(
                     child: InkWell(
                       key: const ValueKey('settings-done'),
                       customBorder: const StadiumBorder(),
@@ -469,25 +496,20 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             style: t.bodyLarge,
             decoration: isMac
                 ? macSearch(context, '설정 검색')
-                : InputDecoration(
-                    isDense: true,
-                    hintText: '설정 검색',
-                    hintStyle: muted,
-                    prefixIcon: Icon(Symbols.search, color: p.textMuted),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: p.tabSelectedBorder),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: p.text),
+                : floatField(
+                    context,
+                    InputDecoration(
+                      isDense: true,
+                      hintText: '설정 검색',
+                      hintStyle: muted,
+                      prefixIcon: Icon(Symbols.search, color: p.textMuted),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                   ),
           ),
         ),
         Expanded(
-          child: ListView(
+          child: ScrollEdge(color: isMac && Theme.of(context).brightness == Brightness.dark ? p.background : p.sidebar, child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
               if (shown.isEmpty)
@@ -508,7 +530,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   ),
               ],
             ],
-          ),
+          )),
         ),
       ],
     );
@@ -521,31 +543,26 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   };
 }
 
-// Grouped card: rows are separate tiles with a hairline gap, rounded only at the group's ends.
+// One white group. A faint line between rows starts where the label starts.
 class _Group extends StatelessWidget {
   const _Group({required this.rows});
   final List<Widget> rows;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final fill = Theme.of(context).brightness == Brightness.dark ? p.inputFill : p.card;
-    final big = Radius.circular(isMac ? 12 : 24), small = Radius.circular(isMac ? 0 : 4);
-    return Column(
+  Widget build(BuildContext context) => Material(
+    color: context.palette.card,
+    clipBehavior: Clip.antiAlias,
+    borderRadius: BorderRadius.circular(isMac ? 12 : 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < rows.length; i++)
-          Padding(
-            padding: EdgeInsets.only(top: i == 0 ? 0 : 2),
-            child: Material(
-              color: fill,
-              clipBehavior: Clip.antiAlias,
-              borderRadius: BorderRadius.vertical(top: i == 0 ? big : small, bottom: i == rows.length - 1 ? big : small),
-              child: rows[i],
-            ),
-          ),
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) InsetLine(indent: isMac ? 40 : 54),
+          row,
+        ],
       ],
-    );
-  }
+    ),
+  );
 }
 
 class _Row extends StatelessWidget {

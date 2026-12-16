@@ -1,7 +1,5 @@
 import 'package:modori/features/chat/presentation/character.dart';
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:modori/core/assistant.dart';
@@ -18,7 +16,7 @@ Widget _pop(Widget child, Animation<double> animation) => FadeTransition(
 
 const receiptStyles = {'paw': '발바닥', 'check': '체크', 'heart': '하트', 'spark': '반짝임', 'avatar': '비서 캐릭터'};
 Widget receiptGlyph(BuildContext context, String style) {
-  if (style == 'avatar') return const Character.profile(size: 20);
+  if (style == 'avatar') return const Character.profile(size: 20, still: true);
   final icon = switch (style) {
     'check' => Icons.done_rounded,
     'heart' => Icons.favorite_rounded,
@@ -55,8 +53,7 @@ class DeliveryBadge extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: p.circle,
                   shape: BoxShape.circle,
-                  border: Border.all(color: p.background, width: 2),
-                  boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, 1), blurRadius: 4)],
+                  boxShadow: p.cardShadow,
                 ),
                 child: receiptGlyph(context, context.assistant.receiptIcon),
               ),
@@ -84,9 +81,17 @@ class DeliveryBadge extends StatelessWidget {
   }
 }
 
+/// One line at the default text size is 26 high.
+const progressInsets = EdgeInsets.symmetric(horizontal: 11, vertical: 4);
+
+/// Shared with the reply morph, which starts from this exact capsule.
+TextStyle progressStyle(BuildContext context) =>
+    Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 12, height: 18 / 12, color: context.palette.textMuted);
+
+/// A small white capsule, so work in progress never reads as another message.
 class ProgressCapsule extends StatelessWidget {
-  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false});
-  final bool character;
+  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false, this.centered = false});
+  final bool character, centered;
   final GlobalKey? anchor;
   final String? status;
 
@@ -107,90 +112,47 @@ class ProgressCapsule extends StatelessWidget {
       child: status == null
           ? null
           : Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 4, right: 16),
-              child: KeyedSubtree(
-                key: anchor,
-                child: Container(
-                  key: const ValueKey('progress-pill'),
-                  padding: character ? const EdgeInsets.fromLTRB(6, 4, 14, 4) : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(color: p.botBubble, borderRadius: BorderRadius.circular(22)),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (character) const Character(CharacterMood.thinking, size: 36) else const _Dots(),
-                      const SizedBox(width: 9),
-                      Flexible(
+              padding: EdgeInsets.only(top: 6, bottom: 4, right: centered ? 0 : 16),
+              child: Row(
+                mainAxisSize: centered ? MainAxisSize.max : MainAxisSize.min,
+                mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+                children: [
+                  if (character) ...[const Character(CharacterMood.thinking, size: 30, still: true), const SizedBox(width: 6)],
+                  Flexible(
+                    child: KeyedSubtree(
+                      key: anchor,
+                      child: Container(
+                        key: const ValueKey('progress-pill'),
+                        padding: progressInsets,
+                        decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
                         child: Semantics(
                           liveRegion: true,
                           child: AnimatedSwitcher(
                             duration: Motion.of(context, Motion.quick),
-                            layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                            layoutBuilder: (current, previous) => Stack(alignment: centered ? Alignment.center : Alignment.centerLeft, children: [...previous, ?current]),
                             child: Text(
                               status!,
                               key: ValueKey(status),
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: p.text),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: progressStyle(context),
                             ),
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
     );
+    final alignment = centered ? Alignment.topCenter : Alignment.centerLeft;
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: alignment,
+      heightFactor: centered ? 1 : null,
       child: duration == Duration.zero
           ? content
-          : AnimatedSize(duration: duration, curve: Motion.move, alignment: Alignment.centerLeft, child: content),
+          : AnimatedSize(duration: duration, curve: Motion.move, alignment: alignment, child: content),
     );
   }
-}
-
-class _Dots extends StatefulWidget {
-  const _Dots();
-
-  @override
-  State<_Dots> createState() => _DotsState();
-}
-
-class _DotsState extends State<_Dots> {
-  Timer? _timer;
-  int _current = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context) || !TickerMode.valuesOf(context).enabled) {
-      _timer?.cancel();
-      _timer = null;
-    } else {
-      _timer ??= Timer.periodic(const Duration(milliseconds: 480), (_) => setState(() => _current = (_current + 1) % 3));
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (var i = 0; i < 3; i++)
-        AnimatedOpacity(
-          duration: Motion.of(context, Motion.standard),
-          opacity: _timer == null || _current == i ? 1 : 0.35,
-          child: Container(
-            width: 5,
-            height: 5,
-            margin: const EdgeInsets.symmetric(horizontal: 1.5),
-            decoration: BoxDecoration(color: context.palette.accent, shape: BoxShape.circle),
-          ),
-        ),
-    ],
-  );
 }

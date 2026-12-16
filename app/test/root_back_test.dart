@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/state/app_state.dart';
-import 'package:modori/core/ui/motion.dart';
+import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/navigation/presentation/shell.dart';
 
@@ -10,39 +10,21 @@ import 'support/fake_hub.dart';
 
 void main() {
   for (final size in [const Size(410, 920), const Size(880, 900), const Size(1200, 840)]) {
-    testWidgets('Modori has three persistent tabs and system back goes home $size', (tester) async {
+    testWidgets('chat fills the window without tabs and system back goes home $size', (tester) async {
       final state = await pumpApp(tester, size, draft: '저장한 초안');
-      final tabs = find.byKey(ValueKey(size.width > size.height ? 'rail' : 'tabbar'));
-      final origin = tester.getRect(tabs);
-      final group = tester.element(tabs);
-      for (final tab in [AppTab.tasks, AppTab.approvals, AppTab.chat, AppTab.approvals, AppTab.tasks]) {
-        await tester.tap(find.byKey(ValueKey('tab-${tab.name}')));
-        await tester.pumpAndSettle();
-        expect(tester.element(tabs), same(group));
-        expect(tester.getRect(tabs), origin);
-        expect(state.tab, tab);
-        expect(state.chat.roomId, 'chat');
-        expect(tester.widget<SlidingHighlight>(find.descendant(of: tabs, matching: find.byType(SlidingHighlight))).selected, tab.index);
-        for (final entry in AppTab.values) {
-          expect(find.byKey(ValueKey('tab-${entry.name}')), findsOneWidget);
-        }
-      }
-      for (final tab in [AppTab.tasks, AppTab.approvals]) {
-        state.selectTab(tab);
-        await tester.pumpAndSettle();
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(state.atHome, isTrue);
-      }
+      expect(find.text('승인'), findsNothing);
+      expect(size.height - tester.getRect(find.byType(Composer)).bottom, size.width > size.height ? 20 : 12);
+      state.selectTab(AppTab.tasks);
+      await tester.pumpAndSettle();
+      expect(state.chat.roomId, 'chat');
+      expect(find.text('작업 추가…'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(state.atHome, isTrue);
       for (final id in ['sky', 'sea', 'english', 'recipe', 'videos', 'pasta', 'alerts']) {
         expect(state.atHome, isTrue);
-        expect(find.byKey(const ValueKey('tab-tasks')), findsOneWidget);
-        expect(find.byKey(const ValueKey('tab-approvals')), findsOneWidget);
         state.chat.openRoom(id);
         await tester.pumpAndSettle();
-        for (final key in ['tabbar', 'rail', 'tab-chat', 'tab-tasks', 'tab-approvals']) {
-          expect(find.byKey(ValueKey(key)), findsNothing);
-        }
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(state.atHome, isTrue);
@@ -50,10 +32,10 @@ void main() {
       }
     });
   }
-  testWidgets('back dismisses a swiped drawer before leaving each tab', (tester) async {
+  testWidgets('back dismisses a swiped drawer before leaving each pane', (tester) async {
     final state = await pumpApp(tester, const Size(410, 920));
-    for (final tab in [AppTab.tasks, AppTab.approvals, AppTab.chat]) {
-      await tester.tap(find.byKey(ValueKey('tab-${tab.name}')));
+    for (final tab in [AppTab.tasks, AppTab.chat]) {
+      state.selectTab(tab);
       await tester.pumpAndSettle();
       await tester.dragFrom(const Offset(104, 430), const Offset(228, 1));
       await tester.pumpAndSettle();
@@ -86,11 +68,10 @@ void main() {
   });
   testWidgets('settings returns to chat, removes size and exposes cache and preview preferences', (tester) async {
     final s = await pumpApp(tester, const Size(410, 920));
-    s.selectTab(AppTab.approvals);
+    s.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
     showSettings(tester.element(find.byType(AppShell)));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('tabbar')), findsNothing);
     final search = find.byKey(const ValueKey('settings-search'));
     await tester.enterText(search, '크기');
     await tester.pumpAndSettle();

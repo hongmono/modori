@@ -15,11 +15,11 @@
   },
   {
     "id": "design",
-    "name": "설계",
+    "name": "문서",
     "channels": [
       {
         "id": "design",
-        "title": "{name}-설계",
+        "title": "{name}-문서",
         "kind": "chat",
         "fixed": true
       }
@@ -121,12 +121,6 @@
   {
     "id": "spaces",
     "name": "사용자 채널",
-    "channels": [],
-    "spaces": []
-  },
-  {
-    "id": "approvals",
-    "name": "승인",
     "channels": [],
     "spaces": []
   },

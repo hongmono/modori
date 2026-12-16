@@ -9,6 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 
@@ -92,7 +93,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       controller: _query,
                       hintText: '기억 제목·본문 검색',
                       leading: const Icon(Icons.search),
-                      elevation: const WidgetStatePropertyAll(0),
                       onChanged: (_) {
                         _debounce?.cancel();
                         _debounce = Timer(const Duration(milliseconds: 260), _refresh);
@@ -132,11 +132,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         );
                       }
                       if (items.isEmpty) return Center(child: Text(widget.memories ? '일치하는 기억이 없어요.' : '시간을 정해 둔 일이 없어요.'));
-                      return ListView.separated(
+                      return ScrollEdge(child: ListView.separated(
                         key: ValueKey(_items),
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                         itemCount: items.length,
-                        separatorBuilder: (_, _) => Divider(color: context.palette.line),
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final item = items[index];
                           if (!widget.memories) return _schedule(context, item);
@@ -162,7 +162,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ],
                           );
                         },
-                      );
+                      ));
                     },
                   ),
                 ),

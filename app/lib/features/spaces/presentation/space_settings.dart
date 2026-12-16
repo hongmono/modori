@@ -10,6 +10,7 @@ import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/navigation/presentation/arrange_list.dart';
+import 'package:modori/features/navigation/presentation/channel_look.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 
@@ -63,12 +64,14 @@ class _RenameDialogState extends State<_RenameDialog> {
   }
 }
 
-Widget _renameAction(BuildContext context) =>
-    ListTile(leading: const Icon(Symbols.edit), title: const Text('이름 변경'), onTap: () => Navigator.pop(context, 'rename'));
+/// 꾸미기 covers the name too. A hub that cannot save pictures still renames.
+(String, String, IconData) _nameItem(BuildContext context) =>
+    readApp(context).chat.supportsLooks ? decorateItem : const ('rename', '이름 변경', Symbols.edit);
 
 Future<void> channelMenu(BuildContext context, Channel channel, {Offset? at}) async {
+  final name = _nameItem(context);
   final action = at != null
-      ? await macMenu(context, at, [('rename', '이름 변경', Symbols.edit)])
+      ? await macMenu(context, at, [name])
       : await showModalBottomSheet<String>(
           context: context,
           useSafeArea: true,
@@ -79,12 +82,14 @@ Future<void> channelMenu(BuildContext context, Channel channel, {Offset? at}) as
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               children: [
                 ListTile(title: Text(channel.title, style: Theme.of(context).textTheme.titleLarge)),
-                _renameAction(context),
+                ListTile(leading: Icon(name.$3), title: Text(name.$2), onTap: () => Navigator.pop(context, name.$1)),
               ],
             ),
           ),
         );
-  if (action == 'rename' && context.mounted) await _rename(context, channel.id, channel.title, space: channel.isForum);
+  if (!context.mounted) return;
+  if (action == 'rename') return _rename(context, channel.id, channel.title, space: channel.isForum);
+  if (action == 'decorate') return editChannelLook(context, channel.id);
 }
 
 class SpaceMenuButton extends StatelessWidget {
@@ -105,12 +110,9 @@ Future<void> spaceMenu(BuildContext context, Space space, {VoidCallback? onArchi
     final box = context.findRenderObject()! as RenderBox;
     at = box.localToGlobal(Offset(0, box.size.height));
   }
+  final name = _nameItem(context);
   final action = at != null
-      ? await macMenu(context, at, [
-          ('rename', '이름 변경', Symbols.edit),
-          ('place', '배치 및 예약', Symbols.tune),
-          ('archive', '삭제', Symbols.delete_outline),
-        ])
+      ? await macMenu(context, at, [name, ('place', '배치 및 예약', Symbols.tune), ('archive', '삭제', Symbols.delete_outline)])
       : await showModalBottomSheet<String>(
           context: context,
           useSafeArea: true,
@@ -122,7 +124,7 @@ Future<void> spaceMenu(BuildContext context, Space space, {VoidCallback? onArchi
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               children: [
                 ListTile(title: Text(space.title, style: Theme.of(context).textTheme.titleLarge)),
-                _renameAction(context),
+                ListTile(leading: Icon(name.$3), title: Text(name.$2), onTap: () => Navigator.pop(context, name.$1)),
                 ListTile(leading: const Icon(Symbols.tune), title: const Text('배치 및 예약'), onTap: () => Navigator.pop(context, 'place')),
                 ListTile(
                   textColor: context.palette.danger,
@@ -137,6 +139,7 @@ Future<void> spaceMenu(BuildContext context, Space space, {VoidCallback? onArchi
         );
   if (!context.mounted || action == null) return;
   if (action == 'rename') return _rename(context, space.id, space.title, space: true, revision: space.revision);
+  if (action == 'decorate') return editChannelLook(context, space.id);
   if (action == 'place') return editPlacement(context, space);
   final s = readApp(context);
   final forum = space.forum || s.chat.threads(space.id).isNotEmpty;
@@ -233,13 +236,13 @@ class _PlacementState extends ConsumerState<_Placement> {
               showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: 'sidebar', label: Text('사이드바')),
-                ButtonSegment(value: 'pinned', label: Text('탭 고정')),
+                ButtonSegment(value: 'pinned', label: Text('맨 위에 고정')),
                 ButtonSegment(value: 'hidden', label: Text('숨김')),
               ],
               selected: {place},
               onSelectionChanged: (v) => setState(() => place = v.single),
             ),
-            if (limit) const Text('고정은 최대 3개예요. 다른 탭의 고정을 먼저 풀어 주세요.'),
+            if (limit) const Text('고정은 최대 3개예요. 다른 채널의 고정을 먼저 풀어 주세요.'),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('노출 예약'),
@@ -350,7 +353,7 @@ Future<void> manageSpaces(BuildContext context, VoidCallback? closeDrawer) {
                   title: Text(space.title),
                   subtitle: Text(
                     [
-                      if (space.placement == 'hidden') '숨김' else if (space.pinned) '탭 고정' else '사이드바',
+                      if (space.placement == 'hidden') '숨김' else if (space.pinned) '맨 위에 고정' else '사이드바',
                       if (space.schedule case final window?)
                         '${[for (final i in window["days"]) _days[i - 1]].join()} ${window["from"]}–${window["to"]}',
                     ].join(' · '),

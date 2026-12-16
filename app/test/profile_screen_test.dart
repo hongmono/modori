@@ -80,9 +80,9 @@ void main() {
       if (size.width == 350) {
         await t.dragFrom(const Offset(96, 320), const Offset(224, 0));
         await t.pumpAndSettle();
-        expect(charactersIn(find.byType(Drawer)), findsNWidgets(2));
+        expect(charactersIn(find.byType(Drawer)), findsOneWidget);
       }
-      expect(charactersIn(find.byKey(const ValueKey('channel-chat'))), findsOneWidget);
+      expect(charactersIn(find.byKey(const ValueKey('channel-chat'))), findsNothing);
       if (size.width == 350) {
         await t.binding.handlePopRoute();
         await t.pumpAndSettle();

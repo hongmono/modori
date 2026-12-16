@@ -49,6 +49,12 @@ abstract interface class ProfileApi {
   Future<void> updateProfile(Map<String, dynamic> profile);
 }
 
+/// Sidebar names and pictures, shared by every device on the hub.
+abstract interface class LooksApi {
+  Future<Map<String, dynamic>> uploadIcon(String name, String? path, Uint8List? bytes);
+  Future<void> saveLook(String id, Map<String, dynamic> change);
+}
+
 abstract interface class ScreensApi {
   Future<Map<String, dynamic>> screen(String id, {String? cursor});
   Future<void> screenAction(String id, String action, Map<String, dynamic> values);
@@ -64,7 +70,7 @@ abstract interface class OwnerManagement {
 
 class HttpHubRepository
     with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote
-    implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, CharacterApi, ServerUpdates {
+    implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;
   final bool mac;
@@ -82,6 +88,14 @@ class HttpHubRepository
       file: Upload(name: name, path: path, bytes: bytes),
     ),
   );
+  @override
+  Future<Map<String, dynamic>> uploadIcon(String name, String? path, Uint8List? bytes) async => await client.decode(
+    client.core.uploadIcon(
+      file: Upload(name: name, path: path, bytes: bytes),
+    ),
+  );
+  @override
+  Future<void> saveLook(String id, Map<String, dynamic> change) => client.call(client.core.updateChannel(id: id, body: jsonEncode(change)));
   @override
   Future<void> updateProfile(Map<String, dynamic> profile) => client.call(client.core.updateProfile(body: jsonEncode(profile)));
 

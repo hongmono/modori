@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
@@ -99,14 +100,17 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
     SafeArea(
       child: Column(
         children: [
-          ListTile(
-            title: Text(
-              file.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white),
+          MacOverlayHeader(
+            middle: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                file.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+              ),
             ),
-            trailing: const CloseButton(color: Colors.white),
+            trailing: const [CloseButton(color: Colors.white)],
           ),
           Expanded(
             child: InteractiveViewer(
@@ -123,6 +127,7 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
       ),
     ),
     fullscreen: true,
+    chrome: false,
   );
 }
 

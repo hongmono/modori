@@ -48,11 +48,7 @@ class ImageAlbum extends StatefulWidget {
                 decoration: BoxDecoration(
                   color: p.botBubble,
                   borderRadius: BorderRadius.circular(18),
-                  boxShadow: [BoxShadow(color: p.shadow, blurRadius: 6, offset: const Offset(0, 2))],
-                ),
-                foregroundDecoration: BoxDecoration(
-                  border: Border.all(color: p.text.withValues(alpha: .14)),
-                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: p.cardShadow,
                 ),
                 child: Image(
                   image: files[i]['id'] == null ? localPhotos[i] : _image(files[i], server, i == 0 ? 584 : 240),
@@ -398,17 +394,20 @@ class _GalleryState extends State<_Gallery> {
       body: SafeArea(
         child: Column(
           children: [
-            Row(
-              children: [
-                const CloseButton(color: Colors.white),
-                if (!widget.album.owner) const SizedBox(width: 48),
-                Expanded(
-                  child: Text(
-                    '${_index + 1} / ${files.length}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
-                ),
+            MacOverlayHeader(
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CloseButton(color: Colors.white),
+                  if (!isMac && !widget.album.owner) const SizedBox(width: 48),
+                ],
+              ),
+              middle: Text(
+                '${_index + 1} / ${files.length}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              trailing: [
                 if (!widget.album.owner)
                   IconButton(
                     tooltip: '저장',

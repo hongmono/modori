@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/settings/data/updater.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
@@ -48,10 +49,10 @@ ref.watch(updateProvider);
     final t = Theme.of(context).textTheme;
     final line = updateLine(s, context);
     final u = s.updates.update;
-    return Container(
+    return SoftCard(
       key: const ValueKey('update-banner'),
+      radius: 24,
       padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
-      decoration: BoxDecoration(color: p.botBubble, borderRadius: BorderRadius.circular(24)),
       child: Column(children: [
         Row(children: [
           Icon(Symbols.system_update, color: p.accent, size: 24),
