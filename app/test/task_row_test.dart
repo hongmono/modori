@@ -79,8 +79,8 @@ void main() {
       expect(find.descendant(of: row, matching: rowDot), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('작업\n확인이 필요한 작업 2개')), findsOneWidget);
       expect(t.getTopLeft(row).dy, greaterThan(t.getTopLeft(find.byKey(const ValueKey('channel-chat'))).dy));
-      expect(t.getTopLeft(row).dy, lessThan(t.getTopLeft(find.text('채널')).dy));
-      expect(channelLinks(s).map((link) => link.id), isNot(contains('tasks')));
+      expect(t.getTopLeft(row).dy, greaterThan(t.getTopLeft(find.text('채널')).dy));
+      expect(channelLinks(s).map((link) => link.id), ['tasks', 'english']);
 
       await t.tap(row);
       await t.pumpAndSettle();

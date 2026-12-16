@@ -1,0 +1,22 @@
+{
+  "id": "todo",
+  "title": "할 일",
+  "description": "추가하고, 체크하고, 지우는 목록",
+  "root": "root",
+  "components": [
+    {"id":"root","component":"Column","children":["list","form"]},
+    {"id":"list","component":"List","children":{"componentId":"item","path":"/rows"}},
+    {"id":"item","component":"Column","children":["done","remove"]},
+    {"id":"done","component":"Toggle","label":{"path":"text"},"value":{"path":"done"},"action":{"event":{"name":"check","context":{"id":{"path":"id"},"done":{"path":"done"}}}}},
+    {"id":"remove","component":"Button","variant":"choice","label":"지우기","action":{"event":{"name":"remove","context":{"id":{"path":"id"}}}}},
+    {"id":"form","component":"Card","children":["text","add"]},
+    {"id":"text","component":"TextField","label":"할 일","value":{"path":"/text"}},
+    {"id":"add","component":"Button","label":"추가","action":{"event":{"name":"add","context":{"text":{"path":"/text"}}}}}
+  ],
+  "data": {"rows":[{"id":"1","text":"우유 사기","done":false}],"text":""},
+  "actions": {
+    "add":{"type":"append","row":{"text":{"field":"text","type":"text"},"done":false}},
+    "check":{"type":"update","set":{"done":{"field":"done","type":"boolean"}}},
+    "remove":{"type":"delete"}
+  }
+}

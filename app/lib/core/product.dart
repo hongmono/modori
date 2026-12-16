@@ -5,6 +5,8 @@ const productNameKo = "모도리";
 const productNameEn = "Modori";
 const brandColor = 0xFFD97757;
 const defaultHubUrl = "";
+const privacyUrl = "";
 const sponsorUrl = "";
+const pushRelay = "";
 
 String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo : productNameEn;

@@ -22,8 +22,8 @@ import 'package:modori/features/settings/presentation/settings_controller.dart';
   }
 
   return switch (s.updates.update) {
-    UpdateUnknown() => (title: '업데이트 확인', sub: '허브에 올라온 새 버전이 있는지 봐요', action: '확인', onTap: s.updates.checkUpdate),
-    UpdateChecking() => (title: '업데이트 확인 중', sub: '허브에 묻고 있어요', action: null, onTap: null),
+    UpdateUnknown() => (title: '업데이트 확인', sub: '새 버전이 나왔는지 봐요', action: '확인', onTap: s.updates.checkUpdate),
+    UpdateChecking() => (title: '업데이트 확인 중', sub: '잠시만 기다려 주세요', action: null, onTap: null),
     UpToDate() => (title: '최신 버전이에요', sub: '새 버전이 올라오면 앱을 켤 때 알려 드려요', action: '다시 확인', onTap: s.updates.checkUpdate),
     UpdateAvailable(:final release) => (title: '새 버전 ${release.versionName}', sub: '${_mb(release.size)} · ${mac ? '설치 전에 확인을 요청해요' : '받은 뒤 설치 화면을 열어요'}', action: '받기', onTap: s.updates.downloadUpdate),
     UpdateDownloading(:final release, :final progress) => (title: '새 버전 ${release.versionName} 받는 중', sub: '${(progress * 100).round()}% · ${_mb(release.size)}', action: null, onTap: null),

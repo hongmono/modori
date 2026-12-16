@@ -7,8 +7,11 @@ import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:modori/core/network/attachments.dart';
+import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/presentation/login_field.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
 
 const catalogId = 'https://modori.local/catalog/v1';
@@ -46,6 +49,8 @@ Map<String, Object?> surfaceMessage(Map doc) {
   };
 }
 
+/// Without [send] a surface only shows its content: no field can be filled in
+/// and no button pressed.
 class ModoriSurface extends StatefulWidget {
   const ModoriSurface(this.messages, {super.key, this.server = '', this.send});
   final List<Map<String, Object?>> messages;
@@ -115,16 +120,17 @@ class _ModoriSurfaceState extends State<ModoriSurface> {
     if (!valid) return const Text('화면 구성을 읽지 못했어요.');
     return _ActionsEnabled(
       enabled: widget.send != null && !sending,
-      child: A2uiSurface(surface: processor.model.allSurfaces.single),
+      busy: sending,
+      child: Form(child: A2uiSurface(surface: processor.model.allSurfaces.single)),
     );
   }
 }
 
 class _ActionsEnabled extends InheritedWidget {
-  const _ActionsEnabled({required this.enabled, required super.child});
-  final bool enabled;
+  const _ActionsEnabled({required this.enabled, required this.busy, required super.child});
+  final bool enabled, busy;
   @override
-  bool updateShouldNotify(_ActionsEnabled old) => old.enabled != enabled;
+  bool updateShouldNotify(_ActionsEnabled old) => old.enabled != enabled || old.busy != busy;
 }
 
 const _native = {
@@ -138,7 +144,7 @@ const _native = {
   'KeyValue': 'key_value',
   'Divider': 'divider',
 };
-const _groups = {'Column', 'Row', 'List', 'Card', 'Tabs', 'ButtonGroup'};
+const _groups = {'Column', 'Row', 'List', 'Card', 'Tabs', 'ButtonGroup', 'Reveal'};
 CatalogImplementation _catalog(String server) {
   final props = {
     for (final key in [
@@ -158,6 +164,9 @@ CatalogImplementation _catalog(String server) {
       'file',
       'alt',
       'files',
+      'variant',
+      'keyboard',
+      'required',
     ])
       key: CommonSchemasV1.dynamicValue,
     'action': Schema.fromMap({r'$ref': r'common_types.json#/$defs/Action'}),
@@ -172,6 +181,7 @@ CatalogImplementation _catalog(String server) {
         'Button',
         'TextField',
         'Select',
+        'ChoicePicker',
         'Toggle',
         'Date',
         'PieChart',
@@ -195,7 +205,10 @@ CatalogImplementation _catalog(String server) {
             final value = p.string('value') ?? '';
             final binding = p.writable('value');
             final act = p.action('action');
-            final enabled = context.dependOnInheritedWidgetOfExactType<_ActionsEnabled>()?.enabled == true;
+            final state = context.dependOnInheritedWidgetOfExactType<_ActionsEnabled>();
+            final enabled = state?.enabled == true;
+            final editable = enabled && binding != null;
+            final variant = p.string('variant'), required = p.boolean('required') ?? false;
             Future<void> fire() async {
               if (!enabled || act == null) return;
               try {
@@ -233,9 +246,7 @@ CatalogImplementation _catalog(String server) {
                   spacing: 12,
                   children: buildAll(),
                 );
-                return name == 'Column'
-                    ? column
-                    : SoftCard(padding: const EdgeInsets.all(16), child: column);
+                return name == 'Column' ? column : SoftCard(padding: const EdgeInsets.all(16), child: column);
               case 'List':
                 return ListView.separated(
                   primary: false,
@@ -256,13 +267,44 @@ CatalogImplementation _catalog(String server) {
               case 'Tabs':
                 return _Tabs(labels: labels, children: buildAll());
               case 'Button':
-                return FilledButton(onPressed: enabled && act != null ? fire : null, child: Text(label));
+                // The nearest form holds the fields this button sends.
+                final press = enabled && act != null
+                    ? () {
+                        if (Form.maybeOf(context)?.validate() ?? true) fire();
+                      }
+                    : null;
+                if (variant == 'choice') return OutlinedButton(onPressed: press, child: Text(label));
+                return MetaData(
+                  metaData: TapImpact.confirm,
+                  child: FilledButton(
+                    onPressed: press,
+                    child: DialogActionLabel(label, busy: state?.busy == true),
+                  ),
+                );
+              case 'Reveal':
+                return _Reveal(label: label, enabled: enabled, children: buildAll());
+              case 'ChoicePicker':
+                return _ChoicePicker(
+                  label: label,
+                  options: [
+                    for (final o in p.list('options').whereType<Map>())
+                      if (o['value'] case final Object v) (label: '${o['label'] ?? v}', value: v),
+                  ],
+                  selected: switch (p.value('value')) {
+                    final List list => list.nonNulls.toList(),
+                    null || '' => const [],
+                    final one => [one],
+                  },
+                  multiple: variant == 'multipleSelection',
+                  required: required,
+                  onChanged: editable ? (v) => write(v, submit: false) : null,
+                );
               case 'Toggle':
                 return SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   title: Text(label),
                   value: p.boolean('value') ?? false,
-                  onChanged: binding == null ? null : write,
+                  onChanged: editable ? write : null,
                 );
               case 'Select':
                 final options = p.list('options').map((s) => '$s').toSet();
@@ -278,13 +320,14 @@ CatalogImplementation _catalog(String server) {
                         child: Text(o, overflow: TextOverflow.ellipsis),
                       ),
                   ],
-                  onChanged: binding == null ? null : write,
+                  onChanged: editable ? write : null,
                 );
               case 'Date':
-                return OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                  label: Text('$label  $value'),
-                  onPressed: binding == null
+                return _DateField(
+                  label: label,
+                  value: value,
+                  required: required,
+                  onPressed: !editable
                       ? null
                       : () async {
                           final first = DateTime(1900), last = DateTime(2200);
@@ -299,12 +342,18 @@ CatalogImplementation _catalog(String server) {
                         },
                 );
               case 'TextField':
-                return TextFormField(
-                  initialValue: value,
-                  readOnly: binding == null,
-                  decoration: decoration,
+                return EntryField(
+                  label: label,
+                  initial: value,
+                  enabled: editable,
+                  // The hub says what is secret. The app never guesses it from a name.
+                  obscured: variant == 'obscured',
+                  latin: p.string('keyboard') == 'latin',
+                  multiline: variant == 'longText',
+                  required: required,
+                  maxLength: 32000,
                   onChanged: (s) => write(s, submit: false),
-                  onFieldSubmitted: (s) => write(s),
+                  onSubmitted: act == null ? null : write,
                 );
               case 'Badge':
               case 'Tag':
@@ -332,7 +381,12 @@ CatalogImplementation _catalog(String server) {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(14),
                       child: Image(
-                        image: ResizeImage(HubImage(fileUri(server, id).toString()), width: 768, height: 768, policy: ResizeImagePolicy.fit),
+                        image: ResizeImage(
+                          HubImage(fileUri(server, id).toString()),
+                          width: 768,
+                          height: 768,
+                          policy: ResizeImagePolicy.fit,
+                        ),
                         semanticLabel: p.string('alt'),
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => _empty('사진을 불러오지 못했어요'),
@@ -392,6 +446,152 @@ Widget _empty(String label) => Padding(
     children: [const Icon(Icons.inbox_outlined), const SizedBox(height: 8), Text(label.isEmpty ? '표시할 내용이 없어요' : label)],
   ),
 );
+
+class _Reveal extends StatefulWidget {
+  const _Reveal({required this.label, required this.enabled, required this.children});
+  final String label;
+  final bool enabled;
+  final List<Widget> children;
+  @override
+  State<_Reveal> createState() => _RevealState();
+}
+
+class _RevealState extends State<_Reveal> {
+  final node = FocusNode(canRequestFocus: false, skipTraversal: true);
+  bool open = false;
+
+  @override
+  void dispose() {
+    node.dispose();
+    super.dispose();
+  }
+
+  void show() {
+    setState(() => open = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) node.traversalDescendants.firstOrNull?.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!open) return TextButton(onPressed: widget.enabled ? show : null, child: Text(widget.label));
+    return Focus(
+      focusNode: node,
+      // Its own form, so an empty answer here never blocks the buttons beside it.
+      child: Form(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: SoftCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: widget.children,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _Option = ({String label, Object value});
+
+class _ChoicePicker extends StatelessWidget {
+  const _ChoicePicker({
+    required this.label,
+    required this.options,
+    required this.selected,
+    required this.multiple,
+    required this.required,
+    required this.onChanged,
+  });
+  final String label;
+  final List<_Option> options;
+  final List<Object> selected;
+  final bool multiple, required;
+  final ValueChanged<Object>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => FormField<List<Object>>(
+    initialValue: selected,
+    autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+    validator: (v) => required && (v ?? const []).isEmpty ? '골라 주세요' : null,
+    builder: (field) {
+      void toggle(Object value) {
+        final next = [if (multiple) ...selected.where((v) => v != value), if (!selected.contains(value)) value];
+        field.didChange(next);
+        onChanged!(multiple ? next : next.firstOrNull ?? '');
+      }
+
+      return LabeledInput(
+        label: label.isEmpty ? null : label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final o in options)
+                  FilterChip(
+                    label: Text(o.label),
+                    // One step above the card it lies on, which is all that shows in dark mode.
+                    color: WidgetStateProperty.resolveWith(
+                      (st) => st.contains(WidgetState.selected) ? context.palette.selected : context.palette.circle,
+                    ),
+                    selected: selected.contains(o.value),
+                    onSelected: onChanged == null ? null : (_) => toggle(o.value),
+                  ),
+              ],
+            ),
+            if (field.errorText case final error?) _FieldError(error),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _DateField extends StatelessWidget {
+  const _DateField({required this.label, required this.value, required this.required, required this.onPressed});
+  final String label, value;
+  final bool required;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => FormField<String>(
+    validator: (_) => required && value.isEmpty ? '골라 주세요' : null,
+    builder: (field) => LabeledInput(
+      label: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onPressed,
+          child: InputDecorator(
+            decoration: InputDecoration(
+              suffixIcon: const Icon(Icons.calendar_today_outlined, size: 18),
+              errorText: value.isEmpty ? field.errorText : null,
+            ),
+            child: Text(value.isEmpty ? '날짜 고르기' : value, style: Theme.of(context).textTheme.bodyLarge),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _FieldError extends StatelessWidget {
+  const _FieldError(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Text(text, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: context.palette.danger));
+}
 
 class _Tabs extends StatefulWidget {
   const _Tabs({required this.labels, required this.children});

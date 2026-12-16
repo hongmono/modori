@@ -15,7 +15,7 @@ import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/room_read.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
-import 'package:modori/features/spaces/presentation/space_settings.dart';
+import 'package:modori/features/navigation/presentation/channel_menu.dart';
 
 class HtmlSpaceBoard extends StatelessWidget {
   const HtmlSpaceBoard(this.space, {super.key, required this.onMenu});
@@ -57,7 +57,7 @@ class HtmlSpaceBoard extends StatelessWidget {
                 Expanded(
                   child: Text(space.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
                 ),
-                SpaceMenuButton(space),
+                ChannelMenuButton(space.id),
                 const SizedBox(width: 6),
               ],
             ),

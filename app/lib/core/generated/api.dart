@@ -58,6 +58,8 @@ abstract class Hub implements RustOpaqueInterface {
 
   void close();
 
+  Future<void> deleteExtension({required String id, required bool deleted});
+
   Stream<(int, int?)> download({required String path});
 
   Future<String> fetch({required Resource resource});

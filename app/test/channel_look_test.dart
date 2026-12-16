@@ -69,16 +69,12 @@ class _SpaceHub extends LookHub implements SpaceApi {
     'revision': 4,
     'contentVersion': 0,
     'attached': false,
-    'visible': true,
-    'placement': 'pinned',
     'screen': {'schemaVersion': 1, 'widgets': <Json>[]},
   };
   @override
   Future<List<Space>> spaces() async => [Space.fromJson(row)];
   @override
   Future<Space> space(String id) async => Space.fromJson(row);
-  @override
-  Future<void> archiveSpace(String id, int revision) async {}
   @override
   Future<Space> updateSpace(String id, String command, Json data) async => space(id);
 }
@@ -267,11 +263,11 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await pumpApp(t, const Size(410, 920), hub: _SpaceHub(supported: supported));
       await sidebar(t);
-      for (final (key, space) in [('channel-english', false), ('space-trip', true)]) {
+      for (final key in ['channel-english', 'space-trip']) {
         await menu(t, find.byKey(ValueKey(key)));
         expect(find.text('꾸미기'), supported ? findsOneWidget : findsNothing);
         expect(find.text('이름 변경'), supported ? findsNothing : findsOneWidget);
-        expect(find.text('삭제'), space ? findsOneWidget : findsNothing);
+        expect(find.text('삭제'), findsNothing);
         Navigator.pop(t.element(find.text(supported ? '꾸미기' : '이름 변경')));
         await t.pumpAndSettle();
       }
@@ -362,7 +358,7 @@ void main() {
     });
   });
 
-  testWidgets('unread counts and pins stay on rows with and without a picture', (t) async {
+  testWidgets('unread counts stay on rows with and without a picture', (t) async {
     final hub = _SpaceHub()
       ..unread('chat', 3)
       ..unread('english', 5);
@@ -387,7 +383,6 @@ void main() {
     expect(inRow('english', find.text('5')), findsOneWidget);
     final trip = find.byKey(const ValueKey('space-trip'));
     expect(find.descendant(of: trip, matching: find.byIcon(Symbols.flight)), findsOneWidget);
-    expect(find.descendant(of: trip, matching: find.byIcon(Symbols.push_pin)), findsOneWidget);
     await menu(t, trip);
     await tap(t, find.text('꾸미기'));
     await t.enterText(name, '제주');

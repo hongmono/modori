@@ -3,7 +3,8 @@
 
 usage: scripts/public-release.py prepare TAG DIR   write release.json and release-macos.json
        scripts/public-release.py check TAG DIR     every file is there and belongs to TAG
-       scripts/public-release.py publish TAG DIR   check, fill a draft, then make it the latest
+       scripts/public-release.py draft TAG DIR     check, then put the files in a draft nobody else sees
+       scripts/public-release.py publish TAG DIR   the same, then make it the latest
        add --without linux or --without windows to leave a desktop app out on purpose
 
 Run it in the source the files were built from: branding.json names the repository.
@@ -146,7 +147,8 @@ def verify(data, signature, name):
     need(done.returncode == 0, f"{name} is not signed with hubUpdateKey")
 
 
-def publish(tag, folder, without=()):
+def draft(tag, folder, without=()):
+    """Fill the draft and compare every file that GitHub holds."""
     names, repo = check(tag, folder, without), repository()
     local = {name: "sha256:" + sha256(folder / name) for name in names}
 
@@ -167,6 +169,11 @@ def publish(tag, folder, without=()):
         run("gh", "release", "upload", tag, *[folder / name for name in missing], "--repo", repo, "--clobber")
     held = {a["name"]: a["digest"] for a in view()["assets"] if a["state"] == "uploaded"}
     need(held == local, "the draft on GitHub differs in " + ", ".join(sorted(n for n in held.keys() | local.keys() if held.get(n) != local.get(n))))
+    return repo
+
+
+def publish(tag, folder, without=()):
+    repo = draft(tag, folder, without)
     run("gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest")
     latest = json.loads(run("gh", "release", "view", "--repo", repo, "--json", "tagName"))["tagName"]
     need(latest == tag, f"GitHub still shows {latest} as the latest")
@@ -176,7 +183,7 @@ def publish(tag, folder, without=()):
 def main(args):
     without = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"]
     rest = [a for i, a in enumerate(args) if a != "--without" and (i == 0 or args[i - 1] != "--without")]
-    if len(rest) != 3 or rest[0] not in ("prepare", "check", "publish") or set(without) - DESKTOP.keys() or not Path(rest[2]).is_dir():
+    if len(rest) != 3 or rest[0] not in ("prepare", "check", "draft", "publish") or set(without) - DESKTOP.keys() or not Path(rest[2]).is_dir():
         sys.exit(__doc__)
     action, tag, folder = rest[0], rest[1], Path(rest[2])
     if action == "prepare":
@@ -184,6 +191,8 @@ def main(args):
         print("Wrote release.json and release-macos.json")
     elif action == "check":
         print(f"{len(check(tag, folder, without))} files ready for {tag}")
+    elif action == "draft":
+        print(f"The draft {tag} in {draft(tag, folder, without)} holds these files. It is not published")
     else:
         publish(tag, folder, without)
 

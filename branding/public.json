@@ -6,5 +6,7 @@
   "appReleases": "hongmono/modori",
   "hubReleases": "hongmono/modori",
   "hubUpdateKey": "hFLi0awCPJAzSjp8odOcC90ZZQwszh44aRa/goDcUyM=",
-  "sponsorUrl": "https://github.com/sponsors/hongmono"
+  "pushRelay": "https://push.modori.net",
+  "privacyUrl": "https://github.com/hongmono/modori/blob/main/docs/privacy.md",
+  "sponsorUrl": ""
 }

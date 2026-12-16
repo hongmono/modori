@@ -7,7 +7,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/chat/presentation/mac_rooms.dart';
 import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/navigation/presentation/sidebar.dart' show desktopChannels;
-import 'package:modori/features/settings/presentation/extensions.dart';
+import 'package:modori/features/navigation/presentation/channels_screen.dart';
 
 import 'conversations_test.dart' show ReadHub;
 import 'support/fake_hub.dart';
@@ -100,8 +100,8 @@ void main() {
       expect(find.descendant(of: row, matching: find.text('2')), findsOneWidget);
       double top(Finder f) => t.getTopLeft(f).dy;
       expect(top(row), greaterThan(top(find.byKey(const ValueKey('channel-tasks')))));
-      expect(top(row), lessThan(top(find.text('채널'))));
-      expect(channelLinks(s).map((link) => link.id), ['english']);
+      expect(top(row), greaterThan(top(find.text('채널'))));
+      expect(channelLinks(s).map((link) => link.id), ['tasks', 'alerts', 'english']);
       expect(desktopChannels(s), ['chat', 'tasks', 'alerts', 'english']);
 
       await t.tap(row);
@@ -196,14 +196,14 @@ void main() {
     expect(found, findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('the extension list offers alerts as a switch, off on a new installation', (t) async {
+  testWidgets('the channel list offers alerts as a switch, off on a new installation', (t) async {
     final s = await pumpApp(t, phone, hub: _Managed(on: false));
     await s.refreshChannels();
     await t.pumpAndSettle();
-    Navigator.of(t.element(find.byType(Scaffold).first)).push<void>(MaterialPageRoute(builder: (_) => const ExtensionsScreen())).ignore();
+    Navigator.of(t.element(find.byType(Scaffold).first)).push<void>(MaterialPageRoute(builder: (_) => const ChannelsScreen())).ignore();
     await t.pumpAndSettle();
-    final tile = find.widgetWithText(SwitchListTile, '새 소식 모음. 꺼도 기록은 남아요\n알림');
-    expect(t.widget<SwitchListTile>(tile).value, isFalse);
+    final tile = find.descendant(of: find.byKey(const ValueKey('entry-alerts')), matching: find.byType(Switch));
+    expect(t.widget<Switch>(tile).value, isFalse);
     await t.tap(tile);
     await t.pumpAndSettle();
     expect(s.assistant.value.alerts, isTrue);
@@ -214,6 +214,6 @@ void main() {
     s.assistant.value = const Assistant(id: 'a', name: '모도리', address: '', tone: '');
     await t.pumpAndSettle();
     expect(row, findsOneWidget);
-    expect(channelLinks(s).map((link) => link.id), isNot(contains('alerts')));
+    expect(channelLinks(s).where((link) => link.id == 'alerts'), hasLength(1));
   });
 }

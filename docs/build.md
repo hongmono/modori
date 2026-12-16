@@ -35,6 +35,8 @@ python3 scripts/branding.py
 | `color`, `notificationColor` | 대표 색 |
 | `defaultHubUrl` | 앱에 미리 넣을 허브 주소. 비우면 첫 화면에서 물어봅니다 |
 | `appReleases`, `hubReleases`, `hubUpdateKey` | [업데이트 주소](#업데이트-주소) |
+| `pushRelay` | 앱이 꺼진 폰을 깨울 [내 릴레이](../relay/README.md#내-릴레이-올리기)의 `https` 주소. 앱과 허브를 같은 값으로 빌드합니다. Android 앱에는 그 릴레이와 같은 Firebase 프로젝트의 `app/android/app/google-services.json`도 필요합니다. 비우면 앱을 열어 둔 동안에만 새 소식을 받습니다 |
+| `privacyUrl` | 설정의 "개인정보 안내"가 브라우저로 여는 `https` 주소. 내 릴레이를 운영한다면 본인의 안내를 적습니다. 비우면 줄이 나오지 않습니다 |
 | `sponsorUrl` | 설정의 "개발자 후원하기"가 브라우저로 여는 `https` 주소. 비우면 줄이 나오지 않습니다. iOS에서는 값이 있어도 나오지 않습니다 |
 
 대화 화면의 캐릭터는 `app/assets/character/`, 비서의 얼굴 그림은 `app/assets/images/`, 비서의 첫 이름과 호칭은 `app/assets/installation.json`에 있습니다. 배포할 때 바꿔야 하는 그림은 [NOTICE](../NOTICE.md)에 적었습니다.

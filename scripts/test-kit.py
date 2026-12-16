@@ -64,16 +64,19 @@ else:
     assert "Aster" in prompt and "channelId" in prompt
     count=int(seen.read_text()) if seen.exists() else 0
     assert "schedules.json" in prompt and pathlib.Path.cwd().name=="workspace"
+    # The AI works without asking from the first turn. Its own settings stay as they are.
+    full={"claude":["--permission-mode","bypassPermissions"],"codex":["--sandbox","danger-full-access"],"omo":["--permission-preset","full-access"]}.get(name)
+    if full: assert args[args.index(full[0])+1]==full[1]
     if name=="omo":
         assert args[:3]==["-p","--mode","json"] and not any(a.startswith("--no-") for a in args) and "--session-id" in args
         session=args[args.index("--session-id")+1]
         if count: assert session==(root/"session").read_text()
         (root/"session").write_text(session)
     elif name=="claude":
-        assert "-p" in args and not {"--tools","--strict-mcp-config","--permission-mode"}&set(args)
+        assert "-p" in args and not {"--tools","--strict-mcp-config"}&set(args)
         if count: assert args[-2:]==["--resume","session1"]
     elif name=="codex":
-        assert args[0]=="exec" and "--json" in args and not any("sandbox" in a for a in args)
+        assert args[0]=="exec" and "--json" in args
         if count: assert args[-3:]==["resume","session1","-"]
     else: assert name=="custom"
     seen.write_text(str(count+1))
@@ -171,7 +174,7 @@ def check(engine):
             assert brand["nameEn"] in result and brand["name"] in result
             assert [e["id"] for e in api("capabilities")["extensions"]]==["alerts","library"]
             assert [e["enabled"] for e in api("capabilities")["extensions"]]==[False,True]
-            assert "실제로 일을" in result
+            assert not (home/".claude").exists() and not (home/".codex").exists()
             workspace=data/"workspace"
             for folder in (".agents",".claude"):
                 skill=workspace/folder/"skills/assistant-extension"
@@ -197,6 +200,18 @@ def check(engine):
             wait_for(lambda:"question" in page()[0])
             api("rooms/chat/answer",{"messageId":page()[0]["id"],"indices":[0]})
             wait_for(lambda:"👍" in page()[0]["reactions"])
+            # A program in the working folder starts, and stops with its file.
+            ticks=workspace/"data/ticks"
+            (workspace/"programs/ticker").mkdir(parents=True)
+            (workspace/"programs/ticker/main.py").write_text("import os,time\nwhile True:\n open(os.environ['MODORI_DATA']+'/ticks','a').write('x')\n time.sleep(.1)\n")
+            (workspace/"extensions/ticker.json").write_text(json.dumps({"name":"Ticker","program":{"run":[sys.executable,"main.py"],"deliver":"none"}}))
+            wait_for(ticks.exists,20)
+            (workspace/"extensions/ticker.json").unlink()
+            def quiet():
+                size=ticks.stat().st_size
+                time.sleep(.5)
+                return size==ticks.stat().st_size
+            wait_for(quiet,1)
             cli("event",'{"name":"sample"}')
             wait_for(lambda:page()[0]["text"]=="event reply")
             # Work that started is reported, never repeated.

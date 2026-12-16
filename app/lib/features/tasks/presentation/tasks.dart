@@ -184,7 +184,7 @@ class _TaskListState extends ConsumerState<TaskList> {
         if (onMenu != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: PageHeader(title: '작업', onMenu: onMenu),
+            child: PageHeader(title: context.assistant.tasksTitle, onMenu: onMenu),
           )
         else if (!isMac)
           const SizedBox(height: 16),
@@ -428,7 +428,7 @@ class TaskDetailView extends ConsumerWidget {
           child: Row(
             children: [
               Text(
-                section?.$2 ?? '작업',
+                section?.$2 ?? context.assistant.tasksTitle,
                 style: t.headlineSmall!.copyWith(fontSize: isMac ? 17 : 26, fontWeight: FontWeight.w600),
               ),
               const Spacer(),

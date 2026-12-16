@@ -123,20 +123,70 @@ class _LoginFormatter extends TextInputFormatter {
   }
 }
 
-class LoginField extends StatefulWidget {
+/// The private dialog of a hub that does not send its own input surface yet.
+class LoginField extends StatelessWidget {
   const LoginField({super.key, required this.name, required this.label, required this.long, required this.optional, required this.save});
   final String name, label;
   final bool long, optional;
   final ValueChanged<String> save;
 
   @override
-  State<LoginField> createState() => _LoginFieldState();
+  Widget build(BuildContext context) {
+    final kind = _kind(name, label, long);
+    return EntryField(
+      label: optional ? '$label (선택)' : label,
+      latin: kind != _Kind.other,
+      obscured: true,
+      reveal: kind == _Kind.password,
+      required: !optional,
+      maxLength: long ? 32000 : 4000,
+      onSaved: save,
+    );
+  }
 }
 
-class _LoginFieldState extends State<LoginField> {
-  final controller = TextEditingController();
-  late final kind = _kind(widget.name, widget.label, widget.long);
+/// A labeled field. [latin] turns letters typed with the Korean layout into
+/// the keys that were pressed. Values reported by [onChanged] and [onSaved]
+/// are already converted.
+class EntryField extends StatefulWidget {
+  const EntryField({
+    super.key,
+    required this.label,
+    this.initial = '',
+    this.latin = false,
+    this.obscured = false,
+    this.reveal = true,
+    this.multiline = false,
+    this.required = false,
+    this.enabled = true,
+    this.maxLength = 4000,
+    this.onChanged,
+    this.onSubmitted,
+    this.onSaved,
+  });
+  final String label, initial;
+  final bool latin, obscured, reveal, multiline, required, enabled;
+  final int maxLength;
+  final ValueChanged<String>? onChanged, onSubmitted, onSaved;
+
+  @override
+  State<EntryField> createState() => _EntryFieldState();
+}
+
+class _EntryFieldState extends State<EntryField> {
+  late final controller = TextEditingController(text: widget.initial)..addListener(changed);
+  late String last = widget.initial;
   bool visible = false;
+
+  String read(String? text) => widget.latin ? loginKeys(text ?? '') : text ?? '';
+
+  // Keys handled below change the controller without calling the field's onChanged.
+  void changed() {
+    final text = read(controller.text);
+    if (text == last) return;
+    last = text;
+    widget.onChanged?.call(text);
+  }
 
   @override
   void dispose() {
@@ -147,7 +197,8 @@ class _LoginFieldState extends State<LoginField> {
   KeyEventResult physicalKey(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     final value = controller.value;
-    if (event is KeyUpEvent ||
+    if (!widget.enabled ||
+        event is KeyUpEvent ||
         event.synthesized ||
         keyboard.isMetaPressed ||
         keyboard.isControlPressed ||
@@ -165,7 +216,7 @@ class _LoginFieldState extends State<LoginField> {
     final upper = keyboard.isShiftPressed != keyboard.lockModesEnabled.contains(KeyboardLockMode.capsLock);
     final letter = char != null && RegExp(r'^[a-zA-Z]$').hasMatch(char) ? char : String.fromCharCode((upper ? 65 : 97) + index);
     final selection = value.selection;
-    if (value.text.length - (selection.end - selection.start) < 4000) {
+    if (value.text.length - (selection.end - selection.start) < widget.maxLength) {
       controller.value = TextEditingValue(
         text: selection.textBefore(value.text) + letter + selection.textAfter(value.text),
         selection: TextSelection.collapsed(offset: selection.start + 1),
@@ -176,14 +227,16 @@ class _LoginFieldState extends State<LoginField> {
 
   @override
   Widget build(BuildContext context) {
-    final convert = kind != _Kind.other;
+    final private = widget.obscured || widget.latin;
+    final multiline = widget.multiline && !widget.obscured;
     final field = LabeledInput(
-      label: widget.optional ? '${widget.label} (선택)' : widget.label,
+      label: widget.label.isEmpty ? null : widget.label,
       child: TextFormField(
         buildCounter: LabeledInput.counter,
         controller: controller,
+        enabled: widget.enabled,
         decoration: InputDecoration(
-          suffixIcon: kind == _Kind.password
+          suffixIcon: widget.obscured && widget.reveal
               ? IconButton(
                   tooltip: visible ? '비밀번호 숨기기' : '비밀번호 보기',
                   icon: Icon(visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
@@ -191,26 +244,34 @@ class _LoginFieldState extends State<LoginField> {
                 )
               : null,
         ),
-        obscureText: !visible,
-        autocorrect: false,
-        enableSuggestions: false,
-        enableIMEPersonalizedLearning: false,
+        obscureText: widget.obscured && !visible,
+        autocorrect: !private,
+        enableSuggestions: !private,
+        enableIMEPersonalizedLearning: !private,
         autofillHints: null,
-        smartDashesType: SmartDashesType.disabled,
-        smartQuotesType: SmartQuotesType.disabled,
-        keyboardType: convert ? TextInputType.visiblePassword : TextInputType.text,
-        inputFormatters: convert ? const [_LoginFormatter()] : null,
-        maxLength: widget.long ? 32000 : 4000,
+        smartDashesType: private ? SmartDashesType.disabled : null,
+        smartQuotesType: private ? SmartQuotesType.disabled : null,
+        keyboardType: widget.latin
+            ? TextInputType.visiblePassword
+            : multiline
+            ? TextInputType.multiline
+            : TextInputType.text,
+        inputFormatters: widget.latin ? const [_LoginFormatter()] : null,
+        minLines: multiline ? 2 : null,
+        maxLines: multiline ? 6 : 1,
+        maxLength: widget.maxLength,
+        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         validator: (v) {
-          if (!widget.optional && (v ?? '').isEmpty) return '입력해 주세요';
-          if (convert && loginKeys(v ?? '').length > 4000) return '입력이 너무 길어요.';
+          if (widget.required && (widget.obscured ? v ?? '' : (v ?? '').trim()).isEmpty) return '입력해 주세요';
+          if (widget.latin && read(v).length > widget.maxLength) return '입력이 너무 길어요.';
           return null;
         },
+        onFieldSubmitted: widget.onSubmitted == null ? null : (v) => widget.onSubmitted!(read(v)),
         // Confirm can run before the platform sends the final commit.
-        onSaved: (v) => widget.save(convert ? loginKeys(v ?? '') : v ?? ''),
+        onSaved: (v) => widget.onSaved?.call(read(v)),
       ),
     );
-    if (!convert) return field;
+    if (!widget.latin) return field;
     return Focus(
       canRequestFocus: false,
       onKeyEvent: isMac ? physicalKey : null,

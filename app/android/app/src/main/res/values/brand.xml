@@ -1,3 +1,4 @@
 <resources>
     <color name="notification_accent">#E34F76</color>
+    <string name="push_relay" translatable="false"></string>
 </resources>

@@ -1,0 +1,753 @@
+{
+  "answered": {
+    "id": "answered",
+    "channelId": "chat",
+    "author": "engine",
+    "timestamp": "2026-12-11T03:00:00.000Z",
+    "attachments": [],
+    "reactions": [],
+    "text": "여행 정보를 알려 주세요",
+    "form": {
+      "key": "trip",
+      "fields": [
+        {
+          "name": "place",
+          "label": "가고 싶은 곳",
+          "type": "text",
+          "optional": false
+        },
+        {
+          "name": "day",
+          "label": "출발 날짜",
+          "type": "date",
+          "optional": false
+        },
+        {
+          "name": "kind",
+          "label": "숙소",
+          "type": "choice",
+          "optional": false,
+          "options": [
+            "호텔",
+            "민박",
+            "캠핑"
+          ]
+        },
+        {
+          "name": "food",
+          "label": "먹고 싶은 것",
+          "type": "multi",
+          "optional": false,
+          "options": [
+            "국수",
+            "고기",
+            "빵"
+          ]
+        },
+        {
+          "name": "memo",
+          "label": "메모",
+          "type": "long",
+          "optional": true
+        },
+        {
+          "name": "pw",
+          "label": "예약 비밀번호",
+          "type": "secret",
+          "optional": false
+        }
+      ],
+      "answers": [
+        {
+          "label": "가고 싶은 곳",
+          "value": "제주"
+        },
+        {
+          "label": "출발 날짜",
+          "value": "2026-12-20"
+        },
+        {
+          "label": "숙소",
+          "value": "민박"
+        },
+        {
+          "label": "먹고 싶은 것",
+          "value": "국수, 빵"
+        },
+        {
+          "label": "메모",
+          "value": "창가 자리"
+        },
+        {
+          "label": "예약 비밀번호",
+          "value": "입력함"
+        }
+      ]
+    },
+    "login": {
+      "key": "trip",
+      "fields": [
+        {
+          "name": "place",
+          "label": "가고 싶은 곳",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "day",
+          "label": "출발 날짜 (2026-01-31)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "kind",
+          "label": "숙소 (호텔, 민박, 캠핑)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "food",
+          "label": "먹고 싶은 것 (국수, 고기, 빵)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "memo",
+          "label": "메모",
+          "long": true,
+          "optional": true
+        },
+        {
+          "name": "pw",
+          "label": "예약 비밀번호",
+          "long": false,
+          "optional": false
+        }
+      ]
+    },
+    "answer": "가고 싶은 곳 제주 · 출발 날짜 2026-12-20 · 숙소 민박 · 먹고 싶은 것 국수, 빵 · 메모 창가 자리 · 예약 비밀번호 입력함",
+    "closed": true,
+    "seq": 5,
+    "input": {
+      "id": "input",
+      "root": "root",
+      "components": [
+        {
+          "id": "row0",
+          "component": "KeyValue",
+          "key": "가고 싶은 곳",
+          "value": "제주"
+        },
+        {
+          "id": "row1",
+          "component": "KeyValue",
+          "key": "출발 날짜",
+          "value": "2026-12-20"
+        },
+        {
+          "id": "row2",
+          "component": "KeyValue",
+          "key": "숙소",
+          "value": "민박"
+        },
+        {
+          "id": "row3",
+          "component": "KeyValue",
+          "key": "먹고 싶은 것",
+          "value": "국수, 빵"
+        },
+        {
+          "id": "row4",
+          "component": "KeyValue",
+          "key": "메모",
+          "value": "창가 자리"
+        },
+        {
+          "id": "row5",
+          "component": "KeyValue",
+          "key": "예약 비밀번호",
+          "value": "입력함"
+        },
+        {
+          "id": "root",
+          "component": "Card",
+          "children": [
+            "row0",
+            "row1",
+            "row2",
+            "row3",
+            "row4",
+            "row5"
+          ]
+        }
+      ],
+      "data": {}
+    }
+  },
+  "login": {
+    "id": "login",
+    "channelId": "chat",
+    "author": "engine",
+    "timestamp": "2026-12-11T03:00:00.000Z",
+    "attachments": [],
+    "reactions": [],
+    "text": "예약 사이트에 로그인해 주세요",
+    "login": {
+      "key": "site",
+      "fields": [
+        {
+          "name": "id",
+          "label": "아이디",
+          "secret": false
+        },
+        {
+          "name": "pw",
+          "label": "비밀번호",
+          "secret": true
+        }
+      ]
+    },
+    "seq": 4,
+    "input": {
+      "id": "input",
+      "root": "root",
+      "components": [
+        {
+          "id": "field_id",
+          "label": "아이디",
+          "required": true,
+          "value": {
+            "path": "/id"
+          },
+          "component": "TextField",
+          "keyboard": "latin"
+        },
+        {
+          "id": "field_pw",
+          "label": "비밀번호",
+          "required": true,
+          "value": {
+            "path": "/pw"
+          },
+          "component": "TextField",
+          "variant": "obscured",
+          "keyboard": "latin"
+        },
+        {
+          "id": "send",
+          "component": "Button",
+          "label": "보내기",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "values": {
+                  "id": {
+                    "path": "/id"
+                  },
+                  "pw": {
+                    "path": "/pw"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "root",
+          "component": "Card",
+          "children": [
+            "field_id",
+            "field_pw",
+            "send"
+          ]
+        }
+      ],
+      "data": {
+        "id": "",
+        "pw": ""
+      }
+    }
+  },
+  "form": {
+    "id": "form",
+    "channelId": "chat",
+    "author": "engine",
+    "timestamp": "2026-12-11T03:00:00.000Z",
+    "attachments": [],
+    "reactions": [],
+    "text": "여행 정보를 알려 주세요",
+    "form": {
+      "key": "trip",
+      "fields": [
+        {
+          "name": "place",
+          "label": "가고 싶은 곳",
+          "type": "text",
+          "optional": false
+        },
+        {
+          "name": "day",
+          "label": "출발 날짜",
+          "type": "date",
+          "optional": false
+        },
+        {
+          "name": "kind",
+          "label": "숙소",
+          "type": "choice",
+          "optional": false,
+          "options": [
+            "호텔",
+            "민박",
+            "캠핑"
+          ]
+        },
+        {
+          "name": "food",
+          "label": "먹고 싶은 것",
+          "type": "multi",
+          "optional": false,
+          "options": [
+            "국수",
+            "고기",
+            "빵"
+          ]
+        },
+        {
+          "name": "memo",
+          "label": "메모",
+          "type": "long",
+          "optional": true
+        },
+        {
+          "name": "pw",
+          "label": "예약 비밀번호",
+          "type": "secret",
+          "optional": false
+        }
+      ]
+    },
+    "login": {
+      "key": "trip",
+      "fields": [
+        {
+          "name": "place",
+          "label": "가고 싶은 곳",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "day",
+          "label": "출발 날짜 (2026-01-31)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "kind",
+          "label": "숙소 (호텔, 민박, 캠핑)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "food",
+          "label": "먹고 싶은 것 (국수, 고기, 빵)",
+          "long": false,
+          "optional": false
+        },
+        {
+          "name": "memo",
+          "label": "메모",
+          "long": true,
+          "optional": true
+        },
+        {
+          "name": "pw",
+          "label": "예약 비밀번호",
+          "long": false,
+          "optional": false
+        }
+      ]
+    },
+    "seq": 3,
+    "input": {
+      "id": "input",
+      "root": "root",
+      "components": [
+        {
+          "id": "field_place",
+          "label": "가고 싶은 곳",
+          "required": true,
+          "value": {
+            "path": "/place"
+          },
+          "component": "TextField"
+        },
+        {
+          "id": "field_day",
+          "label": "출발 날짜",
+          "required": true,
+          "value": {
+            "path": "/day"
+          },
+          "component": "Date"
+        },
+        {
+          "id": "field_kind",
+          "label": "숙소",
+          "required": true,
+          "value": {
+            "path": "/kind"
+          },
+          "component": "ChoicePicker",
+          "options": [
+            {
+              "label": "호텔",
+              "value": "호텔"
+            },
+            {
+              "label": "민박",
+              "value": "민박"
+            },
+            {
+              "label": "캠핑",
+              "value": "캠핑"
+            }
+          ],
+          "variant": "mutuallyExclusive"
+        },
+        {
+          "id": "field_food",
+          "label": "먹고 싶은 것",
+          "required": true,
+          "value": {
+            "path": "/food"
+          },
+          "component": "ChoicePicker",
+          "options": [
+            {
+              "label": "국수",
+              "value": "국수"
+            },
+            {
+              "label": "고기",
+              "value": "고기"
+            },
+            {
+              "label": "빵",
+              "value": "빵"
+            }
+          ],
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "field_memo",
+          "label": "메모 (선택)",
+          "required": false,
+          "value": {
+            "path": "/memo"
+          },
+          "component": "TextField",
+          "variant": "longText"
+        },
+        {
+          "id": "field_pw",
+          "label": "예약 비밀번호",
+          "required": true,
+          "value": {
+            "path": "/pw"
+          },
+          "component": "TextField",
+          "variant": "obscured",
+          "keyboard": "latin"
+        },
+        {
+          "id": "send",
+          "component": "Button",
+          "label": "보내기",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "values": {
+                  "place": {
+                    "path": "/place"
+                  },
+                  "day": {
+                    "path": "/day"
+                  },
+                  "kind": {
+                    "path": "/kind"
+                  },
+                  "food": {
+                    "path": "/food"
+                  },
+                  "memo": {
+                    "path": "/memo"
+                  },
+                  "pw": {
+                    "path": "/pw"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "root",
+          "component": "Card",
+          "children": [
+            "field_place",
+            "field_day",
+            "field_kind",
+            "field_food",
+            "field_memo",
+            "field_pw",
+            "send"
+          ]
+        }
+      ],
+      "data": {
+        "place": "",
+        "day": "",
+        "kind": "",
+        "food": [],
+        "memo": "",
+        "pw": ""
+      }
+    }
+  },
+  "multi": {
+    "id": "multi",
+    "channelId": "chat",
+    "author": "engine",
+    "timestamp": "2026-12-11T03:00:00.000Z",
+    "attachments": [],
+    "reactions": [],
+    "text": "좋아하는 간식을 모두 골라 주세요",
+    "question": {
+      "key": "q",
+      "options": [
+        "과일",
+        "빵",
+        "떡",
+        "견과"
+      ],
+      "multi": true,
+      "other": false
+    },
+    "seq": 2,
+    "input": {
+      "id": "input",
+      "root": "root",
+      "components": [
+        {
+          "id": "choice",
+          "component": "ChoicePicker",
+          "options": [
+            {
+              "label": "과일",
+              "value": 0
+            },
+            {
+              "label": "빵",
+              "value": 1
+            },
+            {
+              "label": "떡",
+              "value": 2
+            },
+            {
+              "label": "견과",
+              "value": 3
+            }
+          ],
+          "variant": "multipleSelection",
+          "required": true,
+          "value": {
+            "path": "/indices"
+          }
+        },
+        {
+          "id": "done",
+          "component": "Button",
+          "label": "선택 완료",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "indices": {
+                  "path": "/indices"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "text",
+          "component": "TextField",
+          "label": "답변",
+          "variant": "longText",
+          "required": true,
+          "value": {
+            "path": "/text"
+          }
+        },
+        {
+          "id": "send",
+          "component": "Button",
+          "label": "보내기",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "text": {
+                  "path": "/text"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "write",
+          "component": "Reveal",
+          "label": "글로 답하기",
+          "children": [
+            "text",
+            "send"
+          ]
+        },
+        {
+          "id": "row",
+          "component": "ButtonGroup",
+          "children": [
+            "done",
+            "write"
+          ]
+        },
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "choice",
+            "row"
+          ]
+        }
+      ],
+      "data": {
+        "indices": [],
+        "text": ""
+      }
+    }
+  },
+  "single": {
+    "id": "single",
+    "channelId": "chat",
+    "author": "engine",
+    "timestamp": "2026-12-11T03:00:00.000Z",
+    "attachments": [],
+    "reactions": [],
+    "text": "어느 안으로 진행할까요?",
+    "question": {
+      "key": "q",
+      "options": [
+        "첫 번째 안",
+        "두 번째 안"
+      ],
+      "multi": false,
+      "other": false
+    },
+    "seq": 1,
+    "input": {
+      "id": "input",
+      "root": "root",
+      "components": [
+        {
+          "id": "option0",
+          "component": "Button",
+          "label": "첫 번째 안",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "indices": [
+                  0
+                ]
+              }
+            }
+          },
+          "variant": "choice"
+        },
+        {
+          "id": "option1",
+          "component": "Button",
+          "label": "두 번째 안",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "indices": [
+                  1
+                ]
+              }
+            }
+          },
+          "variant": "choice"
+        },
+        {
+          "id": "text",
+          "component": "TextField",
+          "label": "답변",
+          "variant": "longText",
+          "required": true,
+          "value": {
+            "path": "/text"
+          }
+        },
+        {
+          "id": "send",
+          "component": "Button",
+          "label": "보내기",
+          "action": {
+            "event": {
+              "name": "answer",
+              "context": {
+                "text": {
+                  "path": "/text"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "write",
+          "component": "Reveal",
+          "label": "글로 답하기",
+          "children": [
+            "text",
+            "send"
+          ]
+        },
+        {
+          "id": "row",
+          "component": "ButtonGroup",
+          "children": [
+            "option0",
+            "option1",
+            "write"
+          ]
+        },
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "row"
+          ]
+        }
+      ],
+      "data": {
+        "text": ""
+      }
+    }
+  }
+}

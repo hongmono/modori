@@ -136,8 +136,18 @@ pub struct Extension {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum ExtensionChange {
-    Toggle { id: String, enabled: bool },
-    Reorder { order: Vec<String> },
+    Toggle {
+        id: String,
+        enabled: bool,
+    },
+    /// Off the list but kept, with everything written there. False puts it back.
+    Delete {
+        id: String,
+        deleted: bool,
+    },
+    Reorder {
+        order: Vec<String>,
+    },
 }
 
 wire!(ScreenComponent {

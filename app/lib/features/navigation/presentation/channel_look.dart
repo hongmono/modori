@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
@@ -17,39 +16,13 @@ import 'package:modori/features/navigation/presentation/rive_picture.dart';
 
 Future<void> editChannelLook(BuildContext context, String id) {
   final app = readApp(context);
-  final link = channelLinks(app).where((link) => link.id == id).firstOrNull;
+  final link = channelEntries(app).expand((e) => e.links).where((link) => link.id == id).firstOrNull;
   final title = id == 'chat' ? app.chat.mainTitle : link?.title ?? app.boards.summary(id)?.title ?? id;
   final kind = id == 'chat' ? 'main' : link?.kind ?? 'space';
   Widget builder(BuildContext context) => ChannelLookEditor(id, title: title, kind: kind);
   return isMac
       ? macSheet(context, builder, width: 420)
       : showModalBottomSheet<void>(context: context, useSafeArea: true, isScrollControlled: true, builder: builder);
-}
-
-const decorateItem = ('decorate', '꾸미기', Symbols.palette);
-
-/// Menu for rows that have no channel menu of their own.
-Future<void> rowMenu(BuildContext context, String title, List<(String, IconData, VoidCallback)> actions, {Offset? at}) async {
-  final items = [for (final (i, (label, icon, _)) in actions.indexed) ('$i', label, icon)];
-  final picked = at != null
-      ? await macMenu(context, at, items)
-      : await showModalBottomSheet<String>(
-          context: context,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder: (context) => SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              children: [
-                ListTile(title: Text(title, style: Theme.of(context).textTheme.titleLarge)),
-                for (final (value, label, icon) in items)
-                  ListTile(leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, value)),
-              ],
-            ),
-          ),
-        );
-  if (picked != null && context.mounted) actions[int.parse(picked)].$3();
 }
 
 class PictureRejected implements Exception {

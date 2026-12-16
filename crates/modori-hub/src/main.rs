@@ -12,14 +12,20 @@ use std::{
 mod character;
 mod chat;
 mod content;
+mod data;
 mod engine;
 mod extensions;
+mod files;
 mod http;
+mod input;
 mod library;
 mod looks;
 mod peer;
 mod plugin;
+mod posts;
 mod profile;
+mod programs;
+mod push;
 mod screens;
 mod setup;
 mod spaces;
@@ -205,65 +211,13 @@ impl Config {
         let mut extensions: Vec<V> = Vec::new();
         let builtin = extensions::builtin_alerts(&settings);
         for ext in items(&settings["extensions"]).iter().chain(&builtin) {
-            let mut ext = ext.clone();
-            ensure!(
-                valid_id(s(&ext["id"])) && !extensions.iter().any(|x| x["id"] == ext["id"]),
-                "duplicate or invalid extension"
-            );
-            let start = channels.len();
-            for c in items(&ext["channels"]) {
-                let mut c = c.clone();
-                ensure!(
-                    matches!(s(&c["kind"]), "chat" | "forum")
-                        && !s(&c["title"]).is_empty()
-                        && valid_id(s(&c["id"]))
-                        && !channels.iter().any(|x| x["id"] == c["id"]),
-                    "duplicate or invalid channel"
-                );
-                c["title"] = json!(s(&c["title"]).replace("{name}", &profile.name));
-                channels.push(c)
-            }
-            // Only publish the capability manifest. Local provider settings stay private.
-            ext.as_object_mut().unwrap().retain(|k, _| {
-                matches!(
-                    k.as_str(),
-                    "id" | "name"
-                        | "description"
-                        | "enabled"
-                        | "surfaces"
-                        | "features"
-                        | "commands"
-                        | "managedSpaces"
-                        | "spaces"
-                        | "icon"
-                        | "speaker"
-                )
-            });
-            // A missing or oversized picture must never keep the hub from starting.
-            if let Some(icon) = ext["icon"].as_str() {
-                match extension_icon(&file, icon) {
-                    Some(icon) => ext["icon"] = json!(icon),
-                    None => {
-                        ext.as_object_mut().unwrap().remove("icon");
-                    }
-                }
-            }
-            ext["channels"] = json!(&channels[start..]);
-            if !ext["name"].is_string() {
-                ext["name"] = ext["id"].clone();
-            }
-            if !ext["description"].is_string() {
-                ext["description"] = json!("");
-            }
-            if !ext["enabled"].is_boolean() {
-                ext["enabled"] = json!(true);
-            }
-            for field in ["features", "commands", "spaces"] {
-                if !ext[field].is_array() {
-                    ext[field] = json!([]);
-                }
-            }
-            extensions.push(ext);
+            register(
+                ext.clone(),
+                &profile.name,
+                &file,
+                &mut channels,
+                &mut extensions,
+            )?;
         }
         let config = Self {
             db,
@@ -305,6 +259,75 @@ impl Config {
             .any(|e| items(&e["managedSpaces"]).iter().any(|v| v == id))
     }
 }
+/// Checks one manifest and adds it. `file` is where it was written, which is
+/// where its pictures are looked up.
+fn register(
+    mut ext: V,
+    name: &str,
+    file: &Path,
+    channels: &mut Vec<V>,
+    extensions: &mut Vec<V>,
+) -> Result<()> {
+    ensure!(
+        valid_id(s(&ext["id"])) && !extensions.iter().any(|x| x["id"] == ext["id"]),
+        "duplicate or invalid extension"
+    );
+    let start = channels.len();
+    for c in items(&ext["channels"]) {
+        let mut c = c.clone();
+        ensure!(
+            matches!(s(&c["kind"]), "chat" | "forum")
+                && !s(&c["title"]).is_empty()
+                && valid_id(s(&c["id"]))
+                && !channels.iter().any(|x| x["id"] == c["id"]),
+            "duplicate or invalid channel"
+        );
+        c["title"] = json!(s(&c["title"]).replace("{name}", name));
+        channels.push(c)
+    }
+    // Only publish the capability manifest. Local provider settings stay private.
+    ext.as_object_mut().unwrap().retain(|k, _| {
+        matches!(
+            k.as_str(),
+            "id" | "name"
+                | "description"
+                | "enabled"
+                | "surfaces"
+                | "features"
+                | "commands"
+                | "managedSpaces"
+                | "spaces"
+                | "icon"
+                | "speaker"
+        )
+    });
+    // A missing or oversized picture must never keep the hub from starting.
+    if let Some(icon) = ext["icon"].as_str() {
+        match extension_icon(file, icon) {
+            Some(icon) => ext["icon"] = json!(icon),
+            None => {
+                ext.as_object_mut().unwrap().remove("icon");
+            }
+        }
+    }
+    ext["channels"] = json!(&channels[start..]);
+    if !ext["name"].is_string() {
+        ext["name"] = ext["id"].clone();
+    }
+    if !ext["description"].is_string() {
+        ext["description"] = json!("");
+    }
+    if !ext["enabled"].is_boolean() {
+        ext["enabled"] = json!(true);
+    }
+    for field in ["features", "commands", "spaces"] {
+        if !ext[field].is_array() {
+            ext[field] = json!([]);
+        }
+    }
+    extensions.push(ext);
+    Ok(())
+}
 /// A symbol name is drawn by the app. A PNG beside the settings file travels
 /// inside the manifest so the sidebar needs no extra request.
 fn extension_icon(settings: &std::path::Path, icon: &str) -> Option<String> {
@@ -330,10 +353,16 @@ struct Store {
     character: character::State,
     activity: plugin::Activity,
     services: V,
+    push: push::Push,
     screen_hashes: screens::Hashes,
     widget_push: widgets::Signal,
     widget_requests: std::collections::HashMap<String, i64>,
     quiet: std::collections::HashSet<String>,
+    /// The channels and extensions of the settings file.
+    base: (Vec<V>, Vec<V>),
+    files: files::Files,
+    post_problems: Vec<String>,
+    programs: std::collections::HashMap<String, programs::Status>,
 }
 impl std::ops::Deref for Store {
     type Target = Connection;
@@ -369,11 +398,17 @@ impl Store {
             character: Default::default(),
             activity: Default::default(),
             services: json!([]),
+            push: Default::default(),
             screen_hashes: Default::default(),
             widget_push: Default::default(),
             widget_requests: Default::default(),
             quiet: Default::default(),
+            base: Default::default(),
+            files: Default::default(),
+            post_problems: vec![],
+            programs: Default::default(),
         };
+        st.base = (st.c.channels.clone(), st.c.extensions.clone());
         if !st.c.dev {
             st.screen_hashes = st.screen_signatures();
             st.load_extension_preferences()?;
@@ -381,6 +416,10 @@ impl Store {
         }
         if st.plugin.is_some() {
             st.refresh()?
+        }
+        // Neither may a file the assistant wrote.
+        if st.poll_files().is_err() {
+            eprintln!("extension files unavailable");
         }
         // A broken preference file must not keep the hub from starting.
         if st.sync_quiet().is_err() {
@@ -528,6 +567,11 @@ async fn main() -> Result<()> {
             };
             http::serve(hub).await
         }
+        Some("program-guard") => programs::guard(&args[1..]).await,
+        Some("extensions") => {
+            files::cli(&Config::load()?);
+            Ok(())
+        }
         Some("schedules") => {
             library::cli(&Config::load()?);
             Ok(())
@@ -537,7 +581,7 @@ async fn main() -> Result<()> {
         }
         _ => {
             println!(
-                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | schedules"
+                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | schedules | extensions"
             );
             Ok(())
         }

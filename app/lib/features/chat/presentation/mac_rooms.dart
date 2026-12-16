@@ -6,7 +6,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
-import 'package:modori/features/spaces/presentation/space_settings.dart';
+import 'package:modori/features/navigation/presentation/channel_menu.dart';
 
 /// Command-K searches channels, individual forum posts and the tasks screen.
 class MacRooms extends ConsumerStatefulWidget {
@@ -45,7 +45,7 @@ class _MacRoomsState extends ConsumerState<MacRooms> {
     }
 
     // Listed first, but Enter on an empty search still opens the latest room.
-    bool findsTasks() => s.assistant.value.tasks && '작업'.contains(query);
+    bool findsTasks() => s.assistant.value.tasks && s.assistant.value.tasksTitle.toLowerCase().contains(query);
     final tasks = findsTasks();
     final waiting = waitingTasks(context, ref);
     void openTasks() {
@@ -102,8 +102,9 @@ class _MacRoomsState extends ConsumerState<MacRooms> {
                   itemBuilder: (context, i) {
                     if (tasks && i == 0) {
                       return MacRow(
+                        secondary: (at) => channelMenu(context, s.assistant.value.tasksId, at: at),
                         child: row(
-                          title: '작업',
+                          title: s.assistant.value.tasksTitle,
                           selected: s.tab == AppTab.tasks,
                           trailing: waiting == 0
                               ? null
@@ -118,9 +119,8 @@ class _MacRoomsState extends ConsumerState<MacRooms> {
                     final r = rooms[i - (tasks ? 1 : 0)];
                     final parent = s.chat.channels.where((c) => c.id == r.forum).firstOrNull;
                     final count = s.chat.unreadCount(r);
-                    final channel = s.chat.channels.where((c) => c.id == r.id).firstOrNull;
                     return MacRow(
-                      secondary: channel == null ? null : (at) => channelMenu(context, channel, at: at),
+                      secondary: r.forum != null || r.id == 'chat' ? null : (at) => channelMenu(context, r.id, at: at),
                       child: row(
                         title: name(r),
                         subtitle: parent?.title,

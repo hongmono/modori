@@ -16,7 +16,7 @@
 
 관리 API는 앱 전용 `GET /v1/hub-update` 및 `POST /v1/hub-update`입니다. Tailscale Serve에서 받은 소유자 로그인과 `X-Modori-App: 1`이 모두 필요합니다. 개발 우회 모드, 엔진 소켓, 브라우저 Origin 요청은 허용하지 않습니다. Serve를 거치지 않은 로컬 요청도 거절합니다. POST는 조회한 버전만 받습니다. 예를 들어 `{"version":"1.2.3"}`입니다. 실행 경로, 다운로드 URL, 명령, 키를 앱에서 전달할 수 없습니다.
 
-공식 독립 설치는 업데이트를 지원합니다. 별도 서비스로 구성한 Rust 서버는 운영자가 검증한 후 `MODORI_UPDATES=1`로 활성화합니다. `MODORI_UPDATES=0`은 새 업데이트를 막고 이미 적용한 버전을 유지합니다. 업데이트 저장소와 공개키는 빌드할 때 `branding.json`의 `hubReleases`와 `hubUpdateKey`에서 읽습니다. 둘을 비운 서버는 업데이트를 찾지 않습니다.
+공식 독립 설치는 업데이트를 지원합니다. 별도 서비스로 구성한 Rust 서버는 운영자가 검증한 후 `MODORI_UPDATES=1`로 활성화합니다. 직접 빌드했거나 확장을 따로 관리하는 서버는 설정 파일에 `"updates": false`를 적습니다. `MODORI_UPDATES=1`이어도 앱에 업데이트 버튼이 나오지 않고, 서버도 업데이트 요청을 403으로 거절합니다. `MODORI_UPDATES=0`은 새 업데이트를 막고 이미 적용한 버전을 유지합니다. 업데이트 저장소와 공개키는 빌드할 때 `branding.json`의 `hubReleases`와 `hubUpdateKey`에서 읽습니다. 둘을 비운 서버는 업데이트를 찾지 않습니다.
 
 ## 교체와 복구
 

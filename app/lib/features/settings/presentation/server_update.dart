@@ -131,7 +131,7 @@ class ServerUpdateTile extends ConsumerWidget {
           ),
           if (info.available)
             TextButton(onPressed: confirm, child: const Text('업데이트'))
-          else if (!info.busy && info.phase != 'loading')
+          else if (!info.busy && info.phase != 'loading' && info.phase != 'unsupported')
             IconButton(tooltip: '서버 버전 확인', onPressed: () => controller.check(), icon: const Icon(Icons.refresh)),
         ],
       ),

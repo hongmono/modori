@@ -8,7 +8,7 @@ use serde::Deserialize;
 const LIMIT: u64 = 1048576;
 const HOUR: i64 = 3_600_000;
 const SKILL: &str = "assistant-extension";
-const SKILL_FILES: [(&str, &str); 3] = [
+const SKILL_FILES: [(&str, &str); 9] = [
     (
         "SKILL.md",
         include_str!("../../../skills/assistant-extension/SKILL.md"),
@@ -20,6 +20,30 @@ const SKILL_FILES: [(&str, &str); 3] = [
     (
         "examples/ledger.json",
         include_str!("../../../hub/examples/ledger.json"),
+    ),
+    (
+        "examples/todo.json",
+        include_str!("../../../hub/examples/todo.json"),
+    ),
+    (
+        "examples/board.json",
+        include_str!("../../../hub/examples/board.json"),
+    ),
+    (
+        "examples/post.json",
+        include_str!("../../../hub/examples/post.json"),
+    ),
+    (
+        "examples/summary.json",
+        include_str!("../../../hub/examples/summary.json"),
+    ),
+    (
+        "examples/watcher.json",
+        include_str!("../../../hub/examples/watcher.json"),
+    ),
+    (
+        "examples/watcher.py",
+        include_str!("../../../hub/examples/watcher.py"),
     ),
 ];
 
@@ -214,7 +238,14 @@ pub(super) fn cli(c: &Config) {
 
 pub(super) fn prepare(c: &Config) -> Result<()> {
     let root = c.workspace();
-    for dir in ["memory", "screens"] {
+    for dir in [
+        "memory",
+        "screens",
+        "extensions",
+        "posts",
+        "programs",
+        "data",
+    ] {
         fs::create_dir_all(root.join(dir))?;
     }
     // Codex and omo discover .agents, Claude Code discovers .claude. This one
@@ -235,7 +266,7 @@ pub(super) fn guide(c: &Config) -> String {
     format!(
         "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.
 Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
-Screens and extensions: follow {}.",
+Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.",
         path("memory"),
         path("schedules.json"),
         root.join(".agents/skills")
@@ -255,8 +286,9 @@ fn memory_name(name: &str) -> bool {
 impl Store {
     pub(super) fn builtin_library(&self) -> bool {
         !self.c.dev
-            && self.controls_provider().is_none()
-            && !self.c.extensions.iter().any(|e| e["id"] == "library")
+            && (self.has_file("library")
+                || self.controls_provider().is_none()
+                    && !self.c.extensions.iter().any(|e| e["id"] == "library"))
     }
     pub(super) fn library(&self, route: &str, q: &V) -> Result<V> {
         Ok(match route {
@@ -265,7 +297,10 @@ impl Store {
                 if list.is_empty() && !problems.is_empty() {
                     return Err(fail(503, "invalid schedules"));
                 }
-                json!({"items":upcoming(&list)})
+                let mut rows = upcoming(&list);
+                rows.extend(self.file_schedules());
+                rows.sort_by_key(|r| (s(&r["at"]).to_owned(), s(&r["title"]).to_owned()));
+                json!({"items":rows})
             }
             "memory" => self
                 .memory(s(&q["file"]))
@@ -278,6 +313,7 @@ impl Store {
                     .filter_map(|e| e.ok()?.file_name().into_string().ok())
                     .collect();
                 names.sort();
+                names.extend(self.other_memories().into_iter().map(|(name, _)| name));
                 let rows: Vec<_> = names
                     .iter()
                     .filter_map(|name| {
@@ -302,15 +338,54 @@ impl Store {
             }
         })
     }
+    /// Notes that an assistant keeps elsewhere. `memories` in the settings file
+    /// lists Markdown files and folders. They are named after their folder.
+    fn other_memories(&self) -> Vec<(String, PathBuf)> {
+        let mut out = vec![];
+        for path in items(&self.c.settings["memories"])
+            .iter()
+            .filter_map(V::as_str)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            let mut files: Vec<_> = if meta.is_dir() {
+                fs::read_dir(&path)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| Some(e.ok()?.path()))
+                    .collect()
+            } else {
+                vec![path]
+            };
+            files.sort();
+            for file in files {
+                let name = |p: &Path| Some(p.file_name()?.to_str()?.to_owned());
+                if let (Some(dir), Some(name)) = (file.parent().and_then(name), name(&file))
+                    && memory_name(&name)
+                {
+                    out.push((format!("{dir}/{name}"), file))
+                }
+            }
+        }
+        out
+    }
     fn memory(&self, file: &str) -> Option<V> {
-        if !memory_name(file) {
-            return None;
-        }
-        let dir = self.c.workspace().join("memory");
-        if !dir.symlink_metadata().ok()?.is_dir() {
-            return None;
-        }
-        let raw = read_text(&dir.join(file)).ok()??;
+        let path = if memory_name(file) {
+            let dir = self.c.workspace().join("memory");
+            if !dir.symlink_metadata().ok()?.is_dir() {
+                return None;
+            }
+            dir.join(file)
+        } else {
+            self.other_memories()
+                .into_iter()
+                .find(|(name, _)| name == file)?
+                .1
+        };
+        let raw = read_text(&path).ok()??;
         let body = regex::Regex::new(r"(?s)<!--.*?(?:-->|$)")
             .ok()?
             .replace_all(&raw, "")
@@ -321,7 +396,12 @@ impl Store {
             .find_map(|l| l.strip_prefix("# "))
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .unwrap_or(file.trim_end_matches(".md"));
+            .unwrap_or(
+                file.rsplit('/')
+                    .next()
+                    .unwrap_or(file)
+                    .trim_end_matches(".md"),
+            );
         Some(json!({"file":file,"title":title,"body":body}))
     }
     /// Emit each due entry once. Time missed while the computer was off is
@@ -356,7 +436,7 @@ impl Store {
                 let mut after = saved.unwrap_or_else(|| e.baseline(time));
                 if let Some(due) = e.next_after(after).filter(|due| *due <= time) {
                     let room = entry.room.as_deref().unwrap_or("chat");
-                    let open = self.scalar("SELECT count(*) FROM rooms WHERE id=?", [room])? != 0
+                    let open = self.scalar("SELECT count(*) FROM rooms WHERE id=? AND id NOT IN (SELECT id FROM hidden_rooms)", [room])? != 0
                         && !self.c.transcript(room);
                     self.emit(
                         "engine",

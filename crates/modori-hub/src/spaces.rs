@@ -39,7 +39,7 @@ pub(super) fn patch(base: &mut V, delta: &V) -> Result<()> {
     }
     Ok(())
 }
-fn fallback() -> V {
+pub(super) fn fallback() -> V {
     json!({"schemaVersion":1,"widgets":[{"id":"update","type":"text","label":"앱을 업데이트하면 이 화면을 볼 수 있어요."}]})
 }
 fn time(v: &V) -> Result<i64> {
@@ -109,6 +109,11 @@ fn ident(v: &V) -> Result<&str> {
 }
 fn note(v: &V) -> Result<()> {
     check(v.is_string() && s(v).encode_utf16().count() <= 8000, 400)
+}
+/// A screen document with every default filled in.
+pub(super) fn checked(mut doc: V) -> Result<V> {
+    validate(&mut doc)?;
+    Ok(doc)
 }
 fn validate(doc: &mut V) -> Result<()> {
     fields(doc, "schemaVersion widgets detail")?;
@@ -301,14 +306,14 @@ impl Store {
             }
             self.rpc("show", p)?
         } else {
-            self.show_native(id)?
+            self.show_native(id, q)?
         };
         if engine && q["source"] == "1" && d["kind"] == "html" {
             d["html"] = json!(self.html(id, None)?)
         }
         Ok(d)
     }
-    fn show_native(&self, id: &str) -> Result<V> {
+    fn show_native(&self, id: &str, q: &V) -> Result<V> {
         let mut d =
             self.present(&self.one("SELECT * FROM spaces WHERE archived=0 AND id=?", [id])?)?;
         fn binds(nodes: &V) -> bool {
@@ -323,7 +328,7 @@ impl Store {
             )?)
         } else if !d["screen"]["detail"].is_null() || binds(&d["screen"]["widgets"]) {
             let mut posts = self.rows(
-                "SELECT r.id,r.title,r.tags,p.meta,(SELECT substr(json_extract(data,'$.text'),1,4000) FROM messages WHERE room=r.id ORDER BY seq LIMIT 1) text,(SELECT json_extract(a.value,'$.id') FROM messages m,json_each(m.data,'$.attachments') a WHERE m.room=r.id AND json_extract(a.value,'$.contentType') LIKE 'image/%' ORDER BY m.seq LIMIT 1) image FROM rooms r LEFT JOIN post_meta p ON p.id=r.id WHERE r.forum=? ORDER BY r.activity DESC,r.id",
+                "SELECT r.id,r.title,r.tags,p.meta,(SELECT substr(json_extract(data,'$.text'),1,4000) FROM messages WHERE room=r.id ORDER BY seq LIMIT 1) text,(SELECT json_extract(a.value,'$.id') FROM messages m,json_each(m.data,'$.attachments') a WHERE m.room=r.id AND json_extract(a.value,'$.contentType') LIKE 'image/%' ORDER BY m.seq LIMIT 1) image FROM rooms r LEFT JOIN post_meta p ON p.id=r.id WHERE r.forum=? AND r.id NOT IN (SELECT id FROM hidden_rooms) ORDER BY r.activity DESC,r.id",
                 [id],
             )?;
             for p in &mut posts {
@@ -337,7 +342,8 @@ impl Store {
                     json!({"title":p["title"],"description":p["text"],"checked":[],"memo":""});
                 remove(p, "meta text")
             }
-            d["posts"] = V::Array(posts)
+            d["posts"] = V::Array(posts);
+            self.fill_board(id, &mut d, q)?
         }
         Ok(d)
     }
@@ -388,7 +394,7 @@ impl Store {
         }
         Ok(())
     }
-    fn insert_space(&self, id: String, b: &V, html: bool) -> Result<V> {
+    pub(super) fn insert_space(&self, id: String, b: &V, html: bool) -> Result<V> {
         self.transactionally(|| {
             let title = label(&b["title"], 120)?;
             let mut d = json!({"id":id,"revision":1,"attached":true,"forum":true,"placement":"sidebar","schedule":null,"refresh":null});
@@ -406,10 +412,10 @@ impl Store {
             d["title"] = json!(title);
             validate(&mut d["screen"])?;
             check(!self.full(&id, &d)?, 409)?;
-            self.execute("INSERT INTO rooms(id,title,tags) VALUES(?,?,'[]')", [&id, title])?;
+            self.execute("INSERT OR IGNORE INTO rooms(id,title,tags) VALUES(?,?,'[]')", [&id, title])?;
             self.execute("INSERT INTO spaces(id,data,due) VALUES(?,?,?)", params![id, d, due(&d)?])?;
             self.change(&id, "space.updated")?;
-            self.show_native(&id)
+            self.show_native(&id, &V::Null)
         })
     }
     fn space_event(&self, d: &V, p: V) -> Result<()> {
@@ -418,7 +424,7 @@ impl Store {
         self.emit("engine", e)
     }
     pub fn tick(&mut self) -> Result<()> {
-        if self.plugin.is_some() {
+        if self.provided("tick") {
             self.rpc("tick", V::Null)?;
             return Ok(());
         }
@@ -505,7 +511,7 @@ impl Store {
                 params![id, d],
             )?;
             self.change(id, "space.updated")?;
-            self.show_native(id)
+            self.show_native(id, &V::Null)
         })
     }
 
@@ -517,6 +523,13 @@ impl Store {
         engine: bool,
         paged: bool,
     ) -> Result<V> {
+        let result = self.write_space(id, cmd, b, engine, paged)?;
+        if matches!(cmd, "archive" | "restore") && self.sync_quiet().is_err() {
+            eprintln!("extension settings unavailable");
+        }
+        Ok(result)
+    }
+    fn write_space(&mut self, id: &str, cmd: &str, b: &V, engine: bool, paged: bool) -> Result<V> {
         if self.c.managed(id) {
             return self.rpc("change", json!({"cmd":cmd,"id":id,"body":b,"actor":if engine{"engine"}else{"owner"},"paged":paged}));
         }
@@ -539,6 +552,15 @@ impl Store {
                 self.change(id, "space.updated")?;
                 return Ok(json!({"archived":true,"id":id}));
             }
+            let mut view = if paged { json!({"paged":"1"}) } else { V::Null };
+            if cmd == "actions" && b["postId"].is_string() {
+                let e = self.edit_post(id, &row["contentVersion"], b)?;
+                self.space_event(&d, e)?;
+                self.execute("UPDATE spaces SET contentVersion=contentVersion+1 WHERE id=?", [id])?;
+                self.change(id, "space.updated")?;
+                view["focus"] = b["postId"].clone();
+                return self.show_native(id, &view);
+            }
             if cmd != "data" && cmd != "send" {
                 d["revision"] = json!(rev + 1)
             }
@@ -556,7 +578,7 @@ impl Store {
                     check(valid_id(name) && name.len() <= 64 && name.as_bytes()[0].is_ascii_alphabetic(), 400)?;
                     bounded(&b["payload"], 16384)?;
                     self.space_event(&d, json!({"action":"html","name":name,"payload":b["payload"],"wake":true,"requiresApproval":true}))?;
-                    return self.show_native(id);
+                    return self.show_native(id, &V::Null);
                 }
                 "data" if html || widget => {
                     fields(b, "revision contentVersion patch")?;
@@ -631,7 +653,7 @@ impl Store {
             if widget { widgets::validate_doc(&d)? } else { validate(&mut d["screen"])? }
             self.execute("UPDATE spaces SET data=? WHERE id=?", params![d, id])?;
             self.change(id, "space.updated")?;
-            self.show_native(id)
+            self.show_native(id, &view)
         })
     }
     pub fn navigation(&mut self, b: &V) -> Result<V> {

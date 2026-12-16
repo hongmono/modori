@@ -250,7 +250,7 @@ class _A2ui extends StatefulWidget {
 }
 
 class _A2uiState extends State<_A2ui> {
-  final _processor = MessageProcessor<ComponentImplementation>(catalogs: [v1.basicCatalog(), v09.basicCatalog()]);
+  final _processor = MessageProcessor<ComponentImplementation>(catalogs: [_shown(v1.basicCatalog()), _shown(v09.basicCatalog())]);
   String? _error;
 
   @override
@@ -288,6 +288,37 @@ class _A2uiState extends State<_A2ui> {
     );
   }
 }
+
+const _inputs = {'TextField', 'CheckBox', 'ChoicePicker', 'Slider', 'DateTimeInput'};
+
+/// Anyone's words can end up in a message. A form drawn by them must not look
+/// usable, so nothing can be typed or chosen in it.
+CatalogImplementation _shown(CatalogImplementation c) => CatalogImplementation(
+  id: c.id,
+  components: [
+    for (final part in c.components.values)
+      if (_inputs.contains(part.name))
+        ComponentImplementation(
+          name: part.name,
+          schema: part.schema,
+          allowedParents: part.allowedParents,
+          allowedChildren: part.allowedChildren,
+          builder: (context, node, props, buildChild) => ExcludeFocus(
+            child: IgnorePointer(child: Opacity(opacity: .5, child: part.builder(context, node, props, buildChild))),
+          ),
+        )
+      else
+        part,
+  ],
+  functions: c.functions.values.toList(),
+  themeSchema: c.themeSchema,
+  schemaId: c.schemaId,
+  title: c.title,
+  description: c.description,
+  protocolVersion: c.protocolVersion,
+  instructions: c.instructions,
+  definitions: c.definitions,
+);
 
 const _media = {'Image', 'Video', 'AudioPlayer'};
 

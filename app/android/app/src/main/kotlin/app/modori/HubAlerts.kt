@@ -27,6 +27,7 @@ internal object BackgroundCore {
 // FCM carries only a wake-up. Private previews come from the authenticated hub.
 object HubAlerts {
     private const val MESSAGES = "messages"
+    private const val UNKNOWN = "unknown"
 
     fun ensureChannel(c: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -41,16 +42,30 @@ object HubAlerts {
     private val main = Handler(Looper.getMainLooper())
 
 
-    internal fun deliver(c: Context, room: String, id: String, text: String, seq: Long, count: Int) {
+    private fun onScreen(c: Context) = foreground?.takeIf {
+        c.getSystemService(PowerManager::class.java).isInteractive &&
+            !c.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    }
+
+    internal fun deliver(c: Context, room: String, id: String, text: String, seq: Long, count: Int, silent: Boolean = false) {
         if (seq > 0 && seq <= prefs(c).getLong("read.$room", 0)) return
-        val activity = foreground
-        if (activity != null && c.getSystemService(PowerManager::class.java).isInteractive &&
-            !c.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        val activity = onScreen(c)
+        if (activity != null) {
             main.post { activity.incoming(room) }
         } else {
             val tag = if (seq > 0) "room:$room" else id
             if (seq > 0) prefs(c).edit().putLong("last.$room", seq).apply()
-            c.getSystemService(NotificationManager::class.java).notify(tag, 2, notification(c, room, text, count))
+            c.getSystemService(NotificationManager::class.java).notify(tag, 2, notification(c, room, text, count, silent))
+        }
+    }
+
+    /**
+     * The relay woke the phone, but the hub did not answer, for example while Tailscale is off.
+     * Android lowers the priority of signals that show nothing. The next batch takes its place.
+     */
+    internal fun unreachable(c: Context) {
+        if (prefs(c).getBoolean("enabled", false) && onScreen(c) == null) {
+            c.getSystemService(NotificationManager::class.java).notify(UNKNOWN, 2, notification(c, null, "새 소식이 있어요"))
         }
     }
 
@@ -107,10 +122,13 @@ object HubAlerts {
         manager.cancel(1)
         if (Build.VERSION.SDK_INT >= 26) manager.deleteNotificationChannel("connection-v2")
         if (on) HubSync.schedule(c, register = true)
-        else HubSync.cancel(c)
+        else {
+            HubSync.cancel(c)
+            PushRelay.end(c)
+        }
     }
 
-    fun notification(c: Context, room: String, text: String, count: Int = 0, silent: Boolean = false): Notification {
+    fun notification(c: Context, room: String?, text: String, count: Int = 0, silent: Boolean = false): Notification {
         ensureChannel(c)
         val intent = Intent(c, MainActivity::class.java).putExtra("room", room)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -145,6 +163,10 @@ object HubAlerts {
         val previous = prefs.getLong("cursor", -1)
         val counts = applyReads(c, batch)
         val events = batch.getJSONArray("events")
+        val manager = c.getSystemService(NotificationManager::class.java)
+        // The phone already rang for these without knowing what they were.
+        val rang = manager.activeNotifications.any { it.id == 2 && it.tag == UNKNOWN }
+        manager.cancel(UNKNOWN, 2)
         // A delayed batch needs only one alert per room, showing the newest text.
         val rooms = mutableSetOf<String>()
         for (i in events.length()-1 downTo 0) {
@@ -154,29 +176,33 @@ object HubAlerts {
             if (!rooms.add(room)) continue
             val fallback = if (event.optBoolean("question")) "답변이 필요한 질문이 있어요." else "새 메시지가 왔어요."
             val text = if (prefs.getBoolean("preview", true)) event.optString("preview").ifBlank { fallback } else fallback
-            deliver(c, room, event.getString("messageId"), text, event.optLong("messageSeq"), counts[room] ?: 1)
+            deliver(c, room, event.getString("messageId"), text, event.optLong("messageSeq"), counts[room] ?: 1, rang)
         }
         prefs.edit().putLong("cursor", maxOf(previous, batch.getLong("cursor"))).commit()
     }
+
+    private fun firebase(c: Context) = FirebaseApp.getApps(c).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+    /** The hub pushes with this app's own Firebase project, so this app needs no relay. */
+    internal fun own(c: Context, config: JSONObject) =
+        firebase(c)?.options?.projectId.let { !it.isNullOrEmpty() && it == config.optString("projectId") }
 
     fun register(c: Context) {
         val base = prefs(c).getString("base", "")!!
         val config = request(base, "push")
         if (!config.optBoolean("enabled")) return
-        val app = FirebaseApp.getApps(c).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME } ?: return
-        if (app.options.projectId != config.getString("projectId")) return
+        if (firebase(c) == null) return
+        val own = own(c, config)
+        if (!own && !PushRelay.offered(c, config)) return
         val token = Tasks.await(FirebaseMessaging.getInstance().token, 12, TimeUnit.SECONDS)
-        registerToken(c, base, token)
+        if (own) registerToken(c, base, token) else PushRelay.register(c, base, token)
     }
+
+    @Synchronized internal fun device(c: Context): String = prefs(c).getString("device", null)
+        ?: UUID.randomUUID().toString().also { prefs(c).edit().putString("device", it).apply() }
 
     fun registerToken(c: Context, base: String, token: String) {
         if (prefs(c).getBoolean("enabled", false) && prefs(c).getString("base", "") == base) {
-            val device = synchronized(this) {
-                prefs(c).getString("device", null) ?: UUID.randomUUID().toString().also {
-                    prefs(c).edit().putString("device", it).apply()
-                }
-            }
-            request(base, "devices", JSONObject().put("token", token).put("device", device))
+            request(base, "devices", JSONObject().put("token", token).put("device", device(c)))
         }
     }
 }
@@ -187,14 +213,20 @@ class HubSync : JobService() {
     companion object {
         private const val REGISTER = 17862
         private const val FETCH = 17863
+        private const val REVOKE = 17864
         fun cancel(c: Context) {
             c.getSystemService(JobScheduler::class.java).apply { cancel(REGISTER); cancel(FETCH) }
         }
+        private fun job(c: Context, id: Int) = JobInfo.Builder(id, ComponentName(c, HubSync::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setBackoffCriteria(10000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+        /** Runs with alerts off too, until the relay has forgotten this phone. */
+        fun revoke(c: Context) {
+            c.getSystemService(JobScheduler::class.java).schedule(job(c, REVOKE).build())
+        }
         fun schedule(c: Context, register: Boolean = false, urgent: Boolean = false) {
             val jobs = c.getSystemService(JobScheduler::class.java)
-            val builder = JobInfo.Builder(if (register) REGISTER else FETCH, ComponentName(c, HubSync::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setBackoffCriteria(10000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            val builder = job(c, if (register) REGISTER else FETCH)
             if (urgent && Build.VERSION.SDK_INT >= 31) {
                 if (jobs.schedule(builder.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return
                 builder.setExpedited(false)
@@ -204,11 +236,14 @@ class HubSync : JobService() {
     }
 
     private val running = mutableMapOf<Int, JobParameters>()
+    private fun wanted(params: JobParameters) = params.jobId == REVOKE || HubAlerts.prefs(this).getBoolean("enabled", false)
     override fun onStartJob(params: JobParameters): Boolean {
         running[params.jobId] = params
         thread {
             val failed = runCatching {
-                if (HubAlerts.prefs(this).getBoolean("enabled", false)) {
+                if (params.jobId == REVOKE) {
+                    PushRelay.finish(this)
+                } else if (wanted(params)) {
                     HubAlerts.receive(this)
                     if (params.jobId == REGISTER) HubAlerts.register(this)
                 }
@@ -216,7 +251,7 @@ class HubSync : JobService() {
             Handler(mainLooper).post {
                 if (running[params.jobId] === params) {
                     running.remove(params.jobId)
-                    jobFinished(params, failed && HubAlerts.prefs(this).getBoolean("enabled", false))
+                    jobFinished(params, failed && wanted(params))
                 }
             }
         }
@@ -224,13 +259,14 @@ class HubSync : JobService() {
     }
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)
-        return HubAlerts.prefs(this).getBoolean("enabled", false)
+        return wanted(params)
     }
 }
 
 class HubBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (HubAlerts.prefs(context).getBoolean("enabled", false)) HubAlerts.enable(context, true)
+        else PushRelay.end(context)
     }
 }
 
@@ -248,6 +284,7 @@ class HubPush : FirebaseMessagingService() {
         // Firebase runs this callback off the main thread with a short wake lock.
         // Try immediately during the high-priority Doze exemption, then retry as a job.
         if (runCatching { HubAlerts.receive(this) }.isFailure) {
+            if (message.data.containsKey("messageId") && PushRelay.active(this)) HubAlerts.unreachable(this)
             HubSync.schedule(this, urgent = message.priority == RemoteMessage.PRIORITY_HIGH)
         }
     }

@@ -2,8 +2,11 @@
 """Reject a built package (APK, zip, folder or program) holding personal build inputs.
 
 scripts/private-names.txt adds names to look for. It exists only beside private source.
+"app: name" is allowed in a hub.
 """
 import json
+import os
+import runpy
 import sys
 import zipfile
 from pathlib import Path
@@ -13,12 +16,19 @@ HOME = str(Path.home())
 MARKERS = [HOME, HOME.replace('\\', '/'), '/Users/', 'AIzaSy', 'google-services.json', 'BEGIN PRIVATE' + ' KEY']
 names = ROOT / 'scripts/private-names.txt'
 if names.exists():
-    MARKERS += [line for line in names.read_text(encoding='utf8').splitlines() if line and not line.startswith('#')]
+    # A hub is one program. Everything else holds an app.
+    hub = Path(sys.argv[1]).is_file() and not zipfile.is_zipfile(sys.argv[1])
+    lines = [line for line in names.read_text(encoding='utf8').splitlines() if line and not line.startswith('#')]
+    MARKERS += [line.removeprefix('app: ') for line in lines if not (hub and line.startswith('app: '))]
 
 # The official builds name their own repository, sponsor page and copyright holder on purpose.
 OFFICIAL = json.loads((ROOT / 'branding/public.json').read_text(encoding='utf8'))
-ADDRESSES = sorted({v for v in (OFFICIAL['sponsorUrl'], OFFICIAL['appReleases'], OFFICIAL['hubReleases']) if v}, key=len, reverse=True)
+ADDRESSES = sorted({v for v in (OFFICIAL['sponsorUrl'], OFFICIAL['privacyUrl'], OFFICIAL['appReleases'], OFFICIAL['hubReleases']) if v}, key=len, reverse=True)
 ADDRESSES += [f'{sign} 2026 {OFFICIAL["copyright"]}. All rights' for sign in ('©', '(C)')]
+# The official Android app carries the client key of its own Firebase project. No other key passes.
+if os.environ.get('MODORI_PUBLIC_GOOGLE_SERVICES_JSON'):
+    ADDRESSES.append(runpy.run_path(str(ROOT / 'scripts/public-firebase.py'))['load'](
+        os.environ['MODORI_PUBLIC_GOOGLE_SERVICES_JSON'], OFFICIAL['androidApplicationId'])[1])
 
 
 def without_addresses(data):

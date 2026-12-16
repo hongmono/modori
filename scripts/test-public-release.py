@@ -256,6 +256,10 @@ def main(base):
     assert github.state[NEW]["v1.1.0"]["draft"] and all(github.hidden(latest + n) for n in names)
     assert all(github.hidden(f"{NEW}/releases/download/v1.1.0/{n}") for n in names)
     github.uploads_left = None
+    # A draft can be filled and checked without publishing it.
+    assert tool.draft("v1.1.0", folder) == NEW
+    assert {p.name for p in (github.root / NEW / "v1.1.0").iterdir()} == set(names)
+    assert github.state[NEW]["v1.1.0"]["draft"] and all(github.hidden(latest + n) for n in names)
     tool.publish("v1.1.0", folder)
     assert all(github.fetch(latest + n) == (folder / n).read_bytes() for n in names)
     assert "already published" in refused(lambda: tool.publish("v1.1.0", folder))

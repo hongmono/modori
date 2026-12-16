@@ -19,7 +19,9 @@ fn route() -> V {
 fn answer(args: &[&str], serve: &V) -> Result<String> {
     Ok(match args {
         ["serve", "status", "--json"] => serve.to_string(),
-        ["whois", "--json", DEVICE] => json!({"UserProfile":{"LoginName":USER}}).to_string(),
+        ["whois", "--json", DEVICE] => {
+            json!({"UserProfile":{"LoginName":USER},"Node":{"StableID":"phone"}}).to_string()
+        }
         ["whois", "--json", "192.0.2.2"] => {
             json!({"UserProfile":{"LoginName":"guest@example.invalid"}}).to_string()
         }

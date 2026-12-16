@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/reveal.dart';
 import 'package:modori/core/ui/theme.dart';
 
 /// Keep actions outside the scrollable area, including while the IME is open.
@@ -61,38 +62,40 @@ class LabeledInput extends StatelessWidget {
     final height = isMac ? 36.0 : 48.0;
     OutlineInputBorder outline(BorderSide side) =>
         OutlineInputBorder(borderSide: side, borderRadius: BorderRadius.circular(isMac ? 8 : 12));
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (label != null) ...[
-          Text(
-            label!,
-            style: theme.textTheme.bodySmall!.copyWith(color: p.text, fontWeight: FontWeight.w600),
+    return RevealWhole(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (label != null) ...[
+            Text(
+              label!,
+              style: theme.textTheme.bodySmall!.copyWith(color: p.text, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+          ],
+          InputDecorationTheme(
+            data: InputDecorationThemeData(
+              visualDensity: VisualDensity.standard,
+              filled: true,
+              fillColor: p.inputFill,
+              isDense: true,
+              constraints: BoxConstraints(minHeight: height),
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: isMac ? 7.5 : 12),
+              suffixIconConstraints: BoxConstraints.tightFor(width: height, height: height),
+              suffixIconColor: p.textMuted,
+              border: outline(BorderSide.none),
+              enabledBorder: outline(BorderSide.none),
+              focusedBorder: outline(BorderSide(color: p.link, width: 2)),
+              errorBorder: outline(BorderSide(color: p.danger)),
+              focusedErrorBorder: outline(BorderSide(color: p.danger, width: 2)),
+              errorStyle: theme.textTheme.bodySmall!.copyWith(color: p.danger),
+              errorMaxLines: 4,
+            ),
+            child: child,
           ),
-          const SizedBox(height: 6),
         ],
-        InputDecorationTheme(
-          data: InputDecorationThemeData(
-            visualDensity: VisualDensity.standard,
-            filled: true,
-            fillColor: p.inputFill,
-            isDense: true,
-            constraints: BoxConstraints(minHeight: height),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: isMac ? 7.5 : 12),
-            suffixIconConstraints: BoxConstraints.tightFor(width: height, height: height),
-            suffixIconColor: p.textMuted,
-            border: outline(BorderSide.none),
-            enabledBorder: outline(BorderSide.none),
-            focusedBorder: outline(BorderSide(color: p.link, width: 2)),
-            errorBorder: outline(BorderSide(color: p.danger)),
-            focusedErrorBorder: outline(BorderSide(color: p.danger, width: 2)),
-            errorStyle: theme.textTheme.bodySmall!.copyWith(color: p.danger),
-            errorMaxLines: 4,
-          ),
-          child: child,
-        ),
-      ],
+      ),
     );
   }
 }

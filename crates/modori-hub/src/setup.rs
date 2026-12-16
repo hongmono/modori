@@ -668,11 +668,6 @@ pub async fn command(args: &[String]) -> Result<()> {
             println!("{PRODUCT} removed. Data retained at {}", root()?.display());
         }
         _ => {
-            println!(
-                "이 비서는 이 컴퓨터에서 실제로 일을 할 수 있습니다. 파일을 만들고 명령을 실행하며, 범위는 AI CLI에 설정된 권한을 따릅니다.
-This assistant can do real work on this computer. It creates files and runs commands within the permissions configured in your AI CLI.
-"
-            );
             let installed = manage("install").await?;
             let url = s(&installed["url"]);
             println!(

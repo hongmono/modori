@@ -50,8 +50,9 @@ flags="--remap-path-prefix=$(native "${CARGO_HOME:-$HOME/.cargo}")=/cargo"$'\x1f
 # With the rust-src component installed, the standard library names local files too.
 flags+=$'\x1f'"--remap-path-prefix=$(rustc --print sysroot)=/rust"
 export CARGO_ENCODED_RUSTFLAGS="$flags"
-# No signing key or Firebase setting reaches a public build.
-unset MODORI_GOOGLE_SERVICES_JSON MODORI_KEYSTORE MODORI_KEYSTORE_PASSWORD MODORI_KEY_PASSWORD MODORI_KEY_ALIAS
+# No signing key or owner's Firebase setting reaches a public build.
+firebase=${MODORI_PUBLIC_GOOGLE_SERVICES_JSON:-}
+unset MODORI_GOOGLE_SERVICES_JSON MODORI_PUBLIC_GOOGLE_SERVICES_JSON MODORI_KEYSTORE MODORI_KEYSTORE_PASSWORD MODORI_KEY_PASSWORD MODORI_KEY_ALIAS
 export MODORI_UNSIGNED=1
 mkdir -p "$root/dist"
 check() { "$python" -B "$root/scripts/check-public-build.py" "$1"; }
@@ -70,6 +71,9 @@ if [[ "$target" = hub ]]; then
   MODORI_RELEASE_VERSION=$(sed -nE 's/^version: ([0-9.]+)[+].*/\1/p' app/pubspec.yaml)
   export MODORI_RELEASE_VERSION CARGO_PROFILE_RELEASE_STRIP=symbols
   test -n "$MODORI_RELEASE_VERSION"
+  # Rust strips a Mac program with a tool that looks for its library in the wrong folder. Without
+  # it the build only warns, and the builder's folders stay in the file.
+  if [[ "$2" = *-apple-darwin ]]; then DYLD_FALLBACK_LIBRARY_PATH=$(rustc --print sysroot)/lib; export DYLD_FALLBACK_LIBRARY_PATH; fi
   cargo build --release --locked --target "$2" -p modori-hub --bin modori
   built=target/$2/release/modori
   if [[ "$name" == *.exe ]]; then built=$built.exe; fi
@@ -80,13 +84,19 @@ if [[ "$target" = hub ]]; then
 fi
 cd "$tmp/app"
 # The finished package must carry the public app id, whatever generated it.
+brand() { "$python" -c 'import json,sys; print(json.load(open("../branding.json", encoding="utf8"))[sys.argv[1]])' "$1"; }
 same_id() {
   local want
-  want=$("$python" -c 'import json,sys; print(json.load(open("../branding.json", encoding="utf8"))[sys.argv[1]])' "$1")
+  want=$(brand "$1")
   test "$2" = "$want" || { echo "Built app id is $2, expected $want" >&2; exit 1; }
 }
 case "$target" in
   android)
+    # A phone that the relay wakes needs the Firebase setting of the public app, and only that one.
+    if [[ -n "$(brand pushRelay)" ]]; then
+      export MODORI_PUBLIC_GOOGLE_SERVICES_JSON=$firebase
+      "$python" -B "$root/scripts/public-firebase.py" "$(brand androidApplicationId)" android/app/google-services.json
+    fi
     flutter build apk --release --dart-define=MODORI_DEFAULT_SERVER=
     apk=build/app/outputs/flutter-apk/app-release.apk
     signer=$(find "${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools" -name apksigner | sort | tail -1)

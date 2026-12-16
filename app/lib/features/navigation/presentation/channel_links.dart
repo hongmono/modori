@@ -1,65 +1,96 @@
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 
-/// The extension id owns order and visibility. Only the surface id addresses
-/// chats, unread counters, and the original documents.
-/// Tasks and alerts have their own rows above the channels, so they are not listed here.
+/// The extension id owns order, visibility and deletion. Only the surface id
+/// addresses chats, unread counters, and the original documents.
 typedef ChannelLink = ({String id, String owner, String kind, String title});
-List<ChannelLink> channelLinks(AppState app) {
+
+/// One row of the full list. Most channels have one link. [on] is null when this
+/// hub cannot turn the channel off.
+typedef ChannelEntry = ({String owner, List<ChannelLink> links, bool? on, bool deleted});
+
+extension ChannelEntryName on ChannelEntry {
+  String get title => links.map((link) => link.title).join(', ');
+}
+
+const _kinds = {'tasks', 'alerts', 'chat', 'screen', 'forum', 'space'};
+
+/// Every channel the hub knows, in its order, with those that are off or deleted.
+List<ChannelEntry> channelEntries(AppState app) {
   final profile = app.assistant.value;
   final channels = {for (final c in app.chat.channels) c.id: c};
   final spaces = {for (final s in app.boards.spaces) s.id: s};
-  final links = <String, ChannelLink>{};
-  void add(String owner, String id, String kind, String label) {
-    if (id == 'chat' || id == 'alerts' || spaces[id]?.visible == false) return;
-    if (kind == 'space' && !spaces.containsKey(id)) return;
-    if (!const {'chat', 'screen', 'forum', 'space'}.contains(kind)) return;
-    final title = spaces[id]?.title ?? channels[id]?.title ?? label;
-    links[id] = (id: id, owner: owner, kind: kind, title: title);
-  }
-
+  final entries = <ChannelEntry>[];
+  ChannelLink link(String owner, String id, String kind, String label) =>
+      (id: id, owner: owner, kind: kind, title: spaces[id]?.title ?? channels[id]?.title ?? label);
   if (profile.unified) {
     for (final extension in profile.registry) {
-      if (extension['enabled'] == false) continue;
-      for (final row in extension['surfaces'] as List? ?? const []) {
-        if (row case {'id': String id, 'kind': String kind}) {
-          add(extension['id'], id, kind, row['title'] ?? extension['name'] ?? id);
-        }
-      }
+      final String owner = extension['id'];
+      final links = [
+        for (final row in extension['surfaces'] as List? ?? const [])
+          if (row case {'id': String id, 'kind': String kind} when id != 'chat' && _kinds.contains(kind))
+            if (kind == 'tasks')
+              (id: id, owner: owner, kind: kind, title: profile.tasksTitle)
+            else if (id == 'alerts')
+              (id: id, owner: owner, kind: id, title: profile.alertsTitle)
+            else
+              link(owner, id, kind, row['title'] ?? extension['name'] ?? id),
+      ];
+      if (links.isEmpty) continue;
+      entries.add((owner: owner, links: links, on: extension['enabled'] != false, deleted: extension['deleted'] == true));
     }
   } else {
     // A hub predating mixed navigation keeps the relative position of each group.
     for (final s in spaces.values) {
-      add(s.id, s.id, s.forum ? 'forum' : 'space', s.title);
+      entries.add((owner: s.id, links: [link(s.id, s.id, s.forum ? 'forum' : 'space', s.title)], on: null, deleted: false));
     }
     for (final c in channels.values) {
-      if (!spaces.containsKey(c.id)) add(c.id, c.id, c.isForum ? 'forum' : 'chat', c.title);
+      if (c.id == 'chat' || c.id == 'alerts' || spaces.containsKey(c.id)) continue;
+      entries.add((owner: c.id, links: [link(c.id, c.id, c.isForum ? 'forum' : 'chat', c.title)], on: null, deleted: false));
     }
   }
-  final pinned = {for (final s in app.boards.pins) s.id};
+  // Earlier hubs always drew these two first, and some do not list them at all.
+  ChannelEntry? top(String kind, bool shown, String id, String title) {
+    final at = entries.indexWhere((e) => e.links.any((l) => l.kind == kind));
+    if (at >= 0) return profile.deletes ? null : entries.removeAt(at);
+    return shown ? (owner: '', links: [(id: id, owner: '', kind: kind, title: title)], on: null, deleted: false) : null;
+  }
+
+  final tasks = top('tasks', profile.tasks, profile.tasksId, profile.tasksTitle);
+  final alerts = top('alerts', profile.alerts, 'alerts', profile.alertsTitle);
+  return [?tasks, ?alerts, ...entries];
+}
+
+/// The channels that are on, in sidebar order.
+List<ChannelLink> channelLinks(AppState app) {
+  final spaces = {for (final s in app.boards.spaces) s.id};
   return [
-    for (final top in [true, false])
-      for (final link in links.values)
-        if (pinned.contains(link.id) == top) link,
+    for (final entry in channelEntries(app))
+      if (entry.on != false && !entry.deleted)
+        for (final link in entry.links)
+          // A document that has not arrived yet has nothing to open.
+          if (link.kind != 'space' || spaces.contains(link.id)) link,
   ];
 }
 
-Future<String?> saveLinks(AppState app, List<String> order, List<ChannelLink> links) async {
-  final byId = {for (final link in links) link.id: link};
+/// Saves the order of the given extension ids. Those left out keep their places.
+Future<String?> saveChannelOrder(AppState app, List<String> order) async {
+  final owners = [for (final id in order) if (id.isNotEmpty) id];
   final api = app.repository;
   if (app.assistant.value.unified && api is OwnerManagement) {
     try {
-      await (api as OwnerManagement).orderExtensions({for (final id in order) byId[id]!.owner}.toList());
+      await (api as OwnerManagement).orderExtensions(owners);
       await app.refreshChannels();
       return null;
     } catch (_) {
       return '채널 순서를 저장하지 못했어요.';
     }
   }
+  final kinds = {for (final e in channelEntries(app)) e.owner: e.links.first.kind};
   for (final space in [false, true]) {
-    bool belongs(String id) => space == const {'space', 'forum'}.contains(byId[id]?.kind);
-    final list = order.where(belongs).toList();
-    if (list.join('/') == byId.keys.where(belongs).join('/')) continue;
+    bool belongs(String id) => kinds.containsKey(id) && space == const {'space', 'forum'}.contains(kinds[id]);
+    final list = owners.where(belongs).toList();
+    if (list.join('/') == kinds.keys.where((id) => id.isNotEmpty && belongs(id)).join('/')) continue;
     final error = await app.chat.saveNavigation({'kind': space ? 'space' : 'chat', 'order': list});
     if (error != null) return error;
   }

@@ -28,13 +28,6 @@ mixin SpacesRemote implements SpaceApi, HtmlApi, NavigationApi, PagedSpaces {
   );
 
   @override
-  Future<void> archiveSpace(String id, int revision) async {
-    await client.call(
-      client.core.space(id: id, command: 'archive', body: jsonEncode({'revision': revision}), params: const {'paged': '1'}),
-    );
-  }
-
-  @override
   Future<Space> updateSpace(String id, String command, Json data) =>
       _space(id, command: command, data: data, params: const {'paged': '1'});
 }

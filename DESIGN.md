@@ -195,9 +195,11 @@ Buttons are full pills on the phone and 8px rounded on the Mac. Code blocks and 
 
 **Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
 
-**Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button.
+**Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.
 
-**Sidebar.** On the Mac it is a floating panel 8px from the window's edges. On the phone and the Fold it is a flat column a tone darker than the page. The selected row has the selected fill and an accent icon. Tasks and alerts are extensions: each has one row between the chat and the channels while it is on, and no button elsewhere.
+**Input cards.** What the assistant asks for appears in the conversation as an A2UI surface built by the hub, never in a dialog. Several fields share one white card, at most 440px wide, with one filled button at the bottom. Choices are capsules, and a chosen one has the selected fill and a check. Fields the hub marks secret are hidden and always have a show/hide button. While sending, the fields are locked. After answering, the card lists the answers and only says that a secret was entered. A2UI inside message text only shows: its fields are locked and its buttons do nothing.
+
+**Sidebar.** On the Mac it is a floating panel 8px from the window's edges. On the phone and the Fold it is a flat column a tone darker than the page. The selected row has the selected fill and an accent icon. Below the chat there is one channel list. Tasks and alerts are rows in it, first until someone moves them, and have no button elsewhere. Every row has the same menu: look, order, turn off, delete. The round button beside the word 채널 opens the full list, which has a switch per row and the deleted channels at the bottom. The app never says 확장 or asks people to manage channels in settings.
 
 **Settings.** Rows sit in white grouped cards on the sheet, divided by faint lines that start at the label. The last row has none.
 

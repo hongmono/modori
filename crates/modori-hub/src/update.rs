@@ -38,8 +38,12 @@ pub fn supervise_service(c: &Config) -> bool {
             || directory(c).join("active.json").is_file())
 }
 
+/// `"updates": false` in the settings file marks a hub that its owner replaces by hand,
+/// with a build or extensions of its own. It wins over MODORI_UPDATES, which such a hub
+/// may still set to run under the stable launcher.
 fn enabled(c: &Config) -> bool {
-    supervise_service(c)
+    c.settings["updates"] != false
+        && supervise_service(c)
         && setting("UPDATES").as_deref() != Some("0")
         && envvar("MODORI_WORKER_PROBE").is_some()
 }

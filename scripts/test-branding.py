@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
     data.update(name='달 & 별', nameEn='Moon Star', androidApplicationId='org.example.moon',
                 bundleId='org.example.star',
                 androidNamespace='org.example.moon', copyright='Moon & Co', macUpdateBundle='', appleTeamId='AA01112223', color='#123ABC', defaultHubUrl='https://example.org',
-                sponsorUrl='https://example.org/sponsors/moon')
+                privacyUrl='https://example.org/privacy', sponsorUrl='https://example.org/sponsors/moon', pushRelay='https://push.example.org')
     config.write_text(json.dumps(data))
     def generate():
         subprocess.run(['python3', dest / 'scripts/branding.py'], check=True)
@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory() as directory:
     app = dest / 'app'
     assert (app / 'android/app/application-id.txt').read_text().strip() == 'org.example.moon'
     res = app / 'android/app/src/main/res'
+    assert ElementTree.parse(res / 'values/brand.xml').find("string[@name='push_relay']").text == 'https://push.example.org'
+    assert 'const pushRelay = "https://push.example.org";' in (app / 'lib/core/product.dart').read_text()
     assert ElementTree.parse(res / 'values-ko/strings.xml').find('string').text == '달 & 별'
     assert ElementTree.parse(res / 'values-en/strings.xml').find('string').text == 'Moon Star'
     for platform in ('ios', 'macos'):
@@ -63,11 +65,12 @@ with tempfile.TemporaryDirectory() as directory:
         assert old not in path.read_text(), path
     assert 'fn Java_org_example_moon_' in rust.read_text() and old.replace('.', '_') not in rust.read_text()
     # Going back restores every file, so the owner's app can be built from a neutral source.
-    config.write_text(json.dumps({**data, **{k: original[k] for k in ('name', 'nameEn', 'androidNamespace', 'notificationColor')}}))
+    config.write_text(json.dumps({**data, **{k: original[k] for k in ('name', 'nameEn', 'androidNamespace', 'notificationColor', 'pushRelay')}}))
     generate()
     assert committed == {p: p.read_bytes() for p in committed if p.exists()} and rust.read_bytes() == committed_rust
     dart = (app / 'lib/core/product.dart').read_text()
     assert '0xFF123ABC' in dart and 'https://example.org' in dart
+    assert 'const privacyUrl = "https://example.org/privacy";' in dart
     assert 'const sponsorUrl = "https://example.org/sponsors/moon";' in dart
     # A fork names its own update sources and push relay. A hub address without its key is refused.
     for change, accepted in [
@@ -79,6 +82,8 @@ with tempfile.TemporaryDirectory() as directory:
         (dict(pushRelay='https://push.example.org'), True),
         (dict(pushRelay='http://push.example.org'), False),
         (dict(pushRelay='https://push.example.org/v1'), False),
+        (dict(privacyUrl=''), True),
+        (dict(privacyUrl='http://example.org/privacy'), False),
         (dict(sponsorUrl=''), True),
         (dict(sponsorUrl='http://example.org/sponsors/moon'), False),
         (dict(sponsorUrl='example.org/sponsors/moon'), False),

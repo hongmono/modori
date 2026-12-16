@@ -180,6 +180,8 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
     textTheme: mac ? _macText(text) : text,
     scaffoldBackgroundColor: p.background,
     canvasColor: p.background,
+    // Material tints the bar once something scrolls under it.
+    appBarTheme: const AppBarThemeData(surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
     dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
     iconTheme: IconThemeData(color: p.text, size: 22, weight: 300),
     dialogTheme: DialogThemeData(

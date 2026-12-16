@@ -27,6 +27,9 @@ def run(*args):
 
 run("flutter", "pub", "get", "--enforce-lockfile")
 run("dart", "run", "rive_native:setup", "--platform", "macos")
+# Rust strips the core with a tool that looks for its library in the wrong folder. Without it the
+# build only warns, and the builder's folders stay in the file.
+os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = subprocess.run(["rustc", "--print", "sysroot"], check=True, capture_output=True, text=True).stdout.strip() + "/lib"
 targets = {"arm64": "aarch64-apple-darwin", "x86_64": "x86_64-apple-darwin"}
 for arch in archs:
     run("cargo", "build", "--release", "--locked", "-p", "modori-core", "--target", targets[arch])

@@ -4,6 +4,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 
 import 'support/fake_hub.dart';
+import 'task_scope_test.dart' show openSettings;
 
 class UpgradeHub extends FixtureHub implements ServerUpdates {
   final posts = <String>[];
@@ -25,7 +26,28 @@ class UpgradeHub extends FixtureHub implements ServerUpdates {
   }
 }
 
+/// A hub its owner replaces by hand, such as one with "updates": false.
+class HandKeptHub extends FixtureHub implements ServerUpdates {
+  @override
+  Future<Map<String, dynamic>?> serverUpdate({String? version}) async => {'version': '1.0.0', 'managed': false, 'phase': 'idle'};
+}
+
 void main() {
+  testWidgets('a hub kept by hand shows its version and no button', (tester) async {
+    final app = await pumpApp(tester, const Size(360, 800), hub: HandKeptHub());
+    expect(find.byType(ServerUpdateTile), findsNothing);
+    await openSettings(tester);
+    await tester.enterText(find.byKey(const ValueKey('settings-search')), '서버 버전');
+    await tester.pumpAndSettle();
+    final tile = find.byType(ServerUpdateTile);
+    expect(find.descendant(of: tile, matching: find.text('서버 1.0.0')), findsOneWidget);
+    expect(find.descendant(of: tile, matching: find.text('이 서버는 앱에서 업데이트할 수 없어요')), findsOneWidget);
+    for (final button in [TextButton, IconButton]) {
+      expect(find.descendant(of: tile, matching: find.byType(button)), findsNothing);
+    }
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
   test('older hubs never offer a server update', () {
     expect(ServerVersion.parse(null).notify, isFalse);
     expect(ServerVersion.parse({'managed': false, 'version': '1.0.0'}).available, isFalse);

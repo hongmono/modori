@@ -19,7 +19,6 @@ import 'package:modori/features/settings/data/updater.dart';
 import 'package:modori/features/settings/presentation/home_widgets.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
-import 'package:modori/features/spaces/domain/spaces.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/core/runtime.dart';
@@ -107,13 +106,17 @@ class AppState {
     if (!_disposed && api == repository) await _loadIdentity(api as OwnerManagement);
   }
 
-  Future<void> toggleExtension(String id, bool enabled) async {
+  Future<void> toggleExtension(String id, bool enabled) => _changeExtension((api) => api.setExtension(id, enabled));
+  Future<void> deleteExtension(String id, bool deleted) => _changeExtension((api) => api.deleteExtension(id, deleted));
+
+  Future<void> _changeExtension(Future<void> Function(OwnerManagement api) change) async {
     final api = repository as OwnerManagement;
-    await api.setExtension(id, enabled);
+    await change(api);
     await _identity;
     if (_disposed || !identical(api, repository)) return;
     await _loadIdentity(api, strict: true);
     await boards.syncSpaces();
+    if (!_disposed && identical(api, repository)) await chat.syncChat();
   }
 
   Future<void> _loadIdentity(OwnerManagement api, {bool strict = false}) async {
@@ -147,32 +150,6 @@ class AppState {
   Dashboard? get dashboard => container.read(overviewProvider).dashboard;
   List<AssistantRequest>? get requests => container.read(overviewProvider).requests;
   String? get error => container.read(overviewProvider).error;
-  Future<String?> archiveSpace(Space space) async {
-    if (boards.spaceBusy) return '저장 중이에요. 잠시 후 다시 시도해 주세요.';
-    final api = repository;
-    boards.setBusy(true);
-    try {
-      await (api as SpaceApi).archiveSpace(space.id, space.revision);
-      if (_disposed || repository != api) return null;
-      final selected = chat.roomId == space.id || chat.room?.forum == space.id;
-      boards.removeArchivedSpace(space.id);
-      unawaited(refreshChannels());
-      chat.directory = chat.directory.copyWith(channels: chat.channels.where((c) => c.id != space.id).toList());
-      if (selected && tab == AppTab.chat) {
-        chat.openRoom('chat', conversation: true);
-      } else {
-        unawaited(chat.syncChat());
-      }
-      return null;
-    } catch (e) {
-      if (!_disposed && repository == api) await chat.syncChat();
-      return e.toString().contains('409') ? '채널이 변경됐어요. 최신 내용을 확인하고 다시 시도해 주세요.' : e.toString();
-    } finally {
-      if (!_disposed && repository == api) {
-        boards.setBusy(false);
-      }
-    }
-  }
 
   // macOS can display an unfocused window. Receiving messages is independent
   // of the foreground flag used by read receipts and notification dismissal.
@@ -311,8 +288,9 @@ class AppState {
       if (call.method == 'openRoom') {
         revealRoom?.call();
         final String room = call.arguments;
-        // A notification can outlive the alerts extension it came from.
-        if (room == 'alerts' && !assistant.value.alerts) return goHome();
+        // A notification can outlive its channel, or reach a device before the switch does.
+        final channel = chat.rooms.where((r) => r.id == room).firstOrNull?.forum ?? room;
+        if (assistant.value.hiddenSpaces.contains(channel) || room == 'alerts' && !assistant.value.alerts) return goHome();
         chat.openRoom(room, conversation: true);
       }
     });

@@ -305,7 +305,7 @@ class _PostCardsState extends State<PostCards> {
     final Json? panel = row['panel'];
     final replaced = List<String>.from(panel?['replaces'] ?? const []);
     final chips = <String>{
-      if (!replaced.contains('status') && fields.contains('status') && data['status'] != '') data['status'],
+      if (!replaced.contains('status') && fields.contains('status') && (data['status'] ?? '') != '') data['status'],
       if (b['tags']) ...List<String>.from(row['tags']),
     };
     final details = [
@@ -315,7 +315,7 @@ class _PostCardsState extends State<PostCards> {
     if (details.isEmpty && !fields.contains('summary')) {
       if (row['fallback'] case {'fields': final List wanted, 'text': final String text} when fields.any(wanted.contains)) details.add(text);
     }
-    final date = fields.contains('date') ? data['date'] : '';
+    final String date = fields.contains('date') ? data['date'] ?? '' : '';
     final active = s.chat.roomId == row['id'];
     final unread = s.chat.rooms.any((r) => r.id == row['id'] && s.chat.unread(r));
     final placeholder = ColoredBox(

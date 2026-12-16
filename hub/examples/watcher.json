@@ -1,0 +1,13 @@
+{
+  "name": "새 글 알리미",
+  "description": "새 글이 올라오면 알려 줘요",
+  "icon": "notifications",
+  "program": {
+    "run": ["python3", "main.py"],
+    "every": 10,
+    "deliver": "assistant",
+    "room": "chat",
+    "prompt": "새 글을 한 줄씩 요약해서 알려 준다. 광고면 알리지 않는다.",
+    "secrets": [{"name": "token", "label": "서비스 토큰"}]
+  }
+}

@@ -64,6 +64,9 @@ abstract interface class OwnerManagement {
   Future<Assistant> assistant();
   Future<void> setExtension(String id, bool enabled);
   Future<void> orderExtensions(List<String> order);
+
+  /// Off the list with its messages kept, or back on it.
+  Future<void> deleteExtension(String id, bool deleted);
   Future<List<Map<String, dynamic>>> watchers();
   Future<void> updateWatcher(String id, {bool? enabled});
 }
@@ -107,6 +110,8 @@ class HttpHubRepository
   @override
   Future<void> orderExtensions(List<String> order) => client.call(client.core.orderExtensions(order: order));
   @override
+  Future<void> deleteExtension(String id, bool deleted) => client.call(client.core.deleteExtension(id: id, deleted: deleted));
+  @override
   Future<void> setExtension(String id, bool enabled) => client.call(client.core.setExtension(id: id, enabled: enabled));
   @override
   Future<void> updateWatcher(String id, {bool? enabled}) => client.call(client.core.updateWatcher(id: id, enabled: enabled));
@@ -118,7 +123,7 @@ class HttpHubRepository
     final caps = await client.fetch(Resource.capabilities);
     final profile = caps?['profile'] ?? await client.fetch(Resource.profile);
     if (profile == null) return Assistant.installation;
-    return Assistant.fromHub(baseUrl, profile, caps?['extensions']);
+    return Assistant.fromHub(baseUrl, profile, caps?['extensions'], deletes: caps?['channelDelete'] == true);
   }
 
   @override

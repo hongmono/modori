@@ -1,0 +1,16 @@
+{
+  "name": "레시피",
+  "description": "레시피 검색과 요리 기록",
+  "icon": "restaurant",
+  "channels": [
+    {
+      "id": "recipes",
+      "title": "레시피",
+      "kind": "forum",
+      "view": "grid",
+      "fields": ["duration"],
+      "labels": {"items": "재료", "steps": "조리 순서", "links": "원본 보기"},
+      "instructions": "요리 이름이나 링크를 받으면 posts/recipes/에 글 파일을 만든다. 재료는 items, 순서는 steps에 쓴다."
+    }
+  ]
+}

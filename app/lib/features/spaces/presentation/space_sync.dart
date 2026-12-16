@@ -31,13 +31,11 @@ class SpaceController extends Notifier<SpaceState> {
   HubRepository get repository => app.repository;
   String get roomId => app.chat.roomId;
   Room? get room => app.chat.room;
-  void setBusy(bool value) => state = state.copyWith(busy: value);
   SpaceApi? get _api => repository is SpaceApi ? repository as SpaceApi : null;
   List<Space>? get _index => state.index;
   Map<String, Space> get _details => state.details;
   bool get supportsSpaces => app.assistant.value.hasSpaces && _index != null;
   Iterable<Space> get spaces => (_index ?? const <Space>[]).where((s) => (s.forum || !s.attached) && app.assistant.value.hasSpace(s.id));
-  List<Space> get pins => spaces.where((s) => s.visible && s.pinned).take(3).toList();
   Space? summary(String? id) => app.assistant.value.hasSpace(id) ? _index?.where((s) => s.id == id).firstOrNull : null;
   Space? get currentSpace => summary(roomId);
 
@@ -103,12 +101,6 @@ class SpaceController extends Notifier<SpaceState> {
       // A hub predating spaces can still serve chat, forums and tasks.
       if (token == _generation) state = state.copyWith(error: e.toString());
     }
-  }
-
-  void removeArchivedSpace(String id) {
-    // Discard an index or detail fetch started before the archive committed.
-    _generation++;
-    state = state.copyWith(index: _index?.where((s) => s.id != id).toList(), details: {..._details}..remove(id));
   }
 
   Future<String?> writeSpace(Space space, String command, Json body) async {

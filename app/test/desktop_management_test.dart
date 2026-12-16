@@ -16,7 +16,7 @@ import 'package:modori/features/chat/presentation/mac_rooms.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/navigation/presentation/sidebar.dart';
 import 'package:modori/features/settings/data/hub_address.dart';
-import 'package:modori/features/settings/presentation/extensions.dart';
+import 'package:modori/features/navigation/presentation/channels_screen.dart';
 import 'package:modori/main.dart';
 
 import 'commands_test.dart' show CommandsHub;
@@ -40,11 +40,16 @@ class Managed extends CommandsHub implements OwnerManagement, LibraryApi {
         'spaces': ['recipe'],
         'commands': ['/paint'],
         'name': '레시피 목록',
+        'surfaces': [
+          {'kind': 'forum', 'id': 'recipe', 'title': '레시피'},
+        ],
       },
     ],
   );
   @override
   Future<void> orderExtensions(List<String> order) async {}
+  @override
+  Future<void> deleteExtension(String id, bool deleted) async {}
   @override
   Future<void> setExtension(String id, bool value) async {
     if (id == 'watchers') {
@@ -107,8 +112,8 @@ class Mixed extends Managed {
   );
   @override
   Future<void> orderExtensions(List<String> ids) async {
-    expect(ids, ['private-sky', 'videos']);
-    order = [...ids, 'design', 'watchers', 'tasks', 'approvals'];
+    expect(ids, ['tasks', 'private-sky', 'videos']);
+    order = [...ids.skip(1), 'design', 'watchers', 'tasks', 'approvals'];
   }
 }
 
@@ -127,6 +132,7 @@ void main() {
     expect((await api.watchers()).first['id'], 'm');
     await api.orderExtensions(['a', 'b']);
     await api.setExtension('a', false);
+    await api.deleteExtension('a', true);
     await api.updateWatcher('m', enabled: false);
     await api.updateWatcher('m');
     expect(writes, [
@@ -139,6 +145,10 @@ void main() {
       [
         '/v1/extensions',
         {'id': 'a', 'enabled': false},
+      ],
+      [
+        '/v1/extensions',
+        {'id': 'a', 'deleted': true},
       ],
       [
         '/v1/watchers',
@@ -163,7 +173,7 @@ void main() {
     expect(channel('tasks'), findsOneWidget);
     expect(channel('approvals'), findsNothing, reason: 'an older hub still registers it');
     expect(tester.getTopLeft(channel('tasks')).dy, greaterThan(tester.getTopLeft(channel('chat')).dy));
-    expect(tester.getTopLeft(channel('tasks')).dy, lessThan(tester.getTopLeft(find.text('채널')).dy));
+    expect(tester.getTopLeft(channel('tasks')).dy, greaterThan(tester.getTopLeft(find.text('채널')).dy));
     final from = tester.getCenter(channel('sky'));
     final to = tester.getCenter(channel('videos'));
     final gesture = await tester.startGesture(from);
@@ -289,10 +299,10 @@ void main() {
     app.assistant.value = await hub.assistant();
     await tester.pumpAndSettle();
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
-    nav.push(MaterialPageRoute<void>(builder: (_) => const ExtensionsScreen()));
+    nav.push(MaterialPageRoute<void>(builder: (_) => const ChannelsScreen()));
     await tester.pumpAndSettle();
     expect(find.text('감시'), findsNothing);
-    await tester.tap(find.text('레시피 목록'));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('entry-recipe')), matching: find.byType(Switch)));
     await tester.pumpAndSettle();
     expect(hub.enabled, isFalse);
     expect(app.assistant.value.hasSpace('recipe'), isFalse);

@@ -21,29 +21,20 @@ import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/navigation/presentation/sidebar_row.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
-import 'package:modori/features/spaces/presentation/space_settings.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 
 import 'package:modori/features/navigation/presentation/channel_glyph.dart';
 import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/navigation/presentation/channel_look.dart';
-
-import 'package:modori/features/settings/presentation/extensions.dart';
-
-const _tasks = (id: 'tasks', title: '작업');
-const _alerts = 'alerts';
+import 'package:modori/features/navigation/presentation/channel_menu.dart';
+import 'package:modori/features/navigation/presentation/channels_screen.dart';
 
 /// In sidebar order, for the number shortcuts.
-List<String> desktopChannels(AppState app) => [
-  'chat',
-  if (app.assistant.value.tasks) _tasks.id,
-  if (app.assistant.value.alerts) _alerts,
-  for (final link in channelLinks(app)) link.id,
-];
+List<String> desktopChannels(AppState app) => ['chat', for (final link in channelLinks(app)) link.id];
 
 void openChannel(BuildContext context, String id, {VoidCallback? dismiss}) {
   final app = readApp(context);
-  if (id == _tasks.id && app.assistant.value.tasks) {
+  if (id == app.assistant.value.tasksId && app.assistant.value.tasks) {
     app.selectTab(AppTab.tasks);
   } else {
     app.chat.openRoom(id);
@@ -82,7 +73,6 @@ class Sidebar extends ConsumerWidget {
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final compact = isMac || !_drawer && MediaQuery.sizeOf(context).height < 480;
-    final sub = t.bodySmall!.copyWith(color: p.textMuted);
 
     final api = s.repository;
     Widget library(bool memories) => ListTile(
@@ -105,53 +95,44 @@ class Sidebar extends ConsumerWidget {
         return;
       }
       rowMenu(context, s.chat.mainTitle, at: at, [
-        (decorateItem.$2, decorateItem.$3, () => editChannelLook(context, 'chat')),
+        ('꾸미기', Symbols.palette, () => editChannelLook(context, 'chat')),
         if (profile) ('비서 프로필', Symbols.face, editAssistant),
       ]);
     }
 
-    Widget channel(String id, String name, String kind, {VoidCallback? onLongPress}) {
+    Widget channel(ChannelLink link, {Widget? handle}) {
+      final (:id, owner: _, :kind, :title) = link;
       final main = id == 'chat';
       final active = kind == 'tasks' ? s.tab == AppTab.tasks : s.tab == AppTab.chat && (s.chat.activeChannel?.id ?? s.chat.roomId) == id;
-      final icon = s.chat.look(id)?.icon;
-      Widget? glyph;
-      if (!main || icon != null) {
-        glyph = ChannelGlyph(
-          icon,
-          size: SidebarRow.slot,
-          color: active ? p.accent : p.text,
-          fallback: defaultGlyph(s, id, kind: kind, size: SidebarRow.slot, color: active ? p.accent : p.textMuted),
-        );
-        if (icon != null && s.boards.summary(id)?.pinned == true) glyph = PinnedMark(child: glyph);
-      }
       return SidebarRow(
         key: ValueKey('${kind == 'space' ? 'space' : 'channel'}-$id'),
-        title: name,
-        glyph: glyph,
+        title: title,
+        glyph: main && s.chat.look(id)?.icon == null
+            ? null
+            : channelGlyph(s, link, size: SidebarRow.slot, color: active ? p.accent : p.text, fallback: active ? p.accent : p.textMuted),
         active: active,
         compact: compact,
         bold: _drawer && !isMac,
         unread: s.chat.channelUnreadCount(id),
         counted: s.repository is OwnerReads,
-        trailing: kind == 'tasks' && waiting > 0
-            ? Semantics(
-                label: waitingTasksLabel(waiting),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: CircleAvatar(key: const ValueKey('task-dot'), radius: 4, backgroundColor: p.needsInput),
-                ),
-              )
-            : null,
-        onTap: () => openChannel(context, id, dismiss: onPicked),
-        onLongPress: main && !isMac && (s.chat.supportsLooks || s.repository is ProfileApi) ? () => mainMenu(null) : onLongPress,
+        trailing:
+            handle ??
+            (kind == 'tasks' && waiting > 0
+                ? Semantics(
+                    label: waitingTasksLabel(waiting),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: CircleAvatar(key: const ValueKey('task-dot'), radius: 4, backgroundColor: p.needsInput),
+                    ),
+                  )
+                : null),
+        onTap: handle != null ? null : () => openChannel(context, id, dismiss: onPicked),
+        onLongPress: main && !isMac && (s.chat.supportsLooks || s.repository is ProfileApi) ? () => mainMenu(null) : null,
       );
     }
 
     final links = channelLinks(s);
-    final ids = links.map((e) => e.id).toList();
-    final byId = {for (final link in links) link.id: link};
-    final channels = {for (final c in s.chat.channels) c.id: c};
-    final main = channel('chat', s.chat.mainTitle, 'main');
+    final main = channel((id: 'chat', owner: '', kind: 'main', title: s.chat.mainTitle));
     final shortcuts = desktopChannels(s);
     Widget hint(String id, Widget child) {
       final index = shortcuts.indexOf(id) + 1;
@@ -159,83 +140,21 @@ class Sidebar extends ConsumerWidget {
     }
 
     void manage() {
-      if (!context.assistant.unified && s.boards.supportsSpaces) {
-        manageSpaces(context, onPicked);
-        return;
-      }
       final nav = Navigator.of(context);
       onPicked?.call();
       isMac
-          ? macSheet(nav.context, (_) => const ExtensionsScreen(), width: 620)
-          : nav.push<void>(MaterialPageRoute(builder: (_) => const DrawerDestination(child: ExtensionsScreen())));
+          ? macSheet(nav.context, (_) => const ChannelsScreen(), width: 620)
+          : nav.push<void>(MaterialPageRoute(builder: (_) => const DrawerDestination(child: ChannelsScreen())));
     }
-
-    void rowOptions(String id, String title, Offset? at) => s.chat.supportsLooks
-        ? rowMenu(context, title, at: at, [
-            (decorateItem.$2, decorateItem.$3, () => editChannelLook(context, id)),
-            (context.assistant.unified ? '채널 관리' : '채널 배치', Symbols.tune, manage),
-          ])
-        : manage();
-
-    Widget entries() => ArrangeList(
-      ids: ids,
-      spaces: false,
-      save: (order) => saveLinks(s, order, links),
-      menu: (id, at) {
-        final space = s.boards.summary(id);
-        if (space != null) {
-          spaceMenu(context, space, onArchived: onPicked, at: at);
-        } else if (channels[id] != null && id != 'design') {
-          channelMenu(context, channels[id]!, at: at);
-        } else {
-          rowOptions(id, byId[id]!.title, at);
-        }
-      },
-      item: (id) {
-        final link = byId[id]!;
-        return hint(id, channel(id, link.title, link.kind));
-      },
-    );
 
     final navigation = <Widget>[
       hint('chat', isMac ? MacRow(secondary: mainMenu, child: main) : main),
-      if (context.assistant.tasks)
-        () {
-          final row = channel(_tasks.id, _tasks.title, 'tasks');
-          return hint(_tasks.id, isMac ? MacRow(child: row) : row);
-        }(),
-      if (context.assistant.alerts)
-        () {
-          final title = context.assistant.alertsTitle;
-          void options([Offset? at]) => rowOptions(_alerts, title, at);
-          final row = channel(_alerts, title, 'alerts', onLongPress: isMac ? null : options);
-          return hint(_alerts, isMac ? MacRow(secondary: options, child: row) : row);
-        }(),
-      if (ids.isNotEmpty || s.boards.supportsSpaces || context.assistant.unified)
-        ExpansionTile(
-          key: const PageStorageKey('channels-heading'),
-          initiallyExpanded: true,
-          shape: const Border(),
-          collapsedShape: const Border(),
-          dense: true,
-          tilePadding: EdgeInsets.only(left: isMac ? 10 : 12, right: 6),
-          minTileHeight: compact ? 34 : 44,
-          iconColor: p.textMuted,
-          collapsedIconColor: p.textMuted,
-          title: Row(
-            children: [
-              Expanded(
-                child: Text('채널', style: sub.copyWith(fontWeight: FontWeight.w600)),
-              ),
-              if (s.boards.supportsSpaces || context.assistant.unified)
-                IconButton(
-                  tooltip: context.assistant.unified ? '채널 관리' : '채널 배치',
-                  icon: Icon(Symbols.tune, size: isMac ? 17 : 20),
-                  onPressed: manage,
-                ),
-            ],
-          ),
-          children: [entries()],
+      if (links.isNotEmpty || s.boards.supportsSpaces || context.assistant.unified)
+        _Channels(
+          links: links,
+          compact: compact,
+          onManage: s.boards.supportsSpaces || context.assistant.unified ? manage : null,
+          item: (link, handle) => hint(link.id, channel(link, handle: handle)),
         ),
       if (canOpenAutomations(context.assistant, api)) ...[
         const SizedBox(height: 22),
@@ -392,6 +311,62 @@ class Sidebar extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The heading with its rows. The menu's 순서 바꾸기 adds a handle to each row.
+class _Channels extends StatefulWidget {
+  const _Channels({required this.links, required this.compact, required this.onManage, required this.item});
+  final List<ChannelLink> links;
+  final bool compact;
+  final VoidCallback? onManage;
+  final Widget Function(ChannelLink link, Widget? handle) item;
+  @override
+  State<_Channels> createState() => _ChannelsState();
+}
+
+class _ChannelsState extends State<_Channels> {
+  bool arranging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final byId = {for (final link in widget.links) link.id: link};
+    return ExpansionTile(
+      key: const PageStorageKey('channels-heading'),
+      initiallyExpanded: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      dense: true,
+      tilePadding: EdgeInsets.only(left: isMac ? 10 : 12, right: 6),
+      minTileHeight: widget.compact ? 34 : 44,
+      iconColor: p.textMuted,
+      collapsedIconColor: p.textMuted,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text('채널', style: Theme.of(context).textTheme.bodySmall!.copyWith(color: p.textMuted, fontWeight: FontWeight.w600)),
+          ),
+          if (arranging)
+            TextButton(onPressed: () => setState(() => arranging = false), child: const Text('완료'))
+          else if (widget.onManage != null)
+            IconButton(
+              tooltip: '채널 관리',
+              icon: Icon(Symbols.tune, size: isMac ? 17 : 20),
+              onPressed: widget.onManage,
+            ),
+        ],
+      ),
+      children: [
+        ArrangeList(
+          ids: byId.keys.toList(),
+          arranging: arranging,
+          save: (order) => saveChannelOrder(readApp(context), {for (final id in order) byId[id]!.owner}.toList()),
+          menu: (id, at) => channelMenu(context, id, at: at, onArrange: () => setState(() => arranging = true)),
+          item: (id, handle) => widget.item(byId[id]!, handle),
+        ),
+      ],
     );
   }
 }

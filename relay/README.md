@@ -10,7 +10,7 @@
 폰   ◀───────────── 내용, Tailscale 안에서 ─────────────▶ 허브
 ```
 
-릴레이가 없어도 앱과 허브는 정상 동작합니다. 앱을 열어 둔 동안에만 새 소식을 받습니다.
+릴레이가 없어도 앱과 허브는 정상 동작합니다. 앱을 열어 둔 동안에만 새 소식을 받습니다. 허브는 읽음 신호를 1분에 한 번, 위젯 신호를 30분에 한 번까지 묶어 보냅니다.
 
 ## 규약
 
@@ -104,6 +104,17 @@ npm test
 
 Node 24 이상이 필요합니다(26에서 확인). Cloudflare의 로컬 실행기로 실제 배포 파일을 돌리고 Google은 가짜로 바꿉니다. 계정이나 키가 필요 없고 밖으로 푸시를 보내지 않습니다.
 
+허브까지 이어서 시험하려면 저장소 루트에서 허브를 먼저 빌드합니다.
+
+```sh
+cargo build --locked -p modori-hub --features test-serve
+cd relay && npm run test:hub
+```
+
+## 하루 한도 지켜보기
+
+`node usage.ts`가 오늘(UTC) 계정 전체의 Workers와 Durable Objects 요청 수를 한 줄로 보여 줍니다. 70%를 넘으면 끝 코드가 `1`, 확인에 실패하면 `2`입니다. `CLOUDFLARE_ACCOUNT_ID`와, Account Analytics 읽기 권한만 있는 `CLOUDFLARE_API_TOKEN`이 필요합니다. 한 시간마다 실행하도록 예약해 두세요.
+
 ## 내 릴레이 올리기
 
 1. Firebase 프로젝트를 만들고 앱 ID로 Android 앱을 등록합니다. Spark(무료) 요금제면 충분합니다.
@@ -116,6 +127,6 @@ Node 24 이상이 필요합니다(26에서 확인). Cloudflare의 로컬 실행�
    npx wrangler secret put FCM_SERVICE_ACCOUNT < 서비스-계정.json
    ```
 
-5. `npx wrangler deploy`로 올리고, 나온 주소를 저장소 루트 `branding.json`의 `pushRelay`에 적습니다. 비워 두면 폰 알림 없이 빌드됩니다.
+5. `npx wrangler deploy`로 올립니다. 이 Cloudflare 계정에 있는 자기 도메인을 쓰려면 `--domain push.example.org`를 붙입니다. `workers.dev` 주소에는 Cloudflare 계정 이름이 들어가서 꺼 두었습니다. 도메인이 없으면 `wrangler.jsonc`의 `workers_dev`를 `true`로 바꿉니다. 주소를 저장소 루트 `branding.json`의 `pushRelay`에 적습니다. 비워 두면 폰 알림 없이 빌드됩니다.
 
 `SEAL_KEY`를 바꾸면 모든 핸들이 끊기고 폰마다 앱을 한 번 열어야 다시 이어집니다. 키가 새어 나갔을 때만 바꾸세요. 서비스 계정 키는 언제든 새로 발급해 4번을 다시 하면 됩니다. 문제가 있으면 `npx wrangler tail`로 실패 단계와 번호를 볼 수 있습니다. 이 명령을 켠 동안에는 접속 IP가 화면에 보일 수 있습니다.

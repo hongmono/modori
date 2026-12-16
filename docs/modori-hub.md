@@ -53,7 +53,7 @@ modori react MESSAGE_ID '👍'
 modori event '{"channelId":"chat","name":"sample"}'
 ```
 
-기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `modori schedules`는 예약 파일을 검사합니다. 도구 권한과 로그인은 CLI 설정을 그대로 따릅니다.
+기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `{"action":"none"}`은 예약, 화면 버튼, 프로그램 소식에 답할 것이 없을 때 씁니다. `modori schedules`는 예약 파일을, `modori extensions`는 확장, 화면, 글과 자료 파일을 검사합니다. 도구와 로그인은 CLI 설정을 그대로 따릅니다.
 
 ## 확장 등록
 
@@ -71,20 +71,25 @@ modori event '{"channelId":"chat","name":"sample"}'
 - `POST /v1/profile/avatar`는 multipart의 `file` 필드에 이미지 한 장(JPEG, PNG, WebP, GIF, 최대 10 MiB)을 받습니다. 응답의 `avatar` 값인 `/v1/files/<id>`를 프로필에 저장하면 사진이 바뀝니다. 제거하려면 `null`을 보냅니다. 업로드는 대화에 메시지를 만들지 않습니다.
 - 소유자 로그인과 쓰기용 `X-Modori-App: 1`이 필요합니다. 실제 변경 시 앱에는 `chat.updated`(subject `navigation`), 엔진에는 `profile_changed`와 새 프로필을 전달합니다. 같은 값으로 다시 저장하면 이벤트가 중복되지 않습니다.
 
-### 채널 관리
+### 채널 목록
 
-메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 숨긴 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.
+메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 끈 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.
 
-처음에는 기존 포럼·사용자 채널 순서와 대화 순서를 각각 유지하고 작업 보드와 감시를 뒤에 둡니다. 개인 설정의 `t3`는 `tasks`로 읽고 감시 항목은 모두 `watchers`에 속합니다. 기존 방 ID, 읽음 위치, 이름 및 정렬 테이블을 다시 쓰지 않습니다.
+처음 자리는 작업, 알림이 맨 위이고 그 아래에 기존 포럼·사용자 채널과 대화가 원래 순서대로 옵니다. 감시는 맨 뒤입니다. 앱에서 순서를 한 번 저장하면 그 순서를 그대로 쓰고, 작업과 알림도 다른 채널처럼 옮길 수 있습니다. 개인 설정의 `t3`는 `tasks`로 읽고 감시 항목은 모두 `watchers`에 속합니다. 기존 방 ID, 읽음 위치, 이름 및 정렬 테이블을 다시 쓰지 않습니다.
 
 | 요청 | 동작 |
 |---|---|
-| `POST /v1/extensions` | `{"id":"daily","enabled":false}` 형태로 등록된 채널의 표시 여부를 저장합니다. |
+| `POST /v1/extensions` | `{"id":"daily","enabled":false}` 형태로 등록된 채널을 켜거나 끕니다. 삭제한 채널을 켜면 되돌린 뒤 켭니다. |
+| `POST /v1/extensions` | `{"id":"daily","deleted":true}`로 채널을 삭제하고 `false`로 되돌립니다. 기록은 지우지 않습니다. `surfaces`가 비었거나 감시 항목이면 거절합니다. |
 | `POST /v1/extensions` | `{"order":["daily","recipe"]}`처럼 채널 ID를 보냅니다. 빠진 채널은 제자리에 남습니다. 빈 목록, 중복, 미등록 ID와 메인 대화는 거절합니다. |
-| `GET /v1/watchers` | 전용 플러그인이 공개한 감시기의 이름, 확장 ID, 실행 상태, 최근 이벤트 시각, 오류 분류, 대기 여부를 조회합니다. |
+| `GET /v1/watchers` | 작업 폴더의 확장 프로그램이나 전용 플러그인이 공개한 감시기의 이름, 확장 ID, 실행 상태, 최근 이벤트 시각, 오류 분류, 대기 여부를 조회합니다. |
 | `POST /v1/watchers` | `{"id":"메일","enabled":true}` 또는 `{"id":"메일","run":true}` 중 하나를 보냅니다. 한 번 실행은 감시 프로세스가 처리할 때까지 대기 상태입니다. |
 
-소유자 로그인과 쓰기 요청의 `X-Modori-App: 1`이 필요합니다. 쓰기 성공 응답은 `{"ok":true}`입니다. 순서나 표시 여부를 저장하면 `chat.updated`(navigation)를 발행합니다. 채널을 숨겨도 기록과 감시 실행 상태를 유지합니다. `kind`가 `alerts`인 알림 피드를 끄면 들어온 알림을 저장만 하고 기기에 전달하지 않으며, `reads`의 `badgeCount`를 0으로 보냅니다(`unreadCount`는 그대로). 메인 대화의 알림과 푸시는 이 설정과 관계없습니다. 일반 채널 설정은 DB 옆 `extension-preferences.json`에 저장합니다. 플러그인에서 제공하는 개인 채널 설정(`app-extensions.json`)과 감시기는 `MODORI_SCRIPTS_DIR`을 설정한 경우에만 공용 `OwnerControls`를 통해 관리합니다. 원본 명령, 로그, 실행 요청 ID는 앱에 보내지 않습니다.
+소유자 로그인과 쓰기 요청의 `X-Modori-App: 1`이 필요합니다. 쓰기 성공 응답은 `{"ok":true}`입니다. 순서, 켜짐, 삭제를 저장하면 `chat.updated`(navigation)를 발행합니다. 채널을 끄거나 삭제해도 기록과 감시 실행 상태를 유지합니다. 끄거나 삭제한 채널은 종류와 상관없이 새 글을 저장만 하고 기기에 전달하지 않으며, `reads`의 `badgeCount`를 0으로 보냅니다(`unreadCount`는 그대로). 포럼의 글은 그 포럼을 따릅니다. 메인 대화의 알림과 푸시는 이 설정과 관계없습니다.
+
+삭제를 지원하는 허브는 `GET /v1/capabilities`에 `"channelDelete": true`를 보냅니다. 앱은 이 값이 있을 때만 삭제와 되돌리기를 보여 줍니다. 삭제한 채널은 `extensions`에 `"enabled":false,"deleted":true`로 남으므로 예전 앱에서는 꺼진 채널로 보입니다. 앱에서 만든 공간을 보관한 것도 삭제한 채널로 나옵니다.
+
+일반 채널 설정은 DB 옆 `extension-preferences.json`에 저장합니다. 플러그인에서 제공하는 개인 채널 설정(`app-extensions.json`)과 감시기는 `MODORI_SCRIPTS_DIR`을 설정한 경우에만 공용 `OwnerControls`를 통해 관리합니다. 원본 명령, 로그, 실행 요청 ID는 앱에 보내지 않습니다.
 
 ### 대화와 채널의 이름·그림
 
@@ -164,6 +169,15 @@ python3 scripts/app-fixtures.py target/debug/modori
 
 ### 여러 기기의 알림
 
-한 컴퓨터만 허브로 설정하고 나머지 컴퓨터와 폰은 같은 HTTPS 주소를 사용하는 클라이언트로 둡니다. 같은 소유자의 기기마다 알림을 받을 수 있습니다. Mac은 기기별 WebSocket 수신 위치를 로컬에 저장하고 Android는 FCM 신호를 받은 뒤 자체 위치부터 전달 목록을 조회합니다. 앱을 완전히 종료한 Mac에는 실시간 알림이 오지 않습니다. FCM에는 별도 발송 설정이 필요합니다.
+한 컴퓨터만 허브로 설정하고 나머지 컴퓨터와 폰은 같은 HTTPS 주소를 사용하는 클라이언트로 둡니다. 같은 소유자의 기기마다 알림을 받을 수 있습니다. Mac은 기기별 WebSocket 수신 위치를 로컬에 저장하고 Android는 FCM 신호를 받은 뒤 자체 위치부터 전달 목록을 조회합니다. 앱을 완전히 종료한 Mac에는 실시간 알림이 오지 않습니다.
+
+Android의 FCM 신호는 두 길로 옵니다. 앱은 자기에게 맞는 한 길만 씁니다.
+
+- **릴레이:** `branding.json`의 `pushRelay`가 있으면 허브가 폰마다 받은 핸들을 [릴레이](../relay/README.md)에 보냅니다. 앱을 빌드한 주소와 허브의 주소가 같아야 합니다. 비어 있으면 밖으로 보내는 요청이 없습니다.
+- **확장:** 본인 Firebase 프로젝트로 보내는 [확장](#확장-등록)이 있고 앱도 그 프로젝트로 빌드했을 때 씁니다.
+
+두 길을 동시에 켜도 같은 폰의 앱 두 개가 함께 울리지 않습니다. 릴레이로 울리는 폰이면 확장의 `notify`에 `skip`으로 뺄 기기를 알려 주고, 릴레이가 실패하면 `only`로 그 기기만 다시 부릅니다.
+
+릴레이가 안 되거나 하루 횟수를 넘어도 대화는 그대로입니다. `modori status`의 `service.phoneAlerts`에 `limit`, `unreachable`, `expired` 중 하나로 남습니다.
 
 메시지 수신 위치와 방별 읽음 위치는 다른 번호입니다. 읽음 위치는 소유자의 기기 전체에 공유하고 이전 값으로 되돌리지 않습니다. WebSocket 재접속 시 새 메시지가 없어도 읽음 상태를 즉시 보냅니다. 기기 등록 시 같은 기기의 이전 토큰을 대체하고 메시지 본문 대신 ID 또는 읽음 동기화 신호만 보냅니다.

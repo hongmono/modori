@@ -100,6 +100,12 @@ impl Connected<IncomingStream<'_, tokio::net::TcpListener>> for Conn {
     }
 }
 
+#[derive(Clone)]
+struct Device {
+    login: String,
+    /// Stays the same when the address changes between IPv4 and IPv6.
+    node: String,
+}
 type Ask = Box<dyn Fn(&[&str]) -> Result<String> + Send + Sync>;
 type Route = std::result::Result<Vec<String>, &'static str>;
 pub(super) struct Tailnet {
@@ -107,7 +113,7 @@ pub(super) struct Tailnet {
     /// while the socket behind it differs for each macOS version and Windows.
     ask: Ask,
     route: AsyncMutex<Option<(Instant, Route)>>,
-    devices: Mutex<HashMap<IpAddr, (Instant, String)>>,
+    devices: Mutex<HashMap<IpAddr, (Instant, Device)>>,
     /// The last answer each device got, for the log.
     answers: Mutex<HashMap<String, String>>,
 }
@@ -158,18 +164,30 @@ impl Tailnet {
             tokio::time::sleep(every).await;
         }
     }
-    async fn login(self: &Arc<Self>, ip: IpAddr) -> Result<String> {
-        if let Some((at, login)) = self.devices.lock().unwrap().get(&ip)
+    async fn device(self: &Arc<Self>, ip: IpAddr) -> Result<Device> {
+        if let Some((at, device)) = self.devices.lock().unwrap().get(&ip)
             && at.elapsed() < DEVICE
         {
-            return Ok(login.clone());
+            return Ok(device.clone());
         }
         let who = self.ask(&["whois", "--json", &ip.to_string()]).await?;
-        let login = s(&who["UserProfile"]["LoginName"]).to_owned();
+        let device = Device {
+            login: s(&who["UserProfile"]["LoginName"]).to_owned(),
+            node: s(&who["Node"]["StableID"]).to_owned(),
+        };
         let mut devices = self.devices.lock().unwrap();
         devices.retain(|_, v| v.0.elapsed() < DEVICE);
-        devices.insert(ip, (Instant::now(), login.clone()));
-        Ok(login)
+        devices.insert(ip, (Instant::now(), device.clone()));
+        Ok(device)
+    }
+    /// The Tailscale device behind a request that `admit` has passed. None when unknown.
+    pub(super) async fn node(self: &Arc<Self>, h: &HeaderMap) -> Option<String> {
+        if cfg!(feature = "test-serve") {
+            return None;
+        }
+        let ip = one(h, "x-forwarded-for")?.parse().ok()?;
+        let node = self.device(ip).await.ok()?.node;
+        (!node.is_empty()).then_some(node)
     }
     /// Passes the owner, or anyone in the read-only development mode. `open`
     /// is the health check, which anyone may read under the right name.
@@ -244,8 +262,8 @@ impl Tailnet {
             let ip = one(h, "x-forwarded-for")
                 .and_then(|v| v.parse().ok())
                 .ok_or_else(unauthorized)?;
-            let login = self.login(ip).await.map_err(|_| fail(503, SILENT))?;
-            ensure!(login == c.owner, unauthorized());
+            let device = self.device(ip).await.map_err(|_| fail(503, SILENT))?;
+            ensure!(device.login == c.owner, unauthorized());
         }
         Ok(())
     }

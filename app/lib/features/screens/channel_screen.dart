@@ -9,7 +9,7 @@ import 'package:modori/core/ui/task_attention.dart';
 import 'catalog.dart';
 
 /// Also hosts interactive reply cards. A reply starts with its own snapshot,
-/// and only a registered screen can refresh or accept an action.
+/// which only shows. Input starts once the registered screen has replaced it.
 class ChannelScreen extends StatefulWidget {
   const ChannelScreen({
     super.key,
@@ -35,13 +35,14 @@ class _ChannelScreenState extends State<ChannelScreen> {
   late List<Map<String, Object?>>? messages = widget.initial;
   Map<String, dynamic> data = {};
   String? next;
+  late bool registered = widget.initial == null;
   bool loading = false, failed = false, reload = false, resetPending = false;
   Timer? timer;
   int generation = 0;
   @override
   void initState() {
     super.initState();
-    if (widget.initial == null) load();
+    load();
     widget.revision.addListener(schedule);
     scroll.addListener(more);
   }
@@ -111,6 +112,8 @@ class _ChannelScreenState extends State<ChannelScreen> {
           !const DeepCollectionEquality().equals(first['components'], (doc['createSurface'] as Map)['components'])) {
         generation++;
       }
+      if (!registered) generation++;
+      registered = true;
       messages = [doc];
       data = fresh;
       next = page['next'] == cursor ? null : page['next'] as String?;
@@ -140,7 +143,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (messages != null) ModoriSurface(messages!, key: ValueKey(generation), server: widget.server, send: send),
+        if (messages != null) ModoriSurface(messages!, key: ValueKey(generation), server: widget.server, send: registered ? send : null),
         if (loading) const LinearProgressIndicator(),
         if (failed)
           TextButton(onPressed: load, child: const Text('화면 다시 불러오기'))
@@ -155,7 +158,11 @@ class _ChannelScreenState extends State<ChannelScreen> {
           if (widget.onMenu != null)
             Row(
               children: [
-                IconButton(onPressed: widget.onMenu, tooltip: '메뉴', icon: const TaskAttention(child: Icon(Icons.menu))),
+                IconButton(
+                  onPressed: widget.onMenu,
+                  tooltip: '메뉴',
+                  icon: const TaskAttention(child: Icon(Icons.menu)),
+                ),
                 Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium)),
               ],
             ),

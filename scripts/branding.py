@@ -46,12 +46,15 @@ def read_brand():
                 or parsed.query or parsed.fragment or parsed.path not in ('', '/') or re.search(r'\s', url)):
             raise ValueError(f'{key} must be an HTTPS origin without credentials, or empty')
         _ = parsed.port
-    # The page settings opens to support the developer. Empty hides the row.
-    if url := data['sponsorUrl']:
+    # Pages that settings opens: what the operator receives, and how to support the developer. Empty hides the row.
+    for key in ('privacyUrl', 'sponsorUrl'):
+        url = data[key]
+        if not url:
+            continue
         parsed = urlsplit(url)
         if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
                 or re.search(r'[\s\x00-\x1f\x7f]', url)):
-            raise ValueError('sponsorUrl must be an HTTPS address without credentials, or empty')
+            raise ValueError(f'{key} must be an HTTPS address without credentials, or empty')
         _ = parsed.port
     for key in ('icon', 'notificationIcon'):
         path = (ROOT / data[key]).resolve()
@@ -110,7 +113,9 @@ const productNameKo = {dart(ko)};
 const productNameEn = {dart(en)};
 const brandColor = 0xFF{b['color'][1:]};
 const defaultHubUrl = {dart(b['defaultHubUrl'].rstrip('/'))};
+const privacyUrl = {dart(b['privacyUrl'])};
 const sponsorUrl = {dart(b['sponsorUrl'])};
+const pushRelay = {dart(b['pushRelay'].rstrip('/'))};
 
 String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo : productNameEn;
 """)
@@ -119,6 +124,7 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
     res = 'android/app/src/main/res'
     write(f'{res}/values/brand.xml', f"""<resources>
     <color name="notification_accent">{b['notificationColor']}</color>
+    <string name="push_relay" translatable="false">{b['pushRelay'].rstrip('/')}</string>
 </resources>
 """)
     for suffix, name, usage in [('', ko, '남은 사용량'), ('-ko', ko, '남은 사용량'), ('-en', en, 'Usage')]:

@@ -38,7 +38,7 @@ impl Store {
             "SELECT rooms.*, progress.status, coalesce(owner_reads.readSeq,0) AS readSeq,
  (SELECT count(*) FROM messages WHERE room=rooms.id AND seq>coalesce(owner_reads.readSeq,0) AND json_extract(data,'$.author')='engine') AS unreadCount,
  coalesce((SELECT max(seq) FROM messages WHERE room=rooms.id AND json_extract(data,'$.author')='engine'),0) AS lastReply
- FROM rooms LEFT JOIN progress ON progress.room=rooms.id LEFT JOIN owner_reads ON owner_reads.room=rooms.id ORDER BY activity DESC",
+ FROM rooms LEFT JOIN progress ON progress.room=rooms.id LEFT JOIN owner_reads ON owner_reads.room=rooms.id WHERE rooms.id NOT IN (SELECT id FROM hidden_rooms) ORDER BY activity DESC",
             [],
         )?;
         let time = ms();
@@ -156,12 +156,14 @@ impl Store {
         };
         check((0..=9007199254740991).contains(&cursor), 400)?;
         let mut events = vec![];
+        let outside = engine && engine::external(&self.c);
         if since.is_some() {
-            // The feed can be turned off after an alert was queued and before a device fetched it.
+            // A channel can be turned off after a message was queued and before a device fetched it.
             let skipped = if engine { json!([]) } else { json!(self.quiet) };
             for row in self.rows(
-                "SELECT seq,data FROM deliveries WHERE audience=? AND seq>?
- AND coalesce(json_extract(data,'$.channelId'),'') NOT IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT 100",
+                "SELECT seq,data FROM deliveries WHERE audience=?1 AND seq>?2
+ AND coalesce(json_extract(data,'$.channelId'),'') NOT IN (SELECT value FROM json_each(?3) UNION ALL
+ SELECT id FROM rooms WHERE forum IN (SELECT value FROM json_each(?3))) ORDER BY seq LIMIT 100",
                 params![if engine { "engine" } else { "phone" }, cursor, skipped],
             )? {
                 let mut e = parse(&row)?;
@@ -171,6 +173,13 @@ impl Store {
                     if let Some(files) = e.get_mut("attachments").and_then(V::as_array_mut) {
                         for f in files {
                             f["path"] = json!(self.c.dir.join("attachments").join(s(&f["id"])))
+                        }
+                    }
+                    // An engine of its own cannot look the room up any other way.
+                    if outside {
+                        let context = self.room_context(&e)?;
+                        if context.as_object().is_some_and(|o| !o.is_empty()) {
+                            e["context"] = context
                         }
                     }
                 } else if (preview || e["messageSeq"].is_null())
@@ -196,7 +205,8 @@ impl Store {
                     .iter()
                     .map(|r| {
                         let count = n(&r["unreadCount"]);
-                        let badge = if self.quiet.contains(s(&r["id"])) {
+                        let quiet = |id: &V| self.quiet.contains(s(id));
+                        let badge = if quiet(&r["id"]) || quiet(&r["forum"]) {
                             0
                         } else if r["forum"].is_null() {
                             count
@@ -257,7 +267,7 @@ impl Store {
         )?;
         self.transactionally(|| {
             let e = parse(&self.one("SELECT data FROM deliveries WHERE audience='engine' AND seq=?", [seq])?)?;
-            check(matches!(s(&e["kind"]), "message" | "button" | "select" | "modal" | "login") && e.get("id").unwrap_or(&e["messageId"]) == id, 400)?;
+            check(matches!(s(&e["kind"]), "message" | "button" | "select" | "modal" | "login" | "form") && e.get("id").unwrap_or(&e["messageId"]) == id, 400)?;
             let room = s(&e["channelId"]);
             let mut m = parse(&self.one("SELECT data FROM messages WHERE id=? AND room=?", [id, room])?)?;
             let k = format!("{stage}At");
@@ -313,9 +323,36 @@ impl Store {
         self.extend(room)?;
         Ok(json!({"updated":true}))
     }
+    pub(super) fn secrets_dir(&self) -> PathBuf {
+        setting("LOGIN_DIR")
+            .map(PathBuf::from)
+            .unwrap_or(self.c.dir.join("secrets/login"))
+    }
+    /// Only its owner can read the file. Nothing else keeps these values.
+    fn save_secrets(&self, key: &str, values: &serde_json::Map<String, V>) -> Result<()> {
+        atomic(
+            &self.secrets_dir().join(format!("{key}.json")),
+            &serde_json::to_vec(values)?,
+        )
+    }
     fn answer(&self, m: &mut V, b: &V, mut event: V) -> Result<()> {
         check(!flag(&m["closed"]), 409)?;
-        if !m["login"].is_null() {
+        if !m["form"].is_null() {
+            check(b.get("indices").is_none() && s(&b["text"]).is_empty(), 400)?;
+            let given = input::answers(&m["form"], b)?;
+            let key = s(&m["form"]["key"]);
+            if !given.secrets.is_empty() {
+                self.save_secrets(key, &given.secrets)?
+            }
+            let answer = input::summary(&given.rows);
+            let secrets: Vec<_> = given.secrets.keys().collect();
+            merge(
+                &mut event,
+                json!({"kind":"form","key":key,"values":given.values,"secrets":secrets,"label":answer}),
+            );
+            m["form"]["answers"] = json!(given.rows);
+            m["answer"] = json!(answer);
+        } else if !m["login"].is_null() {
             let vals = b["values"].as_object().ok_or(fail(400, "invalid input"))?;
             let fields = items(&m["login"]["fields"]);
             let key = s(&m["login"]["key"]);
@@ -333,10 +370,7 @@ impl Store {
                     }),
                 400,
             )?;
-            let dir = setting("LOGIN_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(self.c.dir.join("secrets/login"));
-            atomic(&dir.join(format!("{key}.json")), &serde_json::to_vec(vals)?)?;
+            self.save_secrets(key, vals)?;
             merge(&mut event, json!({"kind":"login","key":key}));
             m["answer"] = json!("입력 완료");
         } else {
@@ -380,6 +414,10 @@ impl Store {
             m["answer"] = json!(answer);
         }
         m["closed"] = json!(true);
+        // The program of an extension reads its own values. The engine is not asked.
+        if programs::reserved(&m["form"]) {
+            return Ok(());
+        }
         self.emit("engine", event)
     }
     fn update_message(
@@ -432,7 +470,7 @@ impl Store {
                     if !a.iter().any(|x| x == emoji) {
                         a.push(json!(emoji))
                     }
-                    let seq = self.scalar("SELECT coalesce(max(seq),0) FROM deliveries WHERE audience='engine' AND json_extract(data,'$.channelId')=? AND json_extract(data,'$.kind') IN ('message','button','select','modal','login') AND coalesce(json_extract(data,'$.id'),json_extract(data,'$.messageId'))=?", [room, id])?;
+                    let seq = self.scalar("SELECT coalesce(max(seq),0) FROM deliveries WHERE audience='engine' AND json_extract(data,'$.channelId')=? AND json_extract(data,'$.kind') IN ('message','button','select','modal','login','form') AND coalesce(json_extract(data,'$.id'),json_extract(data,'$.messageId'))=?", [room, id])?;
                     self.stop(room, Some(seq))?
                 } else {
                     let removed = o.iter().any(|x| x == emoji);
@@ -540,7 +578,7 @@ impl Store {
         uploads.saved = true;
         if matches!(
             cmd,
-            "forum-post" | "send" | "edit" | "tag" | "ask" | "answer"
+            "forum-post" | "send" | "edit" | "tag" | "ask" | "form" | "answer"
         ) {
             let thread = result["threadId"].as_str().unwrap_or(room);
             if let Some(forum) =
@@ -551,16 +589,18 @@ impl Store {
                 self.posts_changed(&forum, Some(thread))?
             }
         }
-        if self.plugin.is_some()
-            && ((cmd == "read" && n(&result["readSeq"]) > read_before)
-                || engine
-                    && (matches!(cmd, "ask" | "login")
-                        || cmd == "send"
-                            && (room == "chat"
-                                || flag(&result["question"])
-                                || self.notifies(room))))
+        let read = cmd == "read";
+        if (read && n(&result["readSeq"]) > read_before)
+            || engine
+                && matches!(cmd, "ask" | "login" | "form" | "send")
+                && self.reaches_phone(room, cmd != "send" || flag(&result["question"]))?
         {
-            let _ = self.rpc("notify", json!({"id":result["id"],"read":cmd=="read"}));
+            let signal = if read {
+                push::Signal::Reads
+            } else {
+                push::Signal::Message
+            };
+            let _ = self.wake_phones(signal, json!({"id":result["id"],"read":read}));
         }
         Ok(result)
     }
@@ -578,7 +618,7 @@ impl Store {
         } else {
             room
         };
-        if engine && matches!(cmd, "send" | "ask" | "login" | "typing-start") {
+        if engine && matches!(cmd, "send" | "ask" | "login" | "form" | "typing-start") {
             self.execute(
                 "INSERT OR IGNORE INTO rooms(id,title,tags) VALUES(?,?,'[]')",
                 [room, room],
@@ -625,7 +665,7 @@ impl Store {
                 return Ok(json!({"status":200,"threadId":room,"applied_tags":tags}));
             }
             "edit" | "react" | "answer" => return self.update_message(engine, room, cmd, b, event),
-            "ask" | "login" | "send" | "forum-post" => (),
+            "ask" | "login" | "form" | "send" | "forum-post" => (),
             _ => return Err(fail(400, "invalid action")),
         }
         let id = if !engine && cmd == "send" && b.get("clientId").is_some() {
@@ -642,32 +682,18 @@ impl Store {
                 m["text"] = json!(text(&b["question"])?);
                 m["question"] = question(b, false)?
             }
-            "login" => {
-                let key = s(&b["key"]);
-                let fields = items(&b["fields"]);
-                let mut names = HashSet::new();
+            "login" | "form" => {
                 check(
-                    valid_id(key)
-                        && key.len() <= 86
-                        && (1..=5).contains(&fields.len())
-                        && !text(&b["title"])?.is_empty()
-                        && s(&b["title"]).encode_utf16().count() <= 2000,
+                    !text(&b["title"])?.is_empty() && s(&b["title"]).encode_utf16().count() <= 2000,
                     400,
                 )?;
-                let pattern = regex::Regex::new("^[a-z][a-z0-9_]{0,19}$")?;
-                for field in fields {
-                    let name = s(&field["name"]);
-                    check(
-                        pattern.is_match(name)
-                            && names.insert(name)
-                            && field.get("long").is_none_or(V::is_boolean)
-                            && field.get("optional").is_none_or(V::is_boolean),
-                        400,
-                    )?;
-                    label(&field["label"], 45)?;
-                }
                 m["text"] = b["title"].clone();
-                m["login"] = json!({"key":key,"fields":fields});
+                if cmd == "form" {
+                    m["form"] = input::form(b)?;
+                    m["login"] = input::fallback(&m["form"]);
+                } else {
+                    m["login"] = input::login(b)?;
+                }
             }
             _ => {
                 m["text"] = json!(text(&b["text"])?);
@@ -728,7 +754,7 @@ impl Store {
         )?;
         if engine {
             self.stop(room, None)?;
-            if room == "chat" || question || self.notifies(room) {
+            if self.reaches_phone(room, question)? {
                 self.emit(
                     "phone",
                     json!({"channelId":room,"messageId":id,"messageSeq":seq,"question":question}),
@@ -748,7 +774,7 @@ impl Store {
                 .and_then(|v| v.strip_prefix('/'))
             {
                 for ext in &self.c.extensions {
-                    if ext["enabled"] == false {
+                    if extensions::inactive(ext) {
                         continue;
                     }
                     if items(&ext["commands"]).iter().any(|v| v == first) {
@@ -769,7 +795,7 @@ impl Store {
         }
         Ok(result)
     }
-    fn execute_insert(&self, id: &str, room: &str, m: &V) -> Result<i64> {
+    pub(super) fn execute_insert(&self, id: &str, room: &str, m: &V) -> Result<i64> {
         self.execute(
             "INSERT INTO messages(id,room,data) VALUES(?,?,?)",
             params![id, room, m],

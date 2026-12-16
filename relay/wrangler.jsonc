@@ -7,7 +7,7 @@
 	// New Workers store every request, headers included, for days unless this is off.
 	"observability": { "enabled": false },
 	"preview_urls": false,
-	"workers_dev": true,
+	"workers_dev": false,
 	// Set these with `wrangler secret put`. Never write their values in a file here.
 	"secrets": { "required": ["SEAL_KEY", "FCM_SERVICE_ACCOUNT"] },
 	"durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },

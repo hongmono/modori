@@ -1,0 +1,8 @@
+{
+  "title": "발행 현황",
+  "groups": [
+    {"title": "다음 발행", "icon": "calendar", "tone": "link", "empty": "일정 없음", "rows": [{"title": "김치볶음밥", "value": "1/31 19:00", "detail": "YouTube, TikTok"}]},
+    {"title": "최근 성과", "icon": "trending", "tone": "done", "empty": "집계 전", "rows": [{"title": "된장찌개", "value": "조회 8,400"}]}
+  ],
+  "notes": [{"text": "1/30 21:00에 확인", "tone": "muted"}]
+}

@@ -17,7 +17,7 @@ import 'package:modori/features/spaces/presentation/summary.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 import 'package:modori/features/spaces/presentation/html_space.dart';
 import 'package:modori/features/spaces/presentation/post_cards.dart';
-import 'package:modori/features/spaces/presentation/space_settings.dart';
+import 'package:modori/features/navigation/presentation/channel_menu.dart';
 
 class SpacePane extends StatelessWidget {
   const SpacePane(this.space, {super.key, required this.layout, required this.onMenu});
@@ -90,7 +90,7 @@ class SpaceBoard extends StatelessWidget {
                     title: Text(title, style: Theme.of(context).textTheme.titleLarge, overflow: TextOverflow.ellipsis),
                     actions: [
                       if (onChat != null) IconButton(tooltip: '채널 대화', onPressed: onChat, icon: const Icon(Symbols.chat_bubble)),
-                      if (!space.attached || space.forum) SpaceMenuButton(space),
+                      if (!space.attached || space.forum) ChannelMenuButton(space.id),
                     ],
                   ),
                 if (doc?.summary case final Json summary)

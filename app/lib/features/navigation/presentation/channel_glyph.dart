@@ -9,10 +9,10 @@ import 'package:rive/rive.dart' as rive;
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/extension_icon.dart';
-import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/navigation/presentation/rive_picture.dart';
 
 /// Names are stored on the hub. Keep them when changing the drawn symbol.
@@ -44,15 +44,21 @@ Widget defaultGlyph(AppState app, String id, {required String kind, required dou
   if (picture != null) return ExtensionPicture(picture, size: size);
   final icon = extensionSymbol(look) ?? switch (kind) {
     'forum' => Symbols.forum,
-    'space' => app.boards.summary(id)?.pinned == true ? Symbols.push_pin : Symbols.dashboard,
     'tasks' => Symbols.checklist,
-    'screen' => Symbols.dashboard,
+    'space' || 'screen' => Symbols.dashboard,
     'alerts' => Symbols.notifications,
     'main' => Symbols.chat_bubble,
     _ => Symbols.tag,
   };
   return Icon(icon, color: color, size: size);
 }
+
+Widget channelGlyph(AppState app, ChannelLink link, {required double size, required Color color, Color? fallback}) => ChannelGlyph(
+  app.chat.look(link.id)?.icon,
+  size: size,
+  color: color,
+  fallback: defaultGlyph(app, link.id, kind: link.kind, size: size, color: fallback ?? color),
+);
 
 /// A file picked on this device and not uploaded yet.
 typedef PickedPicture = ({String name, String type, Uint8List bytes});
@@ -277,34 +283,6 @@ class _RivePlayerState extends State<_RivePlayer> {
     if (picture == null) return const SizedBox.shrink();
     return IgnorePointer(
       child: _Rounded(widget.size, rive.RiveArtboardWidget(artboard: picture.artboard, painter: picture.painter)),
-    );
-  }
-}
-
-/// The pin stays readable on top of any picture.
-class PinnedMark extends StatelessWidget {
-  const PinnedMark({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        child,
-        Positioned(
-          right: -5,
-          bottom: -5,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: p.sidebar, shape: BoxShape.circle),
-            child: Padding(
-              padding: const EdgeInsets.all(1),
-              child: Icon(Symbols.push_pin, size: 11, fill: 1, color: p.text, semanticLabel: '고정됨'),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

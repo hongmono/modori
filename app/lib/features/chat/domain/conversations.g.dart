@@ -49,6 +49,7 @@ _ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(
   closed: json['closed'] as bool? ?? false,
   question: json['question'] as Map<String, dynamic>?,
   login: json['login'] as Map<String, dynamic>?,
+  input: json['input'] as Map<String, dynamic>?,
   answer: json['answer'] as String?,
   replyTo: json['replyTo'] as String?,
   replyPreview: json['replyPreview'] as String?,

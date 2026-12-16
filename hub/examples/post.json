@@ -1,0 +1,18 @@
+{
+  "title": "김치볶음밥",
+  "tags": ["한식", "밥"],
+  "date": "2026-01-31",
+  "text": "잘 익은 김치로 만드는 한 그릇이에요.",
+  "fields": {"duration": "15분"},
+  "items": ["밥 1공기", "김치 100g", {"text": "간장 1큰술", "group": "양념"}],
+  "steps": ["김치를 잘게 썬다", {"text": "김치를 볶는다", "seconds": 180}, "밥을 넣고 섞는다"],
+  "links": ["https://example.com/recipe"],
+  "status": {
+    "title": "발행 1/31 19:00",
+    "rows": [
+      {"label": "YouTube", "status": "게시", "tone": "done", "value": "조회 1,200", "url": "https://example.com/video"},
+      {"label": "TikTok", "status": "예약", "tone": "link", "time": "1/31 19:00"},
+      {"label": "Instagram", "status": "실패", "tone": "danger"}
+    ]
+  }
+}

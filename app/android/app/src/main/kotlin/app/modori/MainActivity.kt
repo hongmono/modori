@@ -187,6 +187,10 @@ class MainActivity : FlutterActivity() {
                     HubAlerts.setPreview(this, call.argument<Boolean>("show") == true)
                     result.success(null)
                 }
+                "relay" -> Thread {
+                    val state = PushRelay.state(this)
+                    runOnUiThread { result.success(state) }
+                }.start()
                 "configure" -> {
                     HubAlerts.setPreview(this, call.argument<Boolean>("preview") != false)
                     val base = call.argument<String>("base").orEmpty().trimEnd('/')
@@ -206,8 +210,18 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 17861)
                     } else {
                         val allowed = enable && androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
-                        HubAlerts.enable(this, allowed)
-                        result.success(allowed)
+                        if (allowed && PushRelay.mustAsk(this)) {
+                            if (reply != null) return@setMethodCallHandler result.success(false)
+                            reply = result
+                            PushRelay.ask(this) { yes ->
+                                HubAlerts.enable(this, yes)
+                                reply?.success(yes)
+                                reply = null
+                            }
+                        } else {
+                            HubAlerts.enable(this, allowed)
+                            result.success(allowed)
+                        }
                     }
                 }
                 else -> result.notImplemented()

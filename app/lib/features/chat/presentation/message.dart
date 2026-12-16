@@ -18,6 +18,7 @@ import 'package:modori/features/chat/presentation/message_menu.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/screens/catalog.dart';
 
 class MessageTile extends StatefulWidget {
   const MessageTile(
@@ -134,7 +135,16 @@ class _MessageTileState extends State<MessageTile> {
     }
   }
 
+  Widget surface() => _InputCard(
+    m.input!,
+    key: ValueKey((m.id, m.closed)),
+    server: readApp(context).serverUrl,
+    send: m.closed || widget.preview ? null : (_, values) => submit('answer', values),
+  );
+
+  // A hub without input surfaces still gets the buttons and the private dialog.
   Widget card() {
+    if (!m.closed && m.input != null) return surface();
     if (m.closed) {
       return Text(
         m.answer == null ? '마감됨' : '✓ ${m.answer}',
@@ -199,7 +209,24 @@ class _MessageTileState extends State<MessageTile> {
       visible: m.delivered && (m.mine ? m.seq > lastReply : m.answer != null && m.seq >= lastReply),
       child: child,
     );
-    Widget answerCard() => m.answer == null ? card() : withBadge(card());
+    Widget answerCard() {
+      if (m.answer == null) return card();
+      if (m.input == null) return withBadge(card());
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 10,
+        children: [
+          surface(),
+          withBadge(
+            Text(
+              '✓ 입력 완료',
+              style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      );
+    }
+
     final native = !m.mine && m.blocks.isNotEmpty;
     final caption = native || _visibleText.hasMatch(m.text);
     final embedded = {
@@ -288,13 +315,7 @@ class _MessageTileState extends State<MessageTile> {
       onLongPress: widget.preview || isMac ? null : menu,
       onSecondaryTapUp: widget.preview || !isMac ? null : (event) => menu(event.globalPosition),
       child: Padding(
-        padding:
-            EdgeInsets.only(
-              bottom: widget.aboveComposer
-                  ? 12
-                  : messageGap,
-            ) +
-            (album ? EdgeInsets.zero : inset),
+        padding: EdgeInsets.only(bottom: widget.aboveComposer ? 12 : messageGap) + (album ? EdgeInsets.zero : inset),
         child: content,
       ),
     );
@@ -346,6 +367,40 @@ class _TranscriptBubble extends StatelessWidget {
             Text(message.text, style: style.copyWith(color: p.text)),
         ],
       ),
+    );
+  }
+}
+
+class _InputCard extends StatefulWidget {
+  const _InputCard(this.surface, {super.key, required this.server, required this.send});
+  final Json surface;
+  final String server;
+  final SendAction? send;
+  @override
+  State<_InputCard> createState() => _InputCardState();
+}
+
+// Scrolling away must not lose what was typed. It stays in memory only.
+class _InputCardState extends State<_InputCard> with AutomaticKeepAliveClientMixin {
+  late final messages = parse();
+
+  List<Map<String, Object?>> parse() {
+    try {
+      return [surfaceMessage(widget.surface)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  bool get wantKeepAlive => widget.send != null;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: ModoriSurface(messages, server: widget.server, send: widget.send),
     );
   }
 }

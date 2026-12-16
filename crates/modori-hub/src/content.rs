@@ -152,7 +152,11 @@ pub fn blocks(m: &mut V, input: &V) -> Result<()> {
     Ok(())
 }
 pub fn preview(m: &V) -> String {
-    if !m["login"].is_null() {
+    let private = m["form"].is_null()
+        || items(&m["form"]["fields"])
+            .iter()
+            .any(|f| f["type"] == "secret");
+    if !m["login"].is_null() && private {
         return "로그인 확인이 필요해요.".into();
     }
     let mut t = s(&m["text"]).to_owned();
@@ -268,7 +272,7 @@ impl Uploads {
         Ok(json!({"id":id,"filename":name,"size":d.len(),"contentType":mime}))
     }
     fn describe(&mut self, st: &mut Store, doc: &str, fallback: &str) -> Result<V> {
-        if st.plugin.is_some() {
+        if st.provided("preview") {
             let mut response = st.rpc("preview", json!({"doc":doc,"fallback":fallback}))?;
             if let Some(image) = response["image"].as_str() {
                 use base64::Engine;

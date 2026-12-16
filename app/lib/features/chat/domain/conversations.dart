@@ -90,6 +90,10 @@ abstract class ChatMessage with _$ChatMessage {
     @Default(false) bool closed,
     required Json? question,
     required Json? login,
+
+    /// The A2UI surface the hub built for this message. It is the only one in a
+    /// conversation that takes input. Null on older hubs.
+    required Json? input,
     required String? answer,
     required String? replyTo,
     required String? replyPreview,

@@ -111,6 +111,11 @@ def conversation(hub):
     # Row names and pictures the owner chose. The example has none.
     listed.pop("looks", None)
     listed["pages"] = {room["id"]: hub.get(f"rooms/{room['id']}/messages") for room in listed["rooms"]}
+    # These questions stand for a hub from before input surfaces, where the app draws the
+    # buttons itself. inputs.json holds the surfaces.
+    for page in listed["pages"].values():
+        for message in page["messages"]:
+            message.pop("input", None)
     ids = {walk["threadId"]: "walk", pasta["threadId"]: "pasta"}
     text = re.sub(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}",
                   lambda found: ids.setdefault(found[0], f"example-{len(ids)}"), json.dumps(listed, ensure_ascii=False))
@@ -156,7 +161,8 @@ def main():
     if not binary.is_file():
         raise SystemExit("Build the hub first: cargo build -p modori-hub --features test-serve")
     made = answers(binary)
-    expected = {p.stem for p in (FIXTURES / "hub").glob("*.json")} - {"extensions"}
+    # extensions is what the hub is given. inputs holds form examples written for the app's tests.
+    expected = {p.stem for p in (FIXTURES / "hub").glob("*.json")} - {"extensions", "inputs"}
     changed = sorted(expected ^ made.keys() | {name for name in expected & made.keys() if read(name) != made[name]})
     if write:
         for name, value in made.items():

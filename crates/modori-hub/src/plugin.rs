@@ -8,6 +8,8 @@ use std::{
 pub struct Plugin {
     child: Child,
     controls: Option<String>,
+    /// What it answers. Without a list it answers everything.
+    methods: Option<Vec<String>>,
     rx: mpsc::Receiver<String>,
 }
 impl Drop for Plugin {
@@ -56,11 +58,15 @@ impl Plugin {
             child,
             rx,
             controls: None,
+            methods: None,
         };
         let init = plugin.call("init", json!({}))?;
         if !c.dev && flag(&init["controls"]) {
             plugin.controls = Some(s(&program["id"]).to_owned());
         }
+        plugin.methods = init["methods"]
+            .as_array()
+            .map(|list| list.iter().map(|v| s(v).to_owned()).collect());
         Ok(plugin)
     }
     fn call(&mut self, method: &str, params: V) -> Result<V> {
@@ -79,16 +85,44 @@ impl Plugin {
     }
 }
 impl Store {
-    pub fn rpc(&mut self, method: &str, p: V) -> Result<V> {
-        if let Some(plugin) = &mut self.plugin {
-            return plugin.call(method, p);
+    /// Whether the local provider answers this. An extension file that stands for
+    /// one of its extensions answers with files instead.
+    pub(super) fn provided(&self, method: &str) -> bool {
+        let Some(plugin) = &self.plugin else {
+            return false;
+        };
+        let extension = match method {
+            "tasks" | "sessions" => "tasks",
+            "usage" => "usage",
+            "schedules" | "memories" | "memory" | "commands" => "library",
+            "watchers" | "updateWatcher" => "watchers",
+            _ => "",
+        };
+        !self.has_file(extension)
+            && plugin
+                .methods
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|m| m == method))
+    }
+    pub fn rpc(&mut self, method: &str, mut p: V) -> Result<V> {
+        if self.provided(method) {
+            if matches!(method, "refresh" | "tick") {
+                // It leaves these channels alone.
+                p = json!({"files":self.files.entries.iter().flat_map(|e| {
+                    std::iter::once(&e.id).chain(e.channels.iter().map(|c| &c.id))
+                }).collect::<Vec<_>>()});
+            }
+            return self.plugin.as_mut().unwrap().call(method, p);
         }
         Ok(match method {
-            "tasks" | "requests" | "refresh" => json!([]),
+            "tasks" => self.file_tasks(),
+            "requests" | "refresh" => json!([]),
+            "tick" | "notify" => json!({}),
+            "usage" if let Some(usage) = self.file_usage() => usage,
             "usage" => {
                 json!({"at":null,"stale":true,"five":{"pct":null,"resetsAt":null},"week":{"pct":null,"resetsAt":null}})
             }
-            "sessions" => json!({"sessions":[],"archivedIds":[]}),
+            "sessions" => self.file_sessions(),
             "push" => json!({"enabled":false}),
             "devices" | "enqueue" => return Err(fail(403, "bridge disabled")),
             _ => return Err(fail(404, "not found")),
@@ -98,8 +132,22 @@ impl Store {
         self.plugin.as_ref()?.controls.as_deref()
     }
     pub fn watchers(&mut self) -> Result<V> {
-        check(self.controls_provider().is_some(), 404)?;
-        self.rpc("watchers", V::Null)
+        let own = self.files_active() && self.has_programs();
+        let provider = self.controls_provider().is_some() && self.provided("watchers");
+        check(own || provider, 404)?;
+        let mut list = if own {
+            self.program_list()?
+        } else {
+            json!({"items":[]})
+        };
+        if provider {
+            // One that has moved to a file is listed once.
+            let rows = list["items"].as_array_mut().unwrap();
+            let mut all = items(&self.rpc("watchers", V::Null)?["items"]).to_vec();
+            all.retain(|w| !rows.iter().any(|r| r["id"] == w["id"]));
+            rows.splice(0..0, all);
+        }
+        Ok(list)
     }
     pub fn control(&mut self, target: &str, body: V) -> Result<V> {
         if target == "extensions" {
@@ -109,12 +157,17 @@ impl Store {
             self.change("navigation", "chat.updated")?;
             return Ok(json!({"ok":true}));
         }
-        check(self.controls_provider().is_some(), 404)?;
+        let own = self.files_active() && self.has_programs();
+        let provider = self.controls_provider().is_some() && self.provided("updateWatcher");
+        check(own || provider, 404)?;
         if !body["id"].is_string()
             || body.as_object().map(|m| m.len()) != Some(2)
             || !(body["enabled"].is_boolean() || body["run"] == true)
         {
             return Err(fail(400, "invalid control"));
+        }
+        if own && (!provider || self.is_program(&body["id"])) {
+            return self.switch_program(&body);
         }
         self.rpc("updateWatcher", body)
     }
@@ -215,16 +268,21 @@ impl Store {
                 )
             }
             ["commands" | "engine"] if self.c.dev => Err(fail(404, "not found")),
-            ["commands" | "engine"] if self.plugin.is_some() => self.rpc(route[0], V::Null),
+            ["commands" | "engine"] if self.provided(route[0]) => self.rpc(route[0], V::Null),
             ["commands"] => {
-                let mut commands = vec![];
+                let mut commands = self.file_commands();
                 for extension in &self.c.extensions {
-                    if extension["enabled"] == false {
+                    if extensions::inactive(extension) {
                         continue;
                     }
                     for name in items(&extension["commands"]).iter().filter_map(V::as_str) {
+                        let name = name.trim_start_matches('/');
+                        if commands.iter().any(|c| c["command"] == format!("/{name}")) {
+                            continue;
+                        }
+                        let about = self.command_named(name).map_or("", |c| &c.description);
                         commands.push(json!({"group":extension["id"],"command":format!("/{name}"),
-                            "label":name,"description":"","action":"compose","insert":format!("/{name} ")}));
+                            "label":name,"description":about,"action":"compose","insert":format!("/{name} ")}));
                     }
                 }
                 Ok(json!({"commands":commands}))
@@ -235,6 +293,7 @@ impl Store {
             ),
             ["requests"] => Ok(json!({"requests":self.rpc("requests",V::Null)?})),
             ["push"] if self.c.dev => Ok(json!({"enabled":false})),
+            ["push"] => self.push_info(),
             ["schedules" | "memories" | "memory"] if self.builtin_library() => {
                 self.library(route[0], q)
             }
@@ -242,7 +301,7 @@ impl Store {
             ["schedules"] if !self.c.dev && envvar("MODORI_SUPERVISOR").is_some() => {
                 self.rpc("schedules", json!({"jobs":supervisor::schedules()?}))
             }
-            ["usage" | "push" | "sessions" | "schedules" | "memories" | "memory"] => {
+            ["usage" | "sessions" | "schedules" | "memories" | "memory"] => {
                 self.rpc(route[0], q.clone())
             }
             _ => Err(fail(404, "not found")),

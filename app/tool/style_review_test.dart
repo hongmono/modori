@@ -21,6 +21,8 @@ import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 
 import '../test/channel_look_test.dart' show LookHub;
+import 'package:modori/features/navigation/presentation/channels_screen.dart';
+
 import '../test/commands_test.dart' show sampleCommands;
 import '../test/support/fake_hub.dart';
 
@@ -32,7 +34,7 @@ const devices = {
   '펼친폴드': (Size(880, 920), TargetPlatform.android),
   '맥': (Size(1280, 800), TargetPlatform.macOS),
 };
-const screens = ['대화', '사이드바', '설정', '레시피목록', '레시피상세', '작업', '대화상자', '대화-130', '설정-130', '표와파일', '읽는중', '길게누름', '영상', '알림', '확장목록', '사이드바-알림꺼짐', '확장목록-알림꺼짐'];
+const screens = ['대화', '사이드바', '설정', '레시피목록', '레시피상세', '작업', '대화상자', '대화-130', '설정-130', '표와파일', '읽는중', '길게누름', '영상', '알림', '채널목록', '사이드바-알림꺼짐', '채널목록-내림', '채널메뉴', '삭제확인', '순서바꾸기', '삭제한채널', '설정-기능', '채널목록-130'];
 
 const _code = '''표준 입력에서 줄을 읽어 다시 쓰는 코드예요.
 
@@ -49,18 +51,27 @@ Assistant sampleAssistant({required bool alerts}) => Assistant.fromHub('https://
   'address': '선생님',
   'tone': '',
 }, [
-  for (final (id, name, description, kind, on) in [
-    ('alerts', '알림', '새 소식 모음. 꺼도 기록은 남아요', 'alerts', alerts),
-    ('videos', '짧은 영상', '영상별 발행 일정', 'forum', true),
-    ('recipe', '레시피', '레시피 검색과 요리 기록', 'forum', true),
-    ('notes', '독서 노트', '읽은 책과 남긴 글', 'chat', true),
-    ('tasks', '작업 보드', '진행 중인 작업과 세션', 'tasks', true),
+  for (final (id, name, kind, on, deleted) in [
+    ('tasks', '작업', 'tasks', true, false),
+    ('alerts', '알림', 'alerts', alerts, false),
+    ('home', '우리 집', 'screen', true, false),
+    ('videos', '짧은 영상', 'forum', true, false),
+    ('recipe', '레시피', 'forum', true, false),
+    ('notes', '독서 노트', 'chat', true, false),
+    ('ledger', '가계부', 'screen', true, false),
+    ('trip', '제주 여행', 'screen', true, false),
+    ('running', '달리기 기록', 'screen', true, false),
+    ('garden', '화분 돌보기', 'screen', true, false),
+    ('design', '설계', 'chat', false, false),
+    ('hello', '연습 화면', 'screen', false, true),
+    ('studio', '지난 전시', 'screen', false, true),
+    ('map', '옛 구성도', 'screen', false, true),
   ])
     <String, dynamic>{
       'id': id,
       'name': name,
-      'description': description,
       'enabled': on,
+      if (deleted) 'deleted': true,
       'channels': kind == 'tasks' ? <String>[] : [id],
       'spaces': kind == 'forum' ? [id] : <String>[],
       'features': kind == 'tasks' ? ['tasks', 'sessions'] : <String>[],
@@ -68,8 +79,9 @@ Assistant sampleAssistant({required bool alerts}) => Assistant.fromHub('https://
         <String, dynamic>{'kind': kind, 'id': id, 'title': name},
       ],
     },
-  const {'id': 'library', 'name': '라이브러리', 'description': '', 'enabled': true, 'surfaces': <Object>[]},
-]);
+  const {'id': 'usage', 'name': 'AI 사용량', 'enabled': true, 'surfaces': <Object>[]},
+  const {'id': 'library', 'name': '라이브러리', 'enabled': true, 'surfaces': <Object>[]},
+], deletes: true);
 
 class SampleHub extends LookHub implements SpaceApi, CommandApi, SessionApi {
   SampleHub() {
@@ -92,7 +104,7 @@ class SampleHub extends LookHub implements SpaceApi, CommandApi, SessionApi {
     rooms.firstWhere((r) => r['id'] == 'notes').addAll({'readSeq': 0, 'lastReply': 2, 'unreadCount': 2});
     rooms.firstWhere((r) => r['id'] == 'alerts').addAll({'readSeq': 0, 'lastReply': 3, 'unreadCount': 2});
     final look = contract['looks'] as Map;
-    for (final (id, icon) in const [('recipe', 'cooking'), ('videos', 'movie'), ('notes', 'book')]) {
+    for (final (id, icon) in const [('recipe', 'cooking'), ('videos', 'movie'), ('notes', 'book'), ('home', 'home'), ('trip', 'plane'), ('running', 'dumbbell'), ('garden', 'leaf')]) {
       look[id] = <String, dynamic>{'icon': <String, dynamic>{'name': icon}};
     }
     say([
@@ -216,8 +228,6 @@ class SampleHub extends LookHub implements SpaceApi, CommandApi, SessionApi {
   Future<List<Space>> spaces() async => docs.map(Space.fromJson).toList();
   @override
   Future<Space> space(String id) async => Space.fromJson(docs.firstWhere((d) => d['id'] == id));
-  @override
-  Future<void> archiveSpace(String id, int revision) async {}
   @override
   Future<Space> updateSpace(String id, String command, Json data) async => space(id);
   @override
@@ -345,17 +355,40 @@ Future<void> _capture(WidgetTester t, SampleHub hub, String device, Size size, T
   switch (screen) {
     case '알림':
       s.chat.openRoom('alerts');
-    case '확장목록' || '확장목록-알림꺼짐':
+    case '채널목록' || '채널목록-내림' || '채널목록-130' || '삭제한채널':
       if (phone) {
         await t.tap(find.byTooltip('메뉴').first);
         await load();
       }
       await t.tap(find.byTooltip('채널 관리'));
+      await load();
+      final list = find.descendant(of: find.byType(ChannelsScreen), matching: find.byType(CustomScrollView));
+      if (screen == '채널목록-내림') await t.drag(list, const Offset(0, -120));
+      if (screen == '삭제한채널') {
+        await t.drag(list, const Offset(0, -400));
+        await load();
+        await t.tap(find.text('삭제한 채널'));
+      }
+    case '채널메뉴' || '삭제확인' || '순서바꾸기':
+      if (phone) {
+        await t.tap(find.byTooltip('메뉴').first);
+        await load();
+      }
+      final row = find.byKey(const ValueKey('channel-notes'));
+      mac ? await t.tap(row, buttons: 2) : await t.longPress(row);
+      await load();
+      if (screen == '삭제확인') await t.tap(find.text('삭제'));
+      if (screen == '순서바꾸기') await t.tap(find.text('순서 바꾸기'));
     case '사이드바' || '사이드바-알림꺼짐':
       if (phone) await t.tap(find.byTooltip('메뉴').first);
       if (!phone) s.chat.openRoom('notes');
-    case '설정' || '설정-130':
+    case '설정' || '설정-130' || '설정-기능':
       await openSettings();
+      if (screen == '설정-기능') {
+        await load();
+        await t.dragUntilVisible(find.text('자동으로 하는 일과 기억'), find.byType(ListView).last, const Offset(0, -200));
+        await t.drag(find.byType(ListView).last, const Offset(0, 160));
+      }
     case '레시피목록' || '레시피상세':
       s.chat.openRoom('recipe');
       await load();

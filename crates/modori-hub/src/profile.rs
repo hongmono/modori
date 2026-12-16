@@ -36,7 +36,7 @@ impl Config {
         Ok(())
     }
 
-    fn apply_profile(&mut self, profile: AssistantProfile) {
+    pub(super) fn apply_profile(&mut self, profile: AssistantProfile) {
         // Render from the original templates even after several renames.
         for channel in &mut self.channels {
             if channel["id"] == "chat" {

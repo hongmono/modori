@@ -702,7 +702,7 @@ impl Store {
     }
     /// Push only when something a phone draws has changed. The message carries no content.
     pub(super) fn widget_signal(&mut self) -> Result<()> {
-        if self.plugin.is_none() {
+        if self.no_phones()? {
             return Ok(());
         }
         let views = self
@@ -723,7 +723,6 @@ impl Store {
             hash: Some(hash),
             sent: ms(),
         };
-        self.rpc("notify", json!({"widgets":true}))?;
-        Ok(())
+        self.wake_phones(push::Signal::Widgets, json!({"widgets":true}))
     }
 }

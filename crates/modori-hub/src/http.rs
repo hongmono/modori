@@ -76,6 +76,13 @@ pub async fn serve(hub: Hub) -> Result<()> {
         #[cfg(windows)]
         local(hub.clone()).await?;
         engine::start(hub.clone())?;
+        programs::start(hub.clone());
+        let h = hub.clone();
+        tokio::spawn(async move {
+            if push::run(h).await.is_err() {
+                eprintln!("phone alerts unavailable");
+            }
+        });
     }
     let h = hub.clone();
     tokio::spawn(async move {
@@ -86,6 +93,7 @@ pub async fn serve(hub: Hub) -> Result<()> {
                 .max(100),
         );
         loop {
+            let before = files::stamp(&h.c);
             match h.run(|st| st.run_schedules(ms())).await {
                 Ok(true) => h.notify(),
                 Ok(false) => (),
@@ -93,11 +101,12 @@ pub async fn serve(hub: Hub) -> Result<()> {
             }
             if h.run(|st| {
                 if !st.c.dev {
+                    st.poll_files()?;
                     st.poll_screens()?;
                     st.widget_expire()?;
                     st.tick()?
                 }
-                if st.plugin.is_some() {
+                if st.plugin.is_some() || !st.c.dev && data::file(&st.c, "tasks").is_file() {
                     st.refresh()?
                 }
                 if !st.c.dev {
@@ -110,7 +119,17 @@ pub async fn serve(hub: Hub) -> Result<()> {
             {
                 eprintln!("extension refresh failed")
             }
-            tokio::time::sleep(delay).await;
+            // A file someone has just finished writing does not wait for the next round.
+            let next = tokio::time::Instant::now() + delay;
+            let mut last = before;
+            while tokio::time::Instant::now() < next {
+                tokio::time::sleep(delay.min(Duration::from_secs(1))).await;
+                let now = files::stamp(&h.c);
+                if now != before && now == last {
+                    break;
+                }
+                last = now;
+            }
         }
     });
     let address = listener.local_addr()?;
@@ -240,6 +259,11 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         h.tailnet.admit(c, conn, headers, health).await?;
     }
     // From here on the caller is the owner, the engine or a read-only developer.
+    let node = if !engine && post && path == "/v1/devices" {
+        h.tailnet.node(headers).await
+    } else {
+        None
+    };
     if !engine && health {
         let mut info = json!({"ok":true,"service":"modori-hub"});
         if let Some(token) = envvar("MODORI_WORKER_PROBE")
@@ -367,28 +391,62 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
     if get {
         match route.as_slice() {
             ["character"] if !engine && !c.dev => {
-                let mut state=h.run(|st|st.character()).await?;
-                state["work"]=if h.direct_activity(){h.activity("work").await.unwrap_or_default()}else{V::Null};
+                let mut state = h.run(|st| st.character()).await?;
+                state["work"] = if fresh_tasks(&h).await? {
+                    h.run(|st| Ok(st.file_work())).await?
+                } else if h.direct_activity() {
+                    h.activity("work").await.unwrap_or_default()
+                } else {
+                    V::Null
+                };
                 return Ok(Json(state).into_response());
             }
-            ["sessions"] if !engine && h.direct_activity() => return Ok(Json(h.activity("sessions").await?).into_response()),
-            ["service"] if engine => return Ok(Json(json!({
-                "version":update::VERSION,"port":c.port,"engine":setting("ENGINE").or_else(|| c.settings["engine"].as_str().map(str::to_owned))
-            })).into_response()),
-            ["status",room] if engine => return Ok(Json(engine::status(&h,room)?).into_response()),
+            ["sessions"] if !engine && !c.dev && fresh_tasks(&h).await? => {
+                return Ok(Json(h.run(|st| st.rpc("sessions", V::Null)).await?).into_response());
+            }
+            ["sessions"] if !engine && h.direct_activity() => {
+                return Ok(Json(h.activity("sessions").await?).into_response());
+            }
+            ["service"] if engine => {
+                let mut info = json!({
+                    "version":update::VERSION,"port":c.port,"engine":setting("ENGINE").or_else(|| c.settings["engine"].as_str().map(str::to_owned))
+                });
+                with_push(&h, &mut info).await;
+                return Ok(Json(info).into_response());
+            }
+            ["status", room] if engine => {
+                let mut info = engine::status(&h, room)?;
+                with_push(&h, &mut info).await;
+                return Ok(Json(info).into_response());
+            }
             ["deliveries"] => {
                 let since = q.get("since").map(|v| num(s(v))).transpose()?;
-                return Ok(Json(deliver(&h, engine, since, q["wait"] == "1", !engine && !c.dev && q["preview"] == "1").await?).into_response());
+                return Ok(Json(
+                    deliver(
+                        &h,
+                        engine,
+                        since,
+                        q["wait"] == "1",
+                        !engine && !c.dev && q["preview"] == "1",
+                    )
+                    .await?,
+                )
+                .into_response());
             }
             ["stream"] if !engine => {
                 let latest = q["since"] == "latest";
-                let last = if latest { h.run(|st| st.scalar("SELECT coalesce(max(id),0) FROM events", [])).await? } else { num(header(headers, "last-event-id").unwrap_or(s(&q["since"]))).unwrap_or(0) };
+                let last = if latest {
+                    h.run(|st| st.scalar("SELECT coalesce(max(id),0) FROM events", []))
+                        .await?
+                } else {
+                    num(header(headers, "last-event-id").unwrap_or(s(&q["since"]))).unwrap_or(0)
+                };
                 return Ok(stream(h, last, latest));
             }
             ["files", id] if id.starts_with("character-") => {
-                check(!engine && !c.dev,404)?;
-                let id=id.to_string();
-                return h.run(move|st|st.character_file(&id)).await;
+                check(!engine && !c.dev, 404)?;
+                let id = id.to_string();
+                return h.run(move |st| st.character_file(&id)).await;
             }
             ["files", id] => return file(&h, id, &q, header(headers, "range")).await,
             ["spaces", id, "html"] => {
@@ -461,7 +519,13 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     ["screens", id] if !engine && !st.c.dev => st.screen_page(id, q.get("cursor").and_then(V::as_str).unwrap_or("0")),
                     ["watchers"] if !engine && !st.c.dev => st.watchers(),
                     ["rooms"] => st.directory(engine),
-                    ["rooms", id, "messages"] => st.page(id, num(q["before"].as_str().unwrap_or("9007199254740991"))?),
+                    ["rooms", id, "messages"] => {
+                        let mut page = st.page(id, num(q["before"].as_str().unwrap_or("9007199254740991"))?)?;
+                        if !engine {
+                            input::attach(&mut page)
+                        }
+                        Ok(page)
+                    }
                     ["spaces"] => Ok(json!({"spaces":st.spaces(engine&&q["archived"]=="1")?})),
                     ["spaces", id] => st.show(id, &q, engine),
                     ["widgets"] if engine => st.widget_index(q["archived"] == "1"),
@@ -494,6 +558,8 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     st.emit("engine", json!({"kind":"event","timestamp":now(),"channelId":channel,"payload":body,"wake":true,"requiresApproval":true}))?;
                     Ok(json!({"queued":true}))
                 }
+                // Only the hub asks for what a program needs.
+                ["rooms", _, "form" | "login" | "ask"] if engine && programs::reserved(&body) => Err(fail(403, "reserved key")),
                 ["rooms", id, cmd] => st.command(engine, id, cmd, &body, files),
                 ["deliveries", seq, stage] if engine => st.received(num(seq)?, s(&body["messageId"]), stage),
                 ["messages", seq, "received"] if engine => st.received_chat(num(seq)?),
@@ -514,6 +580,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 ["widgets", id, "style"] if !engine => st.widget_style(id, &body),
                 ["widgets", id, cmd] if engine => st.widget_edit(id, cmd, &body),
                 ["requests"] if !engine => st.rpc("enqueue", body),
+                ["devices"] if !engine && body.get("handle").is_some() => st.push_device(&body, node),
                 ["devices"] if !engine => {
                     if !flag(&st.rpc("push", V::Null)?["enabled"]) {
                         return Err(fail(403, "disabled"));
@@ -527,7 +594,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     {
                         return Err(fail(400, "invalid device"));
                     }
-                    st.rpc("devices", body)
+                    let device = body["device"].clone();
+                    let result = st.rpc("devices", body)?;
+                    st.push_direct(&device, node)?;
+                    Ok(result)
                 }
                 _ => Err(fail(404, "not found")),
             }
@@ -561,6 +631,43 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         Json(result),
     )
         .into_response())
+}
+/// Adds `phoneAlerts` where a relay is in use, so a failing one is seen without a phone.
+async fn with_push(h: &Hub, info: &mut V) {
+    if let Ok(state) = h.run(|st| st.push_status()).await
+        && !state.is_null()
+    {
+        info["phoneAlerts"] = state;
+    }
+}
+/// True when files fill the tasks screen. A program that declares `live` gets a
+/// moment to write what is going on right now.
+async fn fresh_tasks(h: &Hub) -> Result<bool> {
+    let (own, live) = h
+        .run(|st| {
+            let own = st.has_file("tasks") && !st.provided("sessions");
+            Ok((own, own && st.ask_live("tasks")))
+        })
+        .await?;
+    if live {
+        let path = data::file(&h.c, "tasks");
+        let old = |limit| {
+            path.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_millis(limit))
+        };
+        // Nobody has looked for a while: other computers may take a moment.
+        let mut left = if old(60_000) { 100 } else { 25 };
+        while old(3000) && left > 0 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            left -= 1;
+        }
+        // A program that has stopped writing must not look like news.
+        check(!old(60_000), 503)?;
+    }
+    Ok(own)
 }
 async fn deliver(
     h: &Hub,

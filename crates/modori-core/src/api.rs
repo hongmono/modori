@@ -295,12 +295,6 @@ impl Hub {
                 false,
             )
             .await?;
-        if command.as_deref() == Some("archive") {
-            ensure!(
-                result["archived"] == true && result["id"] == id,
-                "스페이스 삭제를 확인하지 못했어요."
-            );
-        }
         if let Ok(space) = serde_json::from_value::<wire::Space>(result.clone()) {
             return Ok(serde_json::to_string(&space)?);
         }
@@ -375,6 +369,10 @@ impl Hub {
 
     pub async fn set_extension(&self, id: String, enabled: bool) -> Result<()> {
         self.control("extensions", serde_json::json!({"id":id,"enabled":enabled}))
+            .await
+    }
+    pub async fn delete_extension(&self, id: String, deleted: bool) -> Result<()> {
+        self.control("extensions", serde_json::json!({"id":id,"deleted":deleted}))
             .await
     }
     pub async fn order_extensions(&self, order: Vec<String>) -> Result<()> {

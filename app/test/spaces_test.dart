@@ -69,27 +69,13 @@ class _Hub extends FixtureHub implements Conversations, SpaceApi {
     expect(data['revision'], d['revision']);
     actions.add(data);
     d['revision']++;
-    if (command == 'place') {
-      d['placement'] = data['placement'];
-      d['visible'] = data['placement'] != 'hidden';
-      d['schedule'] = data['schedule'];
-    } else {
-      if (data['widgetId'] == 'walk') d['screen']['widgets'][0]['children'][0]['checked'] = data['value'];
-      if (data['widgetId'] == 'memo') d['screen']['widgets'][1]['text'] = data['value'];
-    }
+    if (data['widgetId'] == 'walk') d['screen']['widgets'][0]['children'][0]['checked'] = data['value'];
+    if (data['widgetId'] == 'memo') d['screen']['widgets'][1]['text'] = data['value'];
     return space(id);
   }
 
   @override
   Future<RoomDirectory> directory() async => RoomDirectory.fromJson(rooms);
-
-  @override
-  Future<void> archiveSpace(String id, int revision) async {
-    if (doc(id)['revision'] != revision) throw const HubUnreachable('409');
-    actions.add({'archive': id, 'revision': revision});
-    docs.removeWhere((d) => d['id'] == id);
-    rooms['channels'].removeWhere((c) => c['id'] == id);
-  }
 
   @override
   Future<MessagePage> messages(String room, {int? before}) async => (messages: <ChatMessage>[], more: null);
@@ -487,16 +473,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     expect(creates, 2);
     await emit('ready');
-    await tester.tap(find.byTooltip('채널 메뉴'));
+    s.chat.openRoom('chat', conversation: true);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('삭제'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.pumpAndSettle();
-    expect(s.chat.roomId, 'chat');
     expect(find.byType(AndroidView), findsNothing);
     expect(disposals, 2);
-    expect(hub.actions.last, {'archive': 'recipe', 'revision': 2});
     expect(tester.takeException(), isNull);
   });
 
@@ -543,10 +523,6 @@ void main() {
       }
       if (request.method == 'POST') {
         expect(request.headers['X-Modori-App'], '1');
-        if (request.url.path == '/v1/spaces/recipe/archive') {
-          expect(jsonDecode(request.body), {'revision': 2});
-          return http.Response('{"id":"recipe","archived":true}', 200);
-        }
         expect(request.url.path, '/v1/spaces/recipe/actions');
         expect(jsonDecode(request.body)['revision'], 1);
       }
@@ -556,7 +532,6 @@ void main() {
     expect((await api.spaces()).single.attached, true);
     expect((await api.space('recipe')).posts.single['title'], '버섯 크림 파스타');
     await api.updateSpace('recipe', 'actions', {'revision': 1, 'widgetId': 'test'});
-    await api.archiveSpace('recipe', 2);
     expect(await api.screenChanges().take(3).toList(), [ScreenChange.spaces, ScreenChange.spaces, ScreenChange.chat]);
     final desktop = HttpHubRepository(client, mac: true);
     expect(await desktop.screenChanges().take(4).toList(), [
@@ -598,12 +573,9 @@ void main() {
     });
   }
 
-  testWidgets('unchanged ticks do not rebuild chat, and pinned channels lead the list', (tester) async {
+  testWidgets('unchanged ticks do not rebuild chat', (tester) async {
     final hub = _Hub();
     hub.docs.add({...hub.doc('space-week'), 'id': 'third', 'title': '매우 긴 제목의 세 번째 채널'});
-    for (final d in hub.docs.where((d) => !d['attached'])) {
-      d['placement'] = 'pinned';
-    }
     final s = await pumpApp(tester, const Size(320, 720), hub: hub);
     addTearDown(s.dispose);
     int notifications = 0;
@@ -611,11 +583,6 @@ void main() {
     s.container.listen(chatProvider, (_, _) => notifications++);
     await s.chat.syncChat();
     expect(notifications, 0);
-    final pins = {for (final space in s.boards.pins) space.id};
-    expect(pins, contains('third'));
-    final ids = channelLinks(s).map((link) => link.id).toList();
-    expect(ids.take(pins.length).toSet(), pins);
-    expect(ids.length, greaterThan(pins.length));
     expect(tester.takeException(), isNull);
   });
 
@@ -660,160 +627,15 @@ void main() {
     expect(s.chat.draft, '주말 일정 바꿔줘');
   });
 
-  testWidgets('drawer long press asks before removing a pinned forum and its open post', (tester) async {
+  testWidgets('a timeline shows a post without a date or status', (tester) async {
     final hub = _Hub();
-    hub.doc('recipe')['placement'] = 'pinned';
-    final s = await pumpApp(tester, const Size(880, 900), hub: hub);
-    addTearDown(s.dispose);
-    final channel = find.byKey(const ValueKey('channel-recipe'));
-    expect(channelLinks(s).first.id, 'recipe');
-    await tester.tap(channel);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('post-pasta')));
-    await tester.pumpAndSettle();
-    expect(s.chat.roomId, 'pasta');
-    Future<void> confirm() async {
-      await tester.longPress(channel);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('삭제'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('‘레시피’'), findsOneWidget);
-      expect(find.textContaining('글과 대화는 보존'), findsOneWidget);
-      expect(s.boards.pins.map((space) => space.id), contains('recipe'));
-      expect(hub.actions, isEmpty);
-    }
-
-    await confirm();
-    await tester.tap(find.text('취소'));
-    await tester.pumpAndSettle();
-    expect(s.chat.roomId, 'pasta');
-    await confirm();
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.pumpAndSettle();
-    expect(hub.actions.single, {'archive': 'recipe', 'revision': 1});
-    expect(s.chat.roomId, 'chat');
-    expect(s.boards.detail('recipe'), isNull);
-    expect(s.chat.rooms.any((r) => r.id == 'pasta'), isTrue);
-    expect(channel, findsNothing);
-    expect(find.byKey(const ValueKey('channel-videos')), findsOneWidget);
-  });
-
-  testWidgets('all spaces list long press removes a hidden space without navigating away', (tester) async {
-    final hub = _Hub();
-    hub.doc('space-week').addAll({'placement': 'hidden', 'visible': false});
-    final s = await pumpApp(tester, const Size(410, 920), hub: hub);
-    addTearDown(s.dispose);
-    s.chat.openRoom('alerts');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('채널 배치'));
-    await tester.pumpAndSettle();
-    await tester.longPress(find.text('이전 화면 week'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('삭제'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('‘이전 화면 week’'), findsOneWidget);
-    expect(find.textContaining('포럼 전체'), findsNothing);
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.pumpAndSettle();
-    expect(find.text('이전 화면 week'), findsNothing);
-    expect(s.chat.roomId, 'alerts');
-    expect(s.boards.summary('space-week'), isNull);
-  });
-
-  for (final manage in [false, true]) {
-    testWidgets('deleting the selected space returns to chat from the phone drawer, management list $manage', (tester) async {
-      final hub = _Hub();
-      final s = await pumpApp(tester, const Size(410, 920), hub: hub);
-      addTearDown(s.dispose);
-      s.chat.openRoom('recipe');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('메뉴'));
-      await tester.pumpAndSettle();
-      if (manage) {
-        await tester.tap(find.byTooltip('채널 배치'));
-        await tester.pumpAndSettle();
-      }
-      await tester.longPress(manage ? find.text('레시피').last : find.byKey(const ValueKey('channel-recipe')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('삭제'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-      await tester.pumpAndSettle();
-      expect(s.chat.roomId, 'chat');
-      expect(find.byType(Drawer), findsNothing);
-      expect(find.byKey(const ValueKey('draft')).hitTestable(), findsOneWidget);
-    });
-  }
-
-  testWidgets('the top menu keeps a changed space on conflict, then archives the current revision', (tester) async {
-    final hub = _Hub();
-    final s = await pumpApp(tester, const Size(410, 920), hub: hub);
+    hub.doc('videos')['posts'][0]['fields'] = {'summary': '첫 줄'};
+    final s = await pumpApp(tester, const Size(880, 900), hub: hub, theme: ThemeMode.dark);
     addTearDown(s.dispose);
     s.chat.openRoom('videos');
     await tester.pumpAndSettle();
-    Future<void> confirm() async {
-      await tester.tap(find.byTooltip('채널 메뉴'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('삭제'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('글과 대화는 보존'), findsOneWidget);
-    }
-
-    await confirm();
-    hub.doc('videos')['revision']++;
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.pumpAndSettle();
-    expect(s.chat.roomId, 'videos');
-    expect(hub.actions, isEmpty);
-    expect(find.textContaining('채널이 변경됐어요'), findsOneWidget);
-    await confirm();
-    await tester.tap(find.widgetWithText(FilledButton, '삭제'));
-    await tester.pumpAndSettle();
-    expect(hub.actions.single, {'archive': 'videos', 'revision': 2});
-    expect(s.chat.roomId, 'chat');
-    expect(s.boards.summary('videos'), isNull);
-  });
-
-  testWidgets('pin, schedule, hide, recover from management and request a new space', (tester) async {
-    final hub = _Hub();
-    final s = await pumpApp(tester, const Size(410, 920), hub: hub);
-    addTearDown(s.dispose);
-    Future<void> tap(Finder f) async {
-      await tester.tap(f);
-      await tester.pumpAndSettle();
-    }
-
-    await tap(find.byTooltip('메뉴'));
-    await tap(find.byKey(const ValueKey('space-space-week')));
-    await tap(find.byTooltip('채널 메뉴'));
-    await tap(find.text('배치 및 예약'));
-    await tap(find.text('맨 위에 고정'));
-    await tap(find.text('노출 예약'));
-    await tap(find.text('저장'));
-    expect(hub.actions.last['schedule']['days'], [1, 2, 3, 4, 5]);
-    s.chat.openRoom('chat');
-    await tester.pumpAndSettle();
-    expect(channelLinks(s).first.id, 'space-week');
-    await tap(find.byTooltip('메뉴'));
-    await tap(find.byKey(const ValueKey('space-space-week')));
-    expect(s.chat.roomId, 'space-week');
-    await tap(find.byTooltip('채널 메뉴'));
-    await tap(find.text('배치 및 예약'));
-    await tap(find.text('숨김'));
-    await tap(find.text('저장'));
-    expect(channelLinks(s).map((link) => link.id), isNot(contains('space-week')));
-    await tap(find.byTooltip('메뉴'));
-    expect(find.byKey(const ValueKey('space-space-week')), findsNothing);
-    await tap(find.byTooltip('채널 배치'));
-    expect(find.textContaining('숨김'), findsOneWidget);
-    await tap(find.text('만들기'));
-    await tester.enterText(find.byType(TextField).last, '다음 여행');
-    await tester.pump();
-    await tap(find.text('모도리에게 보내기'));
-    expect(hub.actions.last, {'room': 'chat', 'text': '채널 만들어줘. 다음 여행'});
-    expect(s.chat.roomId, 'chat');
+    expect(find.text('일정 미정'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('forum posts follow live document changes, navigate to threads and revert to the default list', (tester) async {
@@ -859,33 +681,15 @@ void main() {
     expect(find.byKey(const PageStorageKey('forum-recipe')), findsOneWidget);
     expect(find.byType(PostCards), findsNothing);
   });
-  testWidgets('forum is a single space, pinned and hidden as one channel', (tester) async {
+  testWidgets('forum is a single space in the list', (tester) async {
     final hub = _Hub()..docs.removeWhere((d) => !d['attached']);
     final s = await pumpApp(tester, const Size(410, 920), hub: hub);
     addTearDown(s.dispose);
-    Future<void> tap(Finder f) async {
-      await tester.tap(f);
-      await tester.pumpAndSettle();
-    }
-
-    await tap(find.byTooltip('메뉴'));
+    await tester.tap(find.byTooltip('메뉴'));
+    await tester.pumpAndSettle();
     expect(find.text('포럼 채널'), findsNothing);
     expect(find.text('레시피'), findsOneWidget);
-    await tap(find.byKey(const ValueKey('channel-recipe')));
-    await tap(find.byTooltip('채널 메뉴'));
-    await tap(find.text('배치 및 예약'));
-    await tap(find.text('맨 위에 고정'));
-    await tap(find.text('저장'));
-    expect(channelLinks(s).first.id, 'recipe');
-    expect(s.boards.pins.map((space) => space.id), contains('recipe'));
-    await tap(find.byTooltip('채널 메뉴'));
-    await tap(find.text('배치 및 예약'));
-    await tap(find.text('숨김'));
-    await tap(find.text('저장'));
-    await tap(find.byTooltip('메뉴'));
-    expect(find.byKey(const ValueKey('channel-recipe')), findsNothing);
-    await tap(find.byTooltip('채널 배치'));
-    expect(find.text('숨김'), findsOneWidget);
+    expect(channelLinks(s).where((link) => link.id == 'recipe'), hasLength(1));
   });
 
   testWidgets('recipe detail keeps its thread, interactions and live layout across folds', (tester) async {

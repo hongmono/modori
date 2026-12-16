@@ -29,12 +29,49 @@ fn default_size() -> usize {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "type", rename_all = "lowercase")]
 enum Rule {
-    Append { row: Vec<Cell> },
+    /// Adds a row. An object row gets an `id`, which the other rules look for.
+    Append { row: Row },
+    /// Changes the row whose `id` the button sends.
+    Update { set: BTreeMap<String, Cell> },
+    /// Removes the row whose `id` the button sends.
+    Delete {},
+    /// Hands the values to the assistant, which does what `prompt` says.
+    Ask { prompt: String },
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Row {
+    List(Vec<Cell>),
+    Object(BTreeMap<String, Cell>),
+}
+impl Rule {
+    fn valid(&self) -> bool {
+        let cell = |c: &Cell| match c {
+            Cell::Input { field, .. } => key(field),
+            _ => true,
+        };
+        let object = |m: &BTreeMap<String, Cell>| {
+            (1..=32).contains(&m.len()) && m.iter().all(|(k, c)| key(k) && k != "id" && cell(c))
+        };
+        match self {
+            Rule::Append {
+                row: Row::List(row),
+            } => (1..=32).contains(&row.len()) && row.iter().all(cell),
+            Rule::Append {
+                row: Row::Object(row),
+            }
+            | Rule::Update { set: row } => object(row),
+            Rule::Delete {} => true,
+            Rule::Ask { prompt } => !prompt.trim().is_empty() && prompt.len() <= 8000,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Cell {
     Constant(String),
+    Number(serde_json::Number),
+    Switch(bool),
     Input {
         field: String,
         #[serde(rename = "type")]
@@ -45,6 +82,8 @@ enum Cell {
 #[serde(rename_all = "lowercase")]
 enum Kind {
     Integer,
+    Number,
+    Boolean,
     Text,
 }
 
@@ -58,17 +97,17 @@ fn key(name: &str) -> bool {
 fn folders(c: &Config) -> [PathBuf; 2] {
     [c.dir.join("screens"), c.workspace().join("screens")]
 }
-fn load(dir: &Path, id: &str) -> Option<(Definition, [u8; 32])> {
+fn load(dir: &Path, id: &str) -> Result<(Definition, [u8; 32]), String> {
     if !key(id) || matches!(id, "chat" | "t3" | "__proto__") {
-        return None;
+        return Err("파일 이름은 영문·숫자·-·_ 80자 이하".into());
     }
     let path = dir.join(format!("{id}.json"));
-    let meta = path.symlink_metadata().ok()?;
-    if !meta.is_file() || meta.len() > 1048576 {
-        return None;
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Err("일반 파일이 아님".into());
     }
-    let raw = fs::read(path).ok()?;
-    let mut doc: Definition = serde_json::from_slice(&raw).ok()?;
+    let raw = files::read_limited(&path, 1048576)?;
+    let mut doc: Definition =
+        serde_json::from_slice(&raw).map_err(|e| format!("형식 오류: {e}"))?;
     doc.title = doc.title.trim().to_string();
     let mut ids = HashSet::new();
     if doc.id != id
@@ -82,22 +121,144 @@ fn load(dir: &Path, id: &str) -> Option<(Definition, [u8; 32])> {
             .iter()
             .all(|c| key(&c.id) && key(&c.component) && ids.insert(c.id.as_str()))
         || !ids.contains("root")
-        || !doc.actions.iter().all(|(name, Rule::Append { row })| {
-            key(name)
-                && (1..=32).contains(&row.len())
-                && row.iter().all(|cell| match cell {
-                    Cell::Constant(_) => true,
-                    Cell::Input { field, .. } => key(field),
-                })
-        })
+        || !doc
+            .actions
+            .iter()
+            .all(|(name, rule)| key(name) && rule.valid())
     {
+        return Err("id는 파일 이름과, root는 \"root\"와 같아야 하고 컴포넌트 id는 겹치지 않아야 하며 actions 규칙이 맞아야 함".into());
+    }
+    Ok((doc, Sha256::digest(&raw).into()))
+}
+const COMPONENTS: &[&str] = &[
+    "Heading",
+    "Text",
+    "Table",
+    "BarChart",
+    "LineChart",
+    "PieChart",
+    "Progress",
+    "Checklist",
+    "KeyValue",
+    "Divider",
+    "Column",
+    "Row",
+    "List",
+    "Card",
+    "Tabs",
+    "ButtonGroup",
+    "Reveal",
+    "Button",
+    "TextField",
+    "Select",
+    "ChoicePicker",
+    "Toggle",
+    "Date",
+    "Tag",
+    "Badge",
+    "Empty",
+    "Image",
+    "Gallery",
+];
+/// Mistakes that still open a screen, but not the one that was meant.
+fn lint(doc: &Definition) -> Vec<String> {
+    let ids: HashSet<_> = doc.components.iter().map(|c| c.id.as_str()).collect();
+    let mut out = vec![];
+    for c in &doc.components {
+        if !COMPONENTS.contains(&c.component.as_str()) {
+            out.push(format!("`{}`의 component `{}`는 없음", c.id, c.component))
+        }
+        let v = serde_json::to_value(c).unwrap_or_default();
+        let children = match &v["children"] {
+            V::Null => vec![],
+            V::Array(list) => list.iter().map(s).collect(),
+            template => {
+                if !template["path"].is_string() {
+                    out.push(format!(
+                        "`{}`의 children은 id 배열이거나 {{\"componentId\",\"path\"}}",
+                        c.id
+                    ))
+                }
+                vec![s(&template["componentId"])]
+            }
+        };
+        for child in children {
+            if !ids.contains(child) {
+                out.push(format!("`{}`의 children에 없는 id `{child}`", c.id))
+            }
+        }
+        if let Some(name) = v["action"]["event"]["name"].as_str() {
+            if !doc.actions.contains_key(name) {
+                out.push(format!(
+                    "`{}`가 부르는 동작 `{name}`이 actions에 없음",
+                    c.id
+                ))
+            }
+        } else if v.get("action").is_some() {
+            out.push(format!(
+                "`{}`의 action은 {{\"event\":{{\"name\",\"context\"}}}} 형식",
+                c.id
+            ))
+        }
+    }
+    out
+}
+/// Screens of the working folder that do not open, or not as meant.
+pub(super) fn problems(c: &Config) -> Vec<String> {
+    let mut out = vec![];
+    for (id, _) in files::json_files(&c.workspace().join("screens"), 200) {
+        let mut list = match load(&c.workspace().join("screens"), &id) {
+            Ok((doc, _)) => lint(&doc),
+            Err(why) => vec![why],
+        };
+        if let Some(Err(why)) = kept(c, &id) {
+            out.push(format!("data/{id}.json: {why}"))
+        }
+        list.truncate(8);
+        out.extend(
+            list.into_iter()
+                .map(|why| format!("screens/{id}.json: {why}")),
+        );
+    }
+    out
+}
+/// Values and rows of a screen, kept beside the working folder's other data so
+/// that the assistant and its programs can read and change them.
+fn kept(c: &Config, id: &str) -> Option<Result<Map<String, V>, String>> {
+    let path = data::file(c, id);
+    if matches!(id, "tasks" | "usage") || !path.is_file() {
         return None;
     }
-    Some((doc, Sha256::digest(&raw).into()))
+    Some(files::read_limited(&path, 4 * 1048576).and_then(|raw| {
+        match serde_json::from_slice(&raw) {
+            Ok(V::Object(map)) if map.get("rows").is_none_or(V::is_array) => Ok(map),
+            Ok(_) => Err("{\"rows\":[...]} 형식의 객체여야 함".into()),
+            Err(e) => Err(format!("형식 오류: {e}")),
+        }
+    }))
 }
 
 fn value(input: &V, kind: &Kind) -> Result<V> {
     match kind {
+        Kind::Boolean => match input {
+            V::Bool(on) => Ok(json!(on)),
+            V::String(text) if matches!(text.as_str(), "true" | "false") => {
+                Ok(json!(text == "true"))
+            }
+            _ => Err(fail(400, "invalid action")),
+        },
+        Kind::Number => {
+            let number = input
+                .as_f64()
+                .or_else(|| s(input).trim().parse::<f64>().ok())
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| fail(400, "invalid action"))?;
+            Ok(if number.fract() == 0. && number.abs() < 1e15 {
+                json!(number as i64)
+            } else {
+                json!(number)
+            })
+        }
         Kind::Text => {
             label(input, 500)?;
             Ok(input.clone())
@@ -130,7 +291,7 @@ impl Store {
                     .flatten()
                     .filter_map(move |entry| {
                         let name = entry.ok()?.file_name();
-                        load(&dir, name.to_str()?.strip_suffix(".json")?)
+                        load(&dir, name.to_str()?.strip_suffix(".json")?).ok()
                     })
                     .collect::<Vec<_>>()
             })
@@ -145,7 +306,13 @@ impl Store {
         screens
     }
     pub(super) fn screen_signatures(&self) -> Hashes {
-        self.definitions().map(|(d, h)| (d.id, h)).collect()
+        self.definitions()
+            .map(|(d, h)| {
+                let data = fs::read(data::file(&self.c, &d.id)).unwrap_or_default();
+                let hash = Sha256::new().chain_update(h).chain_update(data).finalize();
+                (d.id, hash.into())
+            })
+            .collect()
     }
     pub(super) fn poll_screens(&mut self) -> Result<()> {
         let next = self.screen_signatures();
@@ -162,16 +329,37 @@ impl Store {
         self.screen_hashes = next;
         Ok(())
     }
-    fn definition(&self, id: &str) -> Result<Definition> {
+    /// The screen, and whether it belongs to the hub folder instead of the
+    /// assistant's.
+    fn definition(&self, id: &str) -> Result<(Definition, bool)> {
         folders(&self.c)
             .iter()
-            .find_map(|dir| load(dir, id))
-            .map(|(d, _)| d)
+            .zip([true, false])
+            .find_map(|(dir, hub)| Some((load(dir, id).ok()?.0, hub)))
             .ok_or_else(|| fail(404, "not found"))
     }
+    fn added_rows(&self, id: &str, limit: i64, start: i64) -> Result<Vec<V>> {
+        if self.scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='screen_rows'",
+            [],
+        )? == 0
+        {
+            return Ok(vec![]);
+        }
+        self.rows(
+            "SELECT payload FROM screen_rows WHERE screen=? ORDER BY seq LIMIT ? OFFSET ?",
+            params![id, limit, start],
+        )?
+        .iter()
+        .map(|row| Ok(serde_json::from_str(s(&row["payload"]))?))
+        .collect()
+    }
     pub(super) fn screen_page(&self, id: &str, cursor: &str) -> Result<V> {
-        let mut doc = self.definition(id)?;
+        let (mut doc, hub) = self.definition(id)?;
         let invalid = || fail(400, "invalid cursor");
+        let file = if hub { None } else { kept(&self.c, id) }.and_then(Result::ok);
+        let own = file.as_ref().is_some_and(|f| f.contains_key("rows"));
+        doc.data.extend(file.unwrap_or_default());
         let offset = cursor.parse::<usize>().map_err(|_| invalid())?;
         if cursor.len() > 9 || cursor != offset.to_string() {
             return Err(invalid());
@@ -186,19 +374,9 @@ impl Store {
             .take(size + 1)
             .cloned()
             .collect();
-        if rows.len() <= size
-            && self.scalar(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='screen_rows'",
-                [],
-            )? != 0
-        {
+        if rows.len() <= size && !own {
             let start = offset.saturating_sub(seed_rows.map_or(0, Vec::len));
-            for row in self.rows(
-                "SELECT payload FROM screen_rows WHERE screen=? ORDER BY seq LIMIT ? OFFSET ?",
-                params![id, (size + 1 - rows.len()) as i64, start as i64],
-            )? {
-                rows.push(serde_json::from_str(s(&row["payload"]))?)
-            }
+            rows.extend(self.added_rows(id, (size + 1 - rows.len()) as i64, start as i64)?);
         }
         if offset > 0 {
             if rows.is_empty() {
@@ -216,33 +394,105 @@ impl Store {
         )
     }
     pub(super) fn screen_action(&self, id: &str, body: &V) -> Result<V> {
-        let doc = self.definition(id)?;
+        let (doc, hub) = self.definition(id)?;
         let invalid = || fail(400, "invalid action");
         check(body.is_object(), 400)?;
         let ScreenAction { action, values } =
             serde_json::from_value(body.clone()).map_err(|_| invalid())?;
-        let Rule::Append { row } = doc.actions.get(&action).ok_or_else(invalid)?;
+        let rule = doc.actions.get(&action).ok_or_else(invalid)?;
         let mut used = HashSet::new();
-        let mut output = vec![];
-        for cell in row {
-            output.push(match cell {
+        let mut cell = |cell: &Cell| -> Result<V> {
+            Ok(match cell {
                 Cell::Constant(text) => json!(text),
+                Cell::Number(n) => json!(n),
+                Cell::Switch(on) => json!(on),
                 Cell::Input { field, kind } => {
-                    used.insert(field);
+                    used.insert(field.clone());
                     value(values.get(field).ok_or_else(invalid)?, kind)?
                 }
+            })
+        };
+        let mut object = |cells: &BTreeMap<String, Cell>| -> Result<Map<String, V>> {
+            cells
+                .iter()
+                .map(|(k, c)| Ok((k.clone(), cell(c)?)))
+                .collect()
+        };
+        if let Rule::Ask { prompt } = rule {
+            check(
+                values.len() <= 32
+                    && values
+                        .iter()
+                        .all(|(k, v)| key(k) && v.to_string().len() <= 8000),
+                400,
+            )?;
+            self.emit("engine", json!({"kind":"screen","screenId":id,"title":doc.title,"action":action,"channelId":"chat",
+                "text":prompt,"values":values,"timestamp":now(),"wake":true}))?;
+            return Ok(json!({"ok":true}));
+        }
+        let change = match rule {
+            Rule::Append {
+                row: Row::List(row),
+            } => V::Array(row.iter().map(&mut cell).collect::<Result<_>>()?),
+            Rule::Append {
+                row: Row::Object(row),
+            } => {
+                let mut row = object(row)?;
+                row.insert("id".into(), json!(uid()));
+                V::Object(row)
+            }
+            Rule::Update { set } => V::Object(object(set)?),
+            _ => V::Null,
+        };
+        let target = matches!(rule, Rule::Update { .. } | Rule::Delete {}).then(|| &values["id"]);
+        check(target.is_none_or(|v| v.is_string() || v.is_number()), 400)?;
+        check(
+            used.len() + usize::from(target.is_some() && !used.contains("id")) == values.len(),
+            400,
+        )?;
+        if hub {
+            check(matches!(rule, Rule::Append { .. }), 400)?;
+            return self.transactionally(|| {
+                self.execute_batch("CREATE TABLE IF NOT EXISTS screen_rows(seq INTEGER PRIMARY KEY, screen TEXT NOT NULL, payload TEXT NOT NULL);
+                    CREATE INDEX IF NOT EXISTS screen_rows_page ON screen_rows(screen,seq)")?;
+                self.execute(
+                    "INSERT INTO screen_rows(screen,payload) VALUES(?,?)",
+                    params![id, change],
+                )?;
+                self.change(id, "space.updated")?;
+                Ok(json!({"ok":true}))
             });
         }
-        check(used.len() == values.len(), 400)?;
-        self.transactionally(|| {
-            self.execute_batch("CREATE TABLE IF NOT EXISTS screen_rows(seq INTEGER PRIMARY KEY, screen TEXT NOT NULL, payload TEXT NOT NULL);
-                CREATE INDEX IF NOT EXISTS screen_rows_page ON screen_rows(screen,seq)")?;
-            self.execute(
-                "INSERT INTO screen_rows(screen,payload) VALUES(?,?)",
-                params![id, V::Array(output)],
-            )?;
-            self.change(id, "space.updated")?;
-            Ok(json!({"ok":true}))
-        })
+        let mut data = match kept(&self.c, id) {
+            Some(Ok(data)) => data,
+            // The assistant may be in the middle of writing it.
+            Some(Err(_)) => return Err(fail(409, "data file is not readable")),
+            None => Map::new(),
+        };
+        // The first change copies what the screen shows now, with rows that an
+        // earlier hub kept in its database.
+        if !data.contains_key("rows") {
+            let mut rows = items(doc.data.get("rows").unwrap_or(&V::Null)).to_vec();
+            rows.extend(self.added_rows(id, -1, 0)?);
+            data.insert("rows".into(), json!(rows));
+        }
+        let rows = data["rows"].as_array_mut().ok_or_else(invalid)?;
+        if let Some(target) = target {
+            let at = rows
+                .iter()
+                .position(|r| r["id"] == *target)
+                .ok_or_else(|| fail(409, "row is gone"))?;
+            if matches!(rule, Rule::Delete {}) {
+                rows.remove(at);
+            } else {
+                merge(&mut rows[at], change);
+            }
+        } else {
+            check(rows.len() < 5000, 409)?;
+            rows.push(change);
+        }
+        atomic(&data::file(&self.c, id), &serde_json::to_vec_pretty(&data)?)?;
+        self.change(id, "space.updated")?;
+        Ok(json!({"ok":true}))
     }
 }

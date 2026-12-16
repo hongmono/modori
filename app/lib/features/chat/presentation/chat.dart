@@ -19,6 +19,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/reveal.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
@@ -33,6 +34,7 @@ import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
+import 'package:modori/features/settings/presentation/settings.dart' show showSettings;
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
@@ -276,7 +278,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
 
   final _viewport = GlobalKey();
   final _tiles = <int, GlobalKey>{};
-  double _topInset = 0;
+  double _topInset = 0, _underlay = 0;
+  // The list scrolls under the header and the composer.
+  EdgeInsets _covered() => EdgeInsets.only(top: _topInset, bottom: _underlay);
   bool _measuring = false;
 
   // ListView prebuilds offscreen children. Only acknowledge tiles that actually
@@ -612,7 +616,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                 builder: (context, viewport) {
                   // The Column already laid out the footer, including a multiline draft, quote and files.
                   // Paint through that exact height, while keeping the same scroll limits and hit area.
-                  final underlay = s.chat.alerts
+                  final underlay = _underlay = s.chat.alerts
                       ? 0.0
                       : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight);
                   final children = _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList();
@@ -630,12 +634,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                         // message, so changing it never moves what is on screen.
                         child: AnimatedBuilder(
                           animation: motion,
-                          builder: (_, _) => ListView(
-                            key: PageStorageKey(s.chat.roomId),
-                            controller: _scroll,
-                            reverse: !s.chat.alerts,
-                            padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
-                            children: children,
+                          builder: (_, _) => CoveredEdges(
+                            covered: _covered,
+                            child: ListView(
+                              key: PageStorageKey(s.chat.roomId),
+                              controller: _scroll,
+                              reverse: !s.chat.alerts,
+                              padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
+                              children: children,
+                            ),
                           ),
                         ),
                       ),
@@ -1081,6 +1088,15 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final d = state.dashboard;
+    // A phone that was never connected shows an empty chat. This is its way to the address.
+    if (state.serverUrl.isEmpty) {
+      return TextButton.icon(
+        key: const ValueKey('enter-hub-address'),
+        onPressed: () => showSettings(context),
+        icon: const Icon(Symbols.dns, size: 18),
+        label: const Text('허브 주소 넣고 시작하기'),
+      );
+    }
     final text = state.error != null || state.chat.chatError != null
         ? '${context.assistant.name} 허브 연결 안 됨'
         : d == null

@@ -13,16 +13,13 @@ abstract class Space with _$Space {
   const factory Space({
     required String id,
     required String title,
-    required String placement,
     required int revision,
     required int contentVersion,
     @Default(false) bool forum,
     @Default(false) bool attached,
-    @Default(false) bool visible,
     @JsonKey(name: 'refreshFailed', defaultValue: false) required bool failed,
     @JsonKey(fromJson: _attempt) required DateTime? lastAttempt,
     @JsonKey(readValue: _htmlVersion) required int? htmlVersion,
-    required Json? schedule,
     required Json? screen,
     required Json? data,
     @Default([]) List<Json> posts,
@@ -31,11 +28,8 @@ abstract class Space with _$Space {
     required Json? summary,
   }) = _Space;
   factory Space.fromJson(Map<String, dynamic> json) => _$SpaceFromJson(json);
-  bool get pinned => placement == 'pinned';
   bool matches(Space other) => id == other.id && revision == other.revision && contentVersion == other.contentVersion;
 }
-
-
 
 abstract interface class HtmlApi {
   Future<String> html(String id, int version);
@@ -44,9 +38,7 @@ abstract interface class HtmlApi {
 abstract interface class SpaceApi {
   Future<List<Space>> spaces();
   Future<Space> space(String id);
-  Future<void> archiveSpace(String id, int revision);
   Future<Space> updateSpace(String id, String command, Json data);
-
 }
 
 abstract interface class NavigationApi {

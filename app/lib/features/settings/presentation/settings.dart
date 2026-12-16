@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:modori/features/chat/presentation/character.dart';
 
 import 'profile.dart';
@@ -9,10 +11,12 @@ import 'package:modori/features/library/presentation/library.dart';
 
 import '../data/hub_address.dart';
 import 'server_update.dart';
-import 'extensions.dart';
+import 'feature_switch.dart';
 import 'home_widgets.dart';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/assistant.dart';
@@ -45,10 +49,16 @@ Future<void> showSettings(BuildContext context) {
 typedef _Item = ({String label, Widget row});
 
 class SettingsSheet extends ConsumerStatefulWidget {
-  const SettingsSheet({super.key, this.sponsor = sponsorUrl});
+  const SettingsSheet({super.key, this.sponsor = sponsorUrl, this.privacy = privacyUrl, this.relay = pushRelay});
 
   /// Page that supports the developer, from branding.json. Empty hides the row.
   final String sponsor;
+
+  /// What the operator of this build receives, from branding.json. Empty hides the row.
+  final String privacy;
+
+  /// Server that wakes the phone, from branding.json. Empty means this build uses none.
+  final String relay;
 
   @override
   ConsumerState<SettingsSheet> createState() => _SettingsSheetState();
@@ -60,6 +70,44 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   String? _probe;
   String _query = '';
 
+  /// What the phone says about its registration with the relay. See PushRelay.state.
+  String? _relay;
+  Timer? _relayAgain;
+
+  bool get _usesRelay => widget.relay.isNotEmpty && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _checkRelay() async {
+    if (!_usesRelay) return;
+    String? state;
+    try {
+      state = await const MethodChannel('modori/alerts').invokeMethod<String>('relay');
+    } on PlatformException {
+      // The row then says only what is sent.
+    } on MissingPluginException {
+      // Same.
+    }
+    if (!mounted) return;
+    setState(() => _relay = state);
+    // The phone registers in the background, usually within seconds.
+    _relayAgain?.cancel();
+    if (state == 'unregistered') _relayAgain = Timer(const Duration(seconds: 5), _checkRelay);
+  }
+
+  String? get _relayProblem => switch (_relay) {
+    null || 'off' || 'ok' => null,
+    'offline' => '허브에 닿지 않아 알림 상태를 확인하지 못했어요.',
+    'unsupported' => '이 허브는 앱이 꺼져 있을 때의 알림을 아직 지원하지 않아요. 허브를 업데이트해 주세요.',
+    'unregistered' || 'expired' => '폰을 등록하고 있어요. 계속 이렇게 보이면 알림을 껐다 켜 주세요.',
+    'limit' => '오늘 보낼 수 있는 알림을 다 썼어요. 한국 시각 오전 9시부터 다시 와요.',
+    _ => '알림 서버에 닿지 않아 알림이 늦을 수 있어요. 대화는 그대로 쓸 수 있어요.',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_checkRelay());
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -68,6 +116,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   @override
   void dispose() {
+    _relayAgain?.cancel();
     _url?.dispose();
     super.dispose();
   }
@@ -83,6 +132,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     try {
       await s.connectServer(url);
       if (mounted) setState(() => _probe = '연결됨');
+      unawaited(_checkRelay());
     } catch (e) {
       if (mounted) setState(() => _probe = '연결 안 됨');
     }
@@ -275,9 +325,32 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   : isMac
                   ? '시스템 설정에서 $product 앱의 알림 권한을 확인해 주세요.'
                   : '알림이 꺼져 있어요. 안드로이드 알림 권한을 확인해 주세요.',
-              trailing: ios ? null : Switch(value: s.settings.notifications, onChanged: s.settings.setNotifications),
+              trailing: ios
+                  ? null
+                  : Switch(
+                      value: s.settings.notifications,
+                      onChanged: (on) => s.settings.setNotifications(on).then((_) => _checkRelay()),
+                    ),
             ),
           ),
+          if (_usesRelay && _relay != 'direct')
+            (
+              label: '알림 전달 서버 개인 정보',
+              row: _Row(
+                key: const ValueKey('settings-relay'),
+                icon: Symbols.cell_tower,
+                label: '알림이 오는 길',
+                sub:
+                    '앱이 꺼져 있을 때는 새 소식이 있다는 신호만 ${Uri.parse(widget.relay).host}과 Google을 거쳐 와요. '
+                    '메시지 내용, 제목, 이름은 보내지 않아요.',
+                below: _relayProblem == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(_relayProblem!, style: t.bodySmall!.copyWith(color: p.text)),
+                      ),
+              ),
+            ),
           if (!ios)
             (
               label: '알림 미리보기 내용',
@@ -292,9 +365,21 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         null,
       ),
       (
-        '채널',
+        '기능',
         [
-          (label: '채널 관리', row: _Row(icon: Symbols.extension, label: '채널 관리', chevron: true, onTap: () => page(const ExtensionsScreen()))),
+          for (final feature in context.assistant.features)
+            (
+              label: '${feature.name} 켜기 끄기',
+              row: _Row(
+                icon: switch (feature.id) {
+                  'usage' => Symbols.monitoring,
+                  'library' => Symbols.calendar_month,
+                  _ => Symbols.extension,
+                },
+                label: feature.name,
+                trailing: FeatureSwitch(feature.id, feature.on),
+              ),
+            ),
           if (Theme.of(context).platform == TargetPlatform.android)
             (
               label: '홈 화면 위젯 추가',
@@ -419,6 +504,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               trailing: up.action == null ? null : Text(up.action!, style: muted.copyWith(color: p.link)),
             ),
           ),
+          if (widget.privacy.isNotEmpty)
+            (
+              label: '개인정보 안내 처리 방침',
+              row: _Row(
+                key: const ValueKey('settings-privacy'),
+                icon: Symbols.policy,
+                label: '개인정보 안내',
+                trailing: Icon(Symbols.open_in_new, size: 20, color: p.textMuted),
+                onTap: () => openLink(widget.privacy),
+              ),
+            ),
           if (!ios && widget.sponsor.isNotEmpty)
             (
               label: '개발자 후원하기',
@@ -435,7 +531,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       ),
     ];
 
-    const order = ['비서', '모양', '대화', '알림', '채널', '남은 사용량', '허브 연결', '앱 정보'];
+    // Nothing else works before the address is there.
+    final order = [if (s.serverUrl.isEmpty) '허브 연결', '비서', '모양', '대화', '알림', '기능', '남은 사용량', '허브 연결', '앱 정보'];
     groups.sort((a, b) => order.indexOf(a.$1).compareTo(order.indexOf(b.$1)));
     final q = _query.trim().toLowerCase();
     final shown = [

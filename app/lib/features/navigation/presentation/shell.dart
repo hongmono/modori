@@ -28,7 +28,7 @@ import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/screens/channel_screen.dart';
 import 'package:modori/features/spaces/presentation/post_detail.dart';
-import 'package:modori/features/spaces/presentation/space_settings.dart';
+import 'package:modori/features/navigation/presentation/channel_menu.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/spaces/presentation/spaces.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
@@ -449,7 +449,7 @@ class _MacToolbar extends StatelessWidget {
     final space = state.boards.summary(state.chat.room?.forum ?? state.chat.roomId);
     // The assistant's own conversation shows its face instead of a name.
     final title = state.tab == AppTab.tasks
-        ? '작업'
+        ? context.assistant.tasksTitle
         : state.chat.roomId == 'chat'
         ? ''
         : state.chat.alerts
@@ -486,7 +486,7 @@ class _MacToolbar extends StatelessWidget {
                         icon: Icon(state.boards.spaceChat ? Symbols.dashboard : Symbols.chat_bubble),
                         onPressed: () => state.boards.showSpaceChat(!state.boards.spaceChat),
                       ),
-                    if (!space.attached || space.forum || space.htmlVersion != null) SpaceMenuButton(space),
+                    if (!space.attached || space.forum || space.htmlVersion != null) ChannelMenuButton(space.id),
                   ],
                 ],
               ));

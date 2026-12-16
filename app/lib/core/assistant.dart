@@ -20,6 +20,7 @@ class Assistant {
     this.hiddenSpaces = const {},
     this.channels = const {},
     this.spaces = const {},
+    this.deletes = false,
   });
 
   // Bundled settings are only used before discovery or by legacy hubs.
@@ -30,6 +31,9 @@ class Assistant {
   final Color? color;
   final Set<String>? extensions;
   final List<Map<String, dynamic>> registry;
+
+  /// The hub can delete any channel and bring it back, and its order holds every channel.
+  final bool deletes;
   final Set<String> hiddenSpaces, hiddenCommands;
   bool hasSpace(String? id) => id != null && !hiddenSpaces.contains(id) && (supports('spaces') || spaces.contains(id));
   final Set<String> channels, spaces;
@@ -63,16 +67,40 @@ class Assistant {
       supports('t3') ||
       supports('sessions');
 
-  /// The alerts feed has its own row too. Its name is what the owner called it.
-  bool get alerts => hasChannel('alerts');
-  String get alertsTitle {
+  Map? _surface(bool Function(Map) test) {
     for (final entry in registry) {
       for (final item in entry['surfaces'] as List? ?? const []) {
-        if (item case {'id': 'alerts', 'title': String title}) return title;
+        if (item is Map && test(item)) return item;
       }
     }
-    return '알림';
+    return null;
   }
+
+  Map? get _tasks => _surface((s) => s['kind'] == 'tasks');
+  String get tasksId => _tasks?['id'] ?? 'tasks';
+
+  /// What the owner called it. Earlier hubs send a longer name that no row ever showed.
+  String get tasksTitle => deletes ? (_tasks?['title'] ?? '작업') : '작업';
+
+  bool get alerts => hasChannel('alerts');
+  String get alertsTitle => _surface((s) => s['id'] == 'alerts')?['title'] ?? '알림';
+
+  /// What can be turned on and off without being a channel. Settings lists these.
+  List<({String id, String name, bool on})> get features => [
+    for (final e in registry)
+      if (!const {'spaces', 'approvals', 'watchers'}.contains(e['id']) &&
+          e['enabled'] is bool &&
+          [for (final key in e['surfaces'] is List ? const ['surfaces'] : const ['channels', 'spaces']) ...e[key] as List? ?? const []].isEmpty)
+        (
+          id: e['id'],
+          name: switch (e['id']) {
+            'usage' => 'AI 사용량',
+            'library' => '자동으로 하는 일과 기억',
+            _ => e['name']?.toString() ?? e['id'],
+          },
+          on: e['enabled'],
+        ),
+  ];
 
   bool get library => supports('library');
   bool get hasSpaces => supports('spaces') || spaces.isNotEmpty;
@@ -90,7 +118,7 @@ class Assistant {
     return HubImage(value);
   }
 
-  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry) {
+  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false}) {
     Set<String> ids(Object? values) => {
       if (values is List)
         for (final item in values)
@@ -157,6 +185,7 @@ class Assistant {
       extensions: registry == null ? null : extensions,
       channels: channels,
       spaces: spaces,
+      deletes: deletes,
     );
   }
 }

@@ -22,6 +22,18 @@ CREATE TABLE IF NOT EXISTS space_html(
 CREATE TABLE IF NOT EXISTS post_details(id TEXT PRIMARY KEY, data TEXT NOT NULL,state TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS post_meta(id TEXT PRIMARY KEY, meta TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, type TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
+-- One sealed handle per phone for the push relay. A dead one is kept so the app learns to replace it.
+CREATE TABLE IF NOT EXISTS push_handles(
+  device TEXT PRIMARY KEY, handle TEXT NOT NULL, dead INTEGER NOT NULL DEFAULT 0,
+  problem TEXT, quietProblem TEXT, at TEXT, node TEXT
+);
+-- The phone (Tailscale node) of each app that an extension pushes to.
+CREATE TABLE IF NOT EXISTS push_direct(device TEXT PRIMARY KEY, node TEXT NOT NULL);
+-- What the hub last applied from the files of the working folder.
+CREATE TABLE IF NOT EXISTS file_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS file_posts(id TEXT PRIMARY KEY, forum TEXT NOT NULL, file TEXT NOT NULL, hash TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0);
+-- Rooms whose file is gone. Their messages are kept.
+CREATE TABLE IF NOT EXISTS hidden_rooms(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS snapshot (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS character_rigs(
   assistant TEXT NOT NULL, slot TEXT NOT NULL, id TEXT UNIQUE NOT NULL,

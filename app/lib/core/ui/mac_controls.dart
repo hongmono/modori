@@ -9,7 +9,7 @@ bool get isDesktop => isMac || defaultTargetPlatform == TargetPlatform.windows |
 String shortcutHint(String label, String key) => !isDesktop ? label : '$label  ${isMac ? "⌘" : "Ctrl+"}$key';
 bool get isMac => defaultTargetPlatform == TargetPlatform.macOS;
 
-Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, IconData)> items, {Widget? header}) {
+Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, IconData)> items, {Widget? header, Set<String> danger = const {}}) {
   final bounds = Overlay.of(context).context.findRenderObject()! as RenderBox;
   return showMenu<String>(
     context: context,
@@ -23,9 +23,12 @@ Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, I
           height: 34,
           child: Row(
             children: [
-              Icon(icon, size: 17, color: value == 'archive' ? context.palette.danger : null),
+              Icon(icon, size: 17, color: value == 'archive' || danger.contains(value) ? context.palette.danger : null),
               const SizedBox(width: 10),
-              Text(label, style: Theme.of(context).textTheme.bodyMedium),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: danger.contains(value) ? context.palette.danger : null),
+              ),
             ],
           ),
         ),

@@ -15,8 +15,12 @@ fn main() {
         ("color", "BRAND_COLOR"),
         ("hubReleases", "BRAND_HUB_RELEASES"),
         ("hubUpdateKey", "BRAND_HUB_UPDATE_KEY"),
+        ("pushRelay", "BRAND_PUSH_RELAY"),
     ] {
-        let value = brand[field].as_str().unwrap_or_default();
+        let mut value = brand[field].as_str().unwrap_or_default();
+        if field == "pushRelay" {
+            value = value.trim_end_matches('/');
+        }
         let ok = match field {
             "slug" => {
                 value.starts_with(|c: char| c.is_ascii_lowercase())
@@ -54,6 +58,16 @@ fn main() {
                             && value.bytes().all(|b| {
                                 b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
                             })))
+            }
+            // Empty: phones are never woken from here.
+            "pushRelay" => {
+                value.is_empty()
+                    || value.strip_prefix("https://").is_some_and(|host| {
+                        !host.is_empty()
+                            && host.bytes().all(|b| {
+                                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':')
+                            })
+                    })
             }
             _ => (1..=60).contains(&value.chars().count()) && !value.contains(['"', '\\']),
         };
