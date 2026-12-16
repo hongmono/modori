@@ -249,27 +249,38 @@ fn service(start: bool) -> Result<()> {
 fn service(start: bool) -> Result<()> {
     let label = service_label()?;
     if start {
-        let user = run("whoami", &[])?;
-        let user = user.trim().replace('&', "&amp;").replace('<', "&lt;");
+        // The number of the account, because its name arrives in the local code page. Git also has a whoami.
+        let whoami = PathBuf::from(env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()))
+            .join("System32/whoami.exe");
+        let user = run(&whoami.to_string_lossy(), &["/user", "/fo", "csv", "/nh"])?;
+        let user = user
+            .split('"')
+            .find(|part| part.starts_with("S-1-"))
+            .ok_or(Issue::Service)?;
         let path = bin()?
             .to_string_lossy()
             .replace('&', "&amp;")
             .replace('<', "&lt;");
         let xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
+            r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <Triggers><LogonTrigger><UserId>{user}</UserId></LogonTrigger></Triggers>
 <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
 <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>
 <Actions Context="Author"><Exec><Command>{path}</Command><Arguments>serve</Arguments></Exec></Actions></Task>"#
         );
-        atomic(&unit()?, xml.as_bytes())?;
+        // schtasks refuses a file that says UTF-8, and guesses wrongly without a mark.
+        let text: Vec<u8> = std::iter::once(0xFEFF)
+            .chain(xml.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        atomic(&unit()?, &text)?;
         run(
             "schtasks",
             &["/Create", "/TN", &label, "/XML", &unit()?.to_string_lossy()],
         )?;
         run("schtasks", &["/Run", "/TN", &label])?;
-    } else {
+    } else if run("schtasks", &["/Query", "/TN", &label]).is_ok() {
         let _ = run("schtasks", &["/End", "/TN", &label]);
         run("schtasks", &["/Delete", "/TN", &label, "/F"])?;
     }
@@ -446,6 +457,13 @@ fn available() -> Result<()> {
     Ok(())
 }
 
+/// What went wrong first matters more than what its cleanup could not do.
+fn undone(result: Result<()>) {
+    if let Err(err) = result {
+        eprintln!("Cleanup did not finish: {err:#}");
+    }
+}
+
 async fn start(marker: &Path, state: &mut V) -> Result<()> {
     validate_files(state)?;
     let route = &state["route"];
@@ -499,7 +517,7 @@ async fn start(marker: &Path, state: &mut V) -> Result<()> {
     }
     .await;
     if result.is_err() && !running {
-        stop(marker, state).await?;
+        undone(stop(marker, state).await);
     }
     result
 }
@@ -571,7 +589,7 @@ async fn install(marker: &Path) -> Result<V> {
         return Err(err);
     }
     if let Err(err) = start(marker, &mut state).await {
-        remove_install(marker).await?;
+        undone(remove_install(marker).await);
         return Err(err);
     }
     Ok(json!({"url":address(&state),"engine":choice}))
