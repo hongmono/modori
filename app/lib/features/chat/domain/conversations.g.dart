@@ -1,0 +1,75 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'conversations.dart';
+
+// **************************************************************************
+// JsonSerializableGenerator
+// **************************************************************************
+
+_Room _$RoomFromJson(Map<String, dynamic> json) => _Room(
+  id: json['id'] as String,
+  title: json['title'] as String,
+  forum: json['forum'] as String?,
+  version: json['version'] as String?,
+  tags: (json['tags'] as List<dynamic>).map((e) => e as String).toList(),
+  readOnly: json['readOnly'] as bool? ?? false,
+  activity: (json['activity'] as num?)?.toInt() ?? 0,
+  status: _status(json, 'status') as String?,
+  lastReply: (json['lastReply'] as num?)?.toInt() ?? 0,
+  readSeq: (json['readSeq'] as num?)?.toInt(),
+  unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+);
+
+_Channel _$ChannelFromJson(Map<String, dynamic> json) => _Channel(
+  json['id'] as String,
+  json['title'] as String,
+  isForum: _forum(json['kind'] as String?),
+);
+
+_RoomDirectory _$RoomDirectoryFromJson(Map<String, dynamic> json) =>
+    _RoomDirectory(
+      (json['rooms'] as List<dynamic>)
+          .map((e) => Room.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      (_readChannels(json, 'channels') as List<dynamic>)
+          .map((e) => Channel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+
+_ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(
+  seq: (json['seq'] as num).toInt(),
+  id: json['id'] as String,
+  room: json['channelId'] as String,
+  text: json['text'] as String,
+  author: json['author'] as String,
+  at: DateTime.parse(json['timestamp'] as String),
+  delivered: _delivered(json['deliveredAt']),
+  edited: json['edited'] as bool? ?? false,
+  closed: json['closed'] as bool? ?? false,
+  question: json['question'] as Map<String, dynamic>?,
+  login: json['login'] as Map<String, dynamic>?,
+  answer: json['answer'] as String?,
+  replyTo: json['replyTo'] as String?,
+  replyPreview: json['replyPreview'] as String?,
+  ownerReactions:
+      (json['ownerReactions'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const [],
+  reactions: (json['reactions'] as List<dynamic>)
+      .map((e) => e as String)
+      .toList(),
+  files: (json['attachments'] as List<dynamic>)
+      .map((e) => e as Map<String, dynamic>)
+      .toList(),
+  blocks:
+      (json['blocks'] as List<dynamic>?)
+          ?.map((e) => e as Map<String, dynamic>)
+          .toList() ??
+      const [],
+  htmlCards:
+      (json['htmlCards'] as List<dynamic>?)
+          ?.map((e) => e as Map<String, dynamic>)
+          .toList() ??
+      const [],
+);

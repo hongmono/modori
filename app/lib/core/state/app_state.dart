@@ -1,0 +1,373 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:modori/core/assistant.dart';
+import 'package:modori/features/character/character_session.dart';
+import 'package:modori/core/product.dart';
+import 'package:modori/core/domain/models.dart';
+import 'package:modori/core/network/alert_socket.dart';
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/navigation/presentation/navigation_controller.dart';
+import 'package:modori/features/settings/data/updater.dart';
+import 'package:modori/features/settings/presentation/server_update.dart';
+import 'package:modori/features/settings/presentation/settings_controller.dart';
+import 'package:modori/features/spaces/domain/spaces.dart';
+import 'package:modori/features/spaces/presentation/space_sync.dart';
+import 'package:modori/features/tasks/presentation/task_controller.dart';
+import 'package:modori/core/runtime.dart';
+
+export 'package:modori/features/navigation/presentation/navigation_controller.dart' show AppTab;
+export 'package:modori/features/tasks/presentation/task_controller.dart' show TaskScope;
+
+final foregroundProvider = NotifierProvider<ForegroundController, bool>(ForegroundController.new);
+
+class ForegroundController extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void setActive(bool active) => state = active;
+}
+
+final appProvider = Provider<AppState>((ref) => throw StateError('App not initialized'));
+
+AppState readApp(BuildContext context) => ProviderScope.containerOf(context, listen: false).read(appProvider);
+
+/// Owns one provider container per app window and coordinates platform lifecycle.
+class AppState {
+  AppState({
+    required PreferencesStore prefs,
+    required HubRepository Function(String url) connect,
+    DateTime Function()? now,
+    this.installer,
+    bool desktop = false,
+  }) : _prefs = prefs,
+       _connect = connect,
+       now = now ?? DateTime.now {
+    final saved = prefs.getString(_kServer);
+    setup.value =
+        desktop &&
+        (saved == null || saved.isEmpty) &&
+        (prefs.containsKey('desktopMode') || (!prefs.containsKey('draft') && !prefs.containsKey('notifications')));
+    serverUrl = setup.value ? '' : saved ?? initialServer;
+
+    repository = connect(serverUrl);
+    container = ProviderContainer(overrides: [appProvider.overrideWithValue(this)]);
+  }
+
+  static const defaultServer = defaultHubUrl;
+  static const initialServer = String.fromEnvironment('MODORI_DEFAULT_SERVER', defaultValue: defaultServer);
+  static const _kServer = 'serverUrl';
+
+  late final ProviderContainer container;
+  ChatController get chat => container.read(chatProvider.notifier);
+  SpaceController get boards => container.read(spaceProvider.notifier);
+  TaskController get work => container.read(taskProvider.notifier);
+  WorkState get workState => container.read(taskProvider);
+  bool get active => container.read(foregroundProvider);
+  SettingsController get settings => container.read(settingsProvider.notifier);
+  UpdateController get updates => container.read(updateProvider.notifier);
+  PreferencesStore get prefs => _prefs;
+  final PreferencesStore _prefs;
+  final HubRepository Function(String url) _connect;
+  final DateTime Function() now;
+  late HubRepository repository;
+  final character = CharacterSession();
+  final assistant = ValueNotifier(Assistant.installation);
+  Future<void>? _identity;
+  int _identityGeneration = 0;
+
+  final setup = ValueNotifier(false);
+  Future<void> connectServer(String url) async {
+    final check = _connect(url);
+    try {
+      if (!await check.health()) throw StateError('unavailable');
+      if (check is HttpHubRepository) await check.directory();
+    } finally {
+      if (check is HttpHubRepository) check.close();
+    }
+    final first = setup.value;
+    await setServer(url);
+    if (_disposed) return;
+    setup.value = false;
+    if (first && Platform.isMacOS && repository is HttpHubRepository && _socket == null) await initNotifications();
+  }
+
+  Future<void> refreshChannels() async {
+    final api = repository;
+    if (api is! OwnerManagement) return;
+    await _identity;
+    if (!_disposed && api == repository) await _loadIdentity(api as OwnerManagement);
+  }
+
+  Future<void> toggleExtension(String id, bool enabled) async {
+    final api = repository as OwnerManagement;
+    await api.setExtension(id, enabled);
+    await _identity;
+    if (_disposed || !identical(api, repository)) return;
+    await _loadIdentity(api, strict: true);
+    await boards.syncSpaces();
+  }
+
+  Future<void> _loadIdentity(OwnerManagement api, {bool strict = false}) async {
+    final generation = ++_identityGeneration;
+    try {
+      final profile = await api.assistant();
+      if (_disposed || generation != _identityGeneration || !identical(api, repository)) return;
+      assistant.value = profile;
+      if (Platform.isAndroid || Platform.isMacOS) {
+        unawaited(_alerts.invokeMethod<void>('profile', {'name': profile.name}).catchError((Object _) {}));
+      }
+      if ((tab == AppTab.tasks && !profile.tasks) ||
+          (tab == AppTab.approvals && !profile.approvals) ||
+          !profile.hasChannel(chat.room?.forum ?? chat.roomId)) {
+        goHome();
+      }
+    } catch (_) {
+      if (strict) rethrow;
+      // A failed discovery must not erase the installed identity.
+    } finally {
+      if (identical(api, repository)) _identity = null;
+    }
+  }
+
+  /// Null when no platform installer is registered.
+  final AppInstaller? installer;
+
+  late String serverUrl;
+
+  AppTab get tab => container.read(tabProvider);
+  OverviewController get overview => container.read(overviewProvider.notifier);
+  Dashboard? get dashboard => container.read(overviewProvider).dashboard;
+  List<AssistantRequest>? get requests => container.read(overviewProvider).requests;
+  String? get error => container.read(overviewProvider).error;
+  Future<String?> archiveSpace(Space space) async {
+    if (boards.spaceBusy) return '저장 중이에요. 잠시 후 다시 시도해 주세요.';
+    final api = repository;
+    boards.setBusy(true);
+    try {
+      await (api as SpaceApi).archiveSpace(space.id, space.revision);
+      if (_disposed || repository != api) return null;
+      final selected = chat.roomId == space.id || chat.room?.forum == space.id;
+      boards.removeArchivedSpace(space.id);
+      unawaited(refreshChannels());
+      chat.directory = RoomDirectory(chat.rooms, chat.channels.where((c) => c.id != space.id).toList());
+      if (selected && tab == AppTab.chat) {
+        chat.openRoom('chat', conversation: true);
+      } else {
+        unawaited(chat.syncChat());
+      }
+      return null;
+    } catch (e) {
+      if (!_disposed && repository == api) await chat.syncChat();
+      return e.toString().contains('409') ? '채널이 변경됐어요. 최신 내용을 확인하고 다시 시도해 주세요.' : e.toString();
+    } finally {
+      if (!_disposed && repository == api) {
+        boards.setBusy(false);
+      }
+    }
+  }
+
+  // macOS can display an unfocused window. Receiving messages is independent
+  // of the foreground flag used by read receipts and notification dismissal.
+  bool get _receiveChat => active || defaultTargetPlatform == TargetPlatform.macOS;
+
+  void setActive(bool active) {
+    if (_disposed || this.active == active) return;
+    container.read(foregroundProvider.notifier).setActive(active);
+    if (setup.value) return;
+    character.foreground(active);
+    if (!_receiveChat) {
+      _stopEvents();
+      _socket?.close();
+    } else if (active) {
+      screenRevision.value++;
+      _listen();
+      if (!Platform.isMacOS) _socket?.connect(serverUrl);
+    }
+    work.syncSessions();
+    boards.pauseSpaces(!active);
+  }
+
+  final screenRevision = ValueNotifier(0);
+  bool _disposed = false;
+
+  bool get inHomeChannel => chat.roomId == 'chat';
+  bool get atHome => inHomeChannel && tab == AppTab.chat;
+  void goHome() {
+    if (atHome) return;
+    selectTab(AppTab.chat);
+  }
+
+  void showConversation() {
+    container.read(tabProvider.notifier).select(AppTab.chat);
+    work.syncSessions();
+  }
+
+  void selectTab(AppTab t) {
+    // Tabs belong to the assistant channel. Switching tabs is not a room-open
+    // event: keep the current chat viewport even when unread messages arrive.
+    if (!inHomeChannel) {
+      chat.openRoom('chat', conversation: true);
+      if (t == AppTab.chat) return;
+    }
+    if (tab == AppTab.tasks && t != AppTab.tasks) work.selectTask(null);
+    if (t == AppTab.tasks && !assistant.value.tasks || t == AppTab.approvals && !assistant.value.approvals) return;
+    if (t == AppTab.tasks) {
+      work.selectTask(null);
+      unawaited(work.syncTasks());
+    }
+    container.read(tabProvider.notifier).select(t);
+    work.syncSessions();
+    chat.markRead();
+  }
+
+  static const _alerts = MethodChannel('modori/alerts');
+
+  AlertSocket? _socket;
+  StreamSubscription<ScreenChange>? _events;
+
+  void _stopEvents() {
+    _events?.cancel();
+    _events = null;
+  }
+
+  void _listen() {
+    final api = repository;
+    if (_disposed || _events != null || api is! ScreenEvents || !_receiveChat) return;
+
+    _events = (api as ScreenEvents).screenChanges().listen(
+      (event) {
+        if (_disposed || !_receiveChat || api != repository) return;
+
+        if (!active && event != ScreenChange.chat) return;
+        switch (event) {
+          case ScreenChange.chat:
+            unawaited(chat.syncChat(chatOnly: true));
+          case ScreenChange.spaces:
+            character.refresh();
+            screenRevision.value++;
+            unawaited(
+              refreshChannels().then((_) {
+                if (!_disposed) return boards.syncSpaces();
+              }),
+            );
+          case ScreenChange.tasks:
+            if (!assistant.value.tasks) return;
+            unawaited(work.syncTasks());
+            unawaited(work.syncSessions(quiet: true));
+            unawaited(work.refreshSelection());
+          case ScreenChange.sessions:
+            unawaited(work.syncSessions(quiet: true));
+          case ScreenChange.requests:
+            unawaited(overview.readAnswers(api));
+        }
+      },
+      onError: (Object _) {},
+      onDone: () {
+        if (_disposed || !_receiveChat || api != repository) return;
+        _events = null;
+      },
+    );
+  }
+
+  void _onBatch() {
+    if (_disposed || !_receiveChat) return;
+    // Delivery batches also wake on read changes and after a hub reconnect.
+    unawaited(chat.syncChat(chatOnly: true));
+    if (!active) return;
+    if (tab == AppTab.tasks) unawaited(work.syncSessions(quiet: true));
+    if (requests?.any((r) => r.source == 'app' && r.state == RequestState.queued) == true) unawaited(overview.readAnswers(repository));
+  }
+
+  VoidCallback? revealRoom;
+  ValueChanged<bool>? composerShortcut, jumpChat;
+  final compose = ValueNotifier<int>(0);
+
+  Future<void> initNotifications() async {
+    _alerts.setMethodCallHandler((call) async {
+      if (call.method == 'foregroundMessage') {
+        unawaited(HapticFeedback.lightImpact());
+        await chat.syncChat();
+      }
+      if (call.method == 'openRoom') {
+        revealRoom?.call();
+        chat.openRoom(call.arguments as String, conversation: true);
+      }
+    });
+    if ((Platform.isMacOS || Platform.isAndroid) && repository is HttpHubRepository) {
+      _socket ??= AlertSocket(mac: Platform.isMacOS, onBatch: _onBatch);
+    }
+    final start = await _alerts.invokeMethod<String>('initialRoom');
+    if (_disposed) return;
+    if (start != null) chat.openRoom(start, conversation: true);
+    if (active || Platform.isMacOS) _socket?.connect(serverUrl);
+    await settings.setNotifications(_prefs.getBool('notifications') ?? true);
+  }
+
+  Future<void> setServer(String url) async {
+    _socket?.close();
+    _stopEvents();
+    overview.reset();
+    chat.reset();
+    work.reset();
+    boards.resetSpaces();
+    _identity = null;
+    character.reset();
+    assistant.value = Assistant.installation;
+    serverUrl = url.trim();
+    if (repository case final HttpHubRepository previous) previous.close();
+    final api = repository = _connect(serverUrl);
+    await _prefs.setString(_kServer, serverUrl);
+    if (_disposed || api != repository) return;
+    updates.reset();
+    container.invalidate(serverUpdateProvider);
+    if (serverUrl.isEmpty) return;
+    work.syncSessions();
+    if (active || Platform.isMacOS) _socket?.connect(serverUrl);
+    if (_socket != null || settings.notifications) await settings.setNotifications(settings.notifications);
+    if (Platform.isMacOS) unawaited(updates.checkUpdate());
+    await refresh();
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_socket != null) _alerts.setMethodCallHandler(null);
+    _socket?.close();
+    _stopEvents();
+    setup.dispose();
+    screenRevision.dispose();
+    character.dispose();
+    assistant.dispose();
+    compose.dispose();
+
+    boards.pauseSpaces(true);
+
+    container.dispose();
+    if (repository case final HttpHubRepository api) api.close();
+  }
+
+  Future<void> refresh() async {
+    if (_disposed) return;
+    if (serverUrl.isEmpty) return overview.refresh();
+    _listen();
+    if (repository is ServerUpdates) container.read(serverUpdateProvider.notifier).check();
+    character.connect(repository, serverUrl);
+    if (repository case final HttpHubRepository api) {
+      _identity ??= _loadIdentity(api);
+    }
+    await Future.wait([
+      chat.syncChat(force: true),
+      if (assistant.value.tasks) work.syncTasks(),
+      overview.refresh(),
+      work.refreshSelection(),
+    ]);
+  }
+}

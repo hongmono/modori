@@ -1,0 +1,145 @@
+[
+  {
+    "id": "alerts",
+    "name": "알림",
+    "channels": [
+      {
+        "id": "alerts",
+        "title": "{name}-알림",
+        "kind": "chat",
+        "readOnly": true,
+        "fixed": true
+      }
+    ],
+    "spaces": []
+  },
+  {
+    "id": "design",
+    "name": "설계",
+    "channels": [
+      {
+        "id": "design",
+        "title": "{name}-설계",
+        "kind": "chat",
+        "fixed": true
+      }
+    ],
+    "spaces": []
+  },
+  {
+    "id": "english",
+    "name": "영어-공부",
+    "channels": [
+      {
+        "id": "english",
+        "title": "영어-공부",
+        "kind": "chat"
+      }
+    ],
+    "spaces": []
+  },
+  {
+    "id": "sky",
+    "name": "하늘",
+    "channels": [
+      {
+        "id": "sky",
+        "title": "{name} ↔ 하늘",
+        "kind": "chat",
+        "transcript": true
+      }
+    ],
+    "spaces": [],
+    "speaker": "하늘",
+    "icon": "sky.png"
+  },
+  {
+    "id": "sea",
+    "name": "바다",
+    "channels": [
+      {
+        "id": "sea",
+        "title": "{name} ↔ 바다",
+        "kind": "chat",
+        "transcript": true
+      }
+    ],
+    "spaces": [],
+    "speaker": "바다",
+    "icon": "sea.png"
+  },
+  {
+    "id": "videos",
+    "name": "영상 제작",
+    "channels": [
+      {
+        "id": "videos",
+        "title": "영상-제작",
+        "kind": "forum"
+      }
+    ],
+    "spaces": [
+      "videos"
+    ],
+    "icon": "movie"
+  },
+  {
+    "id": "recipe",
+    "name": "레시피",
+    "channels": [
+      {
+        "id": "recipe",
+        "title": "레시피",
+        "kind": "forum"
+      }
+    ],
+    "spaces": [
+      "recipe"
+    ],
+    "icon": "restaurant"
+  },
+  {
+    "id": "artifacts",
+    "name": "Artifacts",
+    "channels": [],
+    "spaces": [
+      "space-artifacts"
+    ]
+  },
+  {
+    "id": "tasks",
+    "name": "작업 보드",
+    "channels": [],
+    "spaces": []
+  },
+  {
+    "id": "watchers",
+    "name": "감시",
+    "channels": [],
+    "spaces": []
+  },
+  {
+    "id": "spaces",
+    "name": "사용자 채널",
+    "channels": [],
+    "spaces": []
+  },
+  {
+    "id": "approvals",
+    "name": "승인",
+    "channels": [],
+    "spaces": []
+  },
+  {
+    "id": "usage",
+    "name": "AI 사용량",
+    "channels": [],
+    "spaces": []
+  },
+  {
+    "id": "library",
+    "name": "라이브러리",
+    "channels": [],
+    "spaces": []
+  }
+]

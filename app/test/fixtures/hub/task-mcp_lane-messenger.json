@@ -1,0 +1,35 @@
+{
+  "id": "mcp:lane-messenger",
+  "title": "메신저 브리지 큰 파일 전송",
+  "state": "done",
+  "needsInput": false,
+  "link": "https://example.invalid/threads/lane-messenger",
+  "lastActivityAt": "2026-12-11T01:30:00.000Z",
+  "check": {
+    "state": "pass",
+    "passed": 2,
+    "total": 2
+  },
+  "runIn": "~/projects/messenger-bridge",
+  "checks": [
+    {
+      "what": "테스트 통과",
+      "kind": "auto",
+      "cmd": "bun test",
+      "status": "pass"
+    },
+    {
+      "what": "빌드 결과 있음",
+      "kind": "auto",
+      "cmd": "test -f dist/server.js",
+      "status": "pass"
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-11T01:30:00.000Z",
+      "type": "run_settled",
+      "outcome": "completed"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>헬로월드</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;word-break:keep-all}
+main{max-width:800px;margin:auto;padding:clamp(18px,5vw,40px);display:grid;gap:22px;align-items:center}
+.sky{position:relative;overflow:hidden;border-radius:48% 48% 18px 18px;background:#f6e2ca;isolation:isolate}
+svg{display:block;width:100%;max-height:38vh;min-height:200px}
+.sky,.stars,.moon{transition:background .3s,opacity .32s}
+.stars,.moon{opacity:0}
+.lit .sky{background:#202846}
+.lit .stars,.lit .moon{opacity:1}
+.lit .sun{opacity:0}
+h1{font-size:clamp(32px,8vw,52px);line-height:1.1;letter-spacing:-.035em;margin:0 0 12px;font-weight:760}
+p{line-height:1.6;color:var(--modori-muted);margin:0;font-size:16px}
+label,button{cursor:pointer;min-height:54px;display:flex;align-items:center;font-weight:650;font-size:16px}
+label{justify-content:space-between;border-block:1px solid var(--modori-line);margin:24px 0 16px}
+input{width:23px;height:23px;accent-color:#a5472a}
+button{background:var(--modori-text);color:var(--modori-background);border:0;width:100%;justify-content:center;border-radius:30px}
+button:disabled{opacity:.65}
+output{margin-top:12px;display:block;font-size:14px;line-height:1.5;min-height:24px;color:var(--modori-muted)}
+#wave{transform-origin:251px 218px}
+.waving #wave{animation:hello .34s ease-in-out alternate 4}
+@keyframes hello{from{transform:rotate(-10deg)}to{transform:rotate(18deg)}}
+@media(min-width:650px){main{grid-template-columns:1fr 1fr;gap:36px;min-height:84vh}svg{max-height:none}}
+@media(max-height:320px){main{padding-block:14px}label{margin:10px 0}h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main>
+<div class="sky">
+<svg viewBox="0 0 340 265" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="언덕 위에서 한쪽 발을 들어 인사하는 모도리">
+<circle class="sun" cx="244" cy="79" r="36" fill="#ed9559"/>
+<path class="moon" fill="#ffe2a1" d="M259 46a36 36 0 1 0 15 54 34 34 0 0 1-15-54"/>
+<g class="stars" fill="#ffebb7">
+<path id="star" d="M98 45q2 13 12 14-10 2-12 14-2-12-12-14 10-1 12-14"/>
+<use href="#star" x="80" y="-18"/><use href="#star" x="-42" y="63"/><use href="#star" x="203" y="73"/>
+<circle cx="136" cy="38" r="2.7"/><circle cx="275" cy="122" r="2.7"/><circle cx="66" cy="83" r="2"/>
+</g>
+<path fill="#bd633b" d="M0 204Q64 142 187 203Q248 217 340 176V265H0Z"/>
+<g stroke="#432a21" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
+<path fill="#fff7e8" d="M91 247Q105 169 154 169Q221 166 246 258"/>
+<g id="wave">
+<path fill="#fff7e8" d="M212 204Q233 206 241 166C230 131 273 126 283 151Q300 193 243 237"/>
+<g fill="#bb7154" stroke="none">
+<ellipse cx="261" cy="169" rx="10" ry="8"/><circle cx="250" cy="155" r="4"/><circle cx="262" cy="150" r="4"/><circle cx="274" cy="154" r="4"/>
+</g>
+</g>
+<path fill="#ce7042" d="M108 104Q52 76 68 152Q91 179 108 104M183 90Q228 52 230 125Q223 150 183 90"/>
+<path fill="#fff8e8" d="M86 149C78 103 109 81 142 81Q200 72 216 123C235 180 205 203 156 206Q85 213 86 149Z"/>
+<path fill="#df8c59" stroke="none" d="M151 82Q202 73 214 128C164 148 173 104 151 82"/>
+<path d="M112 141q5-9 13-2m52-6q6-11 13-2" fill="none"/>
+<path fill="#432a21" d="M145 149q8-5 16-2-2 15-16 2"/>
+<path d="M136 161q9 8 18-5 9 9 18 1" fill="none"/>
+<path fill="#fa8b7c" d="M145 165q13 31 20-2l-11-5Z"/>
+<path fill="none" d="M291 134l8-9m-5 21 13-4"/>
+</g>
+<path fill="#893f2c" d="M0 248Q167 194 340 238V265H0Z"/>
+</svg>
+</div>
+<section>
+<h1>Hello, World!</h1>
+<p>반가워요!<br>모도리와 함께 밤하늘을 밝혀 봐요.</p>
+<label>별빛 켜기<input id="light" type="checkbox" disabled></label>
+<button id="greet" disabled>모도리에게 손 흔들기</button>
+<output id="status" role="status"></output>
+</section>
+</main>
+<script>
+const light=document.querySelector('#light'),greet=document.querySelector('#greet'),out=document.querySelector('#status');
+function draw(data){
+  light.checked=data.stars===true;
+  document.body.classList.toggle('lit',light.checked);
+}
+modori.onData(draw);
+modori.getData().then(data=>{draw(data);light.disabled=greet.disabled=false});
+light.onchange=async()=>{
+  light.disabled=true;
+  try{draw(await modori.setData({stars:light.checked}));out.textContent=light.checked?'별빛을 켰어요. 다시 열어도 그대로예요.':'별빛을 껐어요.'}
+  catch{draw(await modori.getData());out.textContent='저장하지 못했어요. 다시 눌러 주세요.'}
+  finally{light.disabled=false}
+};
+greet.onclick=async()=>{
+  greet.disabled=true;
+  out.textContent='인사를 보내는 중이에요.';
+  try{
+    await modori.send('wave',{stars:light.checked});
+    document.body.classList.add('waving');
+    out.textContent='모도리에게 인사를 보냈어요!';
+    setTimeout(()=>document.body.classList.remove('waving'),1450);
+  }catch{out.textContent='인사를 보내지 못했어요. 다시 시도해 주세요.'}
+  finally{greet.disabled=false}
+};
+</script>
+</html>

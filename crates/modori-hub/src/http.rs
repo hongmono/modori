@@ -1,0 +1,818 @@
+use super::*;
+use axum::{
+    Json, Router,
+    body::{Body, to_bytes},
+    extract::{
+        DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, Query, Request, State,
+        ws::{Message, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response, Sse, sse::Event},
+};
+use modori_protocol::{APP_HEADER, LOGIN_HEADER};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use std::convert::Infallible;
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+
+const LIMIT: usize = 112 * 1024 * 1024;
+#[derive(Clone)]
+struct Endpoint {
+    hub: Hub,
+    engine: bool,
+    key: Option<String>,
+}
+pub(super) fn router(hub: Hub, engine: bool, key: Option<String>) -> Router {
+    Router::new()
+        .fallback(handler)
+        .layer(DefaultBodyLimit::max(LIMIT))
+        .with_state(Endpoint { hub, engine, key })
+}
+#[cfg(unix)]
+fn local(hub: Hub) -> Result<()> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+    let p = &hub.c.socket;
+    if let Some(dir) = p.parent() {
+        fs::create_dir_all(dir)?
+    }
+    if let Ok(meta) = p.symlink_metadata() {
+        ensure!(meta.file_type().is_socket(), "occupied socket path");
+        match std::os::unix::net::UnixStream::connect(p) {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ConnectionRefused
+                    && p.symlink_metadata()?.ino() == meta.ino() =>
+            {
+                fs::remove_file(p)?
+            }
+            _ => anyhow::bail!("engine socket in use"),
+        }
+    }
+    let listener = tokio::net::UnixListener::bind(p)?;
+    fs::set_permissions(p, fs::Permissions::from_mode(0o600))?;
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router(hub, true, None)).await;
+    });
+    Ok(())
+}
+#[cfg(windows)]
+async fn local(hub: Hub) -> Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let key = uid() + &uid();
+    atomic(
+        &hub.c.socket,
+        &serde_json::to_vec(&json!({"key":key,"port":listener.local_addr()?.port()}))?,
+    )?;
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router(hub, true, Some(key))).await;
+    });
+    Ok(())
+}
+pub async fn serve(hub: Hub) -> Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", hub.c.port)).await?;
+    if !hub.c.dev {
+        #[cfg(unix)]
+        local(hub.clone())?;
+        #[cfg(windows)]
+        local(hub.clone()).await?;
+        engine::start(hub.clone())?;
+    }
+    let h = hub.clone();
+    tokio::spawn(async move {
+        let delay = Duration::from_millis(
+            setting("POLL_MS")
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(15000)
+                .max(100),
+        );
+        loop {
+            match h.run(|st| st.run_schedules(ms())).await {
+                Ok(true) => h.notify(),
+                Ok(false) => (),
+                Err(_) => eprintln!("schedule check failed"),
+            }
+            if h.run(|st| {
+                if !st.c.dev {
+                    st.poll_screens()?;
+                    st.tick()?
+                }
+                if st.plugin.is_some() {
+                    st.refresh()?
+                }
+                Ok(())
+            })
+            .await
+            .is_err()
+            {
+                eprintln!("extension refresh failed")
+            }
+            tokio::time::sleep(delay).await;
+        }
+    });
+    println!(
+        "{PRODUCT} hub listening on http://{}",
+        listener.local_addr()?
+    );
+    axum::serve(listener, router(hub, false, None)).await?;
+    Ok(())
+}
+fn header<'a>(h: &'a HeaderMap, k: &str) -> Option<&'a str> {
+    let mut it = h.get_all(k).iter();
+    let v = it.next()?.to_str().ok()?;
+    it.next().is_none().then_some(v)
+}
+fn num(x: &str) -> Result<i64> {
+    let i = x.parse::<i64>().map_err(|_| fail(400, "invalid number"))?;
+    check((0..=9007199254740991).contains(&i), 400)?;
+    Ok(i)
+}
+async fn handler(State(ep): State<Endpoint>, Query(q): Query<V>, req: Request) -> Response {
+    let no_store = matches!(
+        req.uri().path(),
+        "/v1/character"
+            | "/v1/profile"
+            | "/v1/capabilities"
+            | "/v1/watchers"
+            | "/v1/extensions"
+            | "/v1/commands"
+            | "/v1/engine"
+            | "/v1/sessions"
+            | "/v1/schedules"
+            | "/v1/memory"
+            | "/v1/memories"
+    );
+    // Wait for accepted writes (including multipart uploads) before restarting.
+    let _write = if req.method() == "POST" {
+        match ep.hub.writes.clone().try_read_owned() {
+            Ok(guard) => Some(guard),
+            Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        }
+    } else {
+        None
+    };
+    let mut resp = match dispatch(ep, q, req).await {
+        Ok(r) => r,
+        Err(e) => {
+            let (status, msg) = if let Some(f) = e.downcast_ref::<Failure>() {
+                (f.0, f.1.as_str())
+            } else {
+                (500, "messaging failed")
+            };
+            (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(json!({"error":msg})),
+            )
+                .into_response()
+        }
+    };
+    resp.headers_mut()
+        .entry("cache-control")
+        .or_insert(axum::http::HeaderValue::from_static(if no_store {
+            "no-store"
+        } else {
+            "private, no-store"
+        }));
+    resp
+}
+async fn input(req: Request) -> Result<(V, Vec<(String, Vec<u8>)>)> {
+    let invalid = || fail(400, "invalid input");
+    let mut files = vec![];
+    let bytes = if header(req.headers(), "content-type")
+        .unwrap_or("")
+        .starts_with("multipart/form-data")
+    {
+        let avatar = req.uri().path() == "/v1/profile/avatar";
+        let mut form = Multipart::from_request(req, &())
+            .await
+            .map_err(|_| invalid())?;
+        let mut body = None;
+        while let Some(part) = form.next_field().await.map_err(|_| invalid())? {
+            match part.name() {
+                Some("file") => {
+                    check(files.len() < 10, 400)?;
+                    let name = part.file_name().ok_or_else(invalid)?.to_owned();
+                    files.push((name, part.bytes().await.map_err(|_| invalid())?.to_vec()))
+                }
+                Some("body") => body = Some(part.bytes().await.map_err(|_| invalid())?),
+                _ => (),
+            }
+        }
+        if avatar {
+            return Ok((V::Null, files));
+        }
+        body.ok_or_else(invalid)?
+    } else {
+        to_bytes(req.into_body(), LIMIT)
+            .await
+            .map_err(|_| fail(413, "too large"))?
+    };
+    Ok((
+        serde_json::from_slice(&bytes).map_err(|_| invalid())?,
+        files,
+    ))
+}
+async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
+    let Endpoint {
+        hub: h,
+        engine,
+        key,
+    } = ep;
+    let c = &h.c;
+    let get = req.method() == "GET";
+    let post = req.method() == "POST";
+    let path = req.uri().path();
+    let headers = req.headers();
+    let app = header(headers, APP_HEADER) == Some("1");
+    let owner = header(headers, LOGIN_HEADER) == Some(c.owner.as_str()) && !c.owner.is_empty();
+    if !engine && get && path == "/v1/health" {
+        let mut info = json!({"ok":true,"service":"modori-hub"});
+        if let Some(token) = envvar("MODORI_WORKER_PROBE")
+            && header(headers, "x-hub-probe") == Some(&token)
+        {
+            h.run(|st| st.scalar("SELECT count(*) FROM rooms", []))
+                .await?;
+            info["instance"] = json!(token);
+            info["version"] = json!(update::VERSION);
+        }
+        return Ok(Json(info).into_response());
+    }
+    #[cfg(unix)]
+    if !engine && path == "/v1/session-requests" {
+        check(owner && !c.dev, 401)?;
+        check(app && !headers.contains_key("origin"), 403)?;
+        check(post && envvar("MODORI_SUPERVISOR").is_some(), 404)?;
+        let body = serde_json::from_slice(
+            &to_bytes(req.into_body(), 65536)
+                .await
+                .map_err(|_| fail(413, "too large"))?,
+        )
+        .map_err(|_| fail(400, "invalid request"))?;
+        return Ok(
+            Json(tokio::task::spawn_blocking(move || supervisor::enqueue(body)).await??)
+                .into_response(),
+        );
+    }
+    if !engine && path == "/v1/hub-update" {
+        check(owner && !c.dev, 401)?;
+        check(app && !headers.contains_key("origin"), 403)?;
+        if get {
+            return Ok(Json(update::status(c).await).into_response());
+        }
+        check(post, 405)?;
+        let body: V = serde_json::from_slice(
+            &to_bytes(req.into_body(), 256)
+                .await
+                .map_err(|_| fail(400, "invalid request"))?,
+        )
+        .map_err(|_| fail(400, "invalid request"))?;
+        fields(&body, "version")?;
+        return Ok(Json(update::request(h, s(&body["version"])).await?).into_response());
+    }
+    if !engine && path == "/v1/alerts" {
+        check(
+            get && app && owner && !c.dev && !headers.contains_key("origin"),
+            403,
+        )?;
+        let since = q.get("since").map(|v| num(s(v))).transpose()?;
+        let (mut parts, _) = req.into_parts();
+        let ws = WebSocketUpgrade::from_request_parts(&mut parts, &())
+            .await
+            .map_err(|_| fail(400, "invalid upgrade"))?;
+        return Ok(ws
+            .max_message_size(8192)
+            .on_upgrade(move |mut ws| async move {
+                // Keep this subscription across sends and pings. A read on another device
+                // changes badge counts without advancing the delivery cursor.
+                let mut wake = h.wake.subscribe();
+                let mut cursor = since;
+                let mut wait = false;
+                loop {
+                    if wait {
+                        tokio::select! {
+                            msg = ws.recv() => {
+                                if matches!(msg,Some(Ok(Message::Ping(_)|Message::Pong(_)))) {continue}
+                                break
+                            }
+                            _ = timeout(Duration::from_secs(22), wake.changed()) => {}
+                        }
+                    }
+                    wake.borrow_and_update();
+                    // On reconnect always return the read snapshot, including when caught up.
+                    let Ok(batch) = h.run(move |st| st.deliveries(false,cursor,true)).await else { break };
+                    cursor = Some(n(&batch["cursor"]));
+                    wait = items(&batch["events"]).len() < 100;
+                    if !matches!(
+                        timeout(
+                            Duration::from_secs(30),
+                            ws.send(Message::Text(batch.to_string().into()))
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
+                }
+            }));
+    }
+    let path = if engine {
+        if let Some(key) = key {
+            check(header(headers, "x-mochi-key") == Some(&key), 403)?
+        }
+        path.strip_prefix('/').unwrap_or(path)
+    } else {
+        let path = path.strip_prefix("/v1/").ok_or(fail(404, "not found"))?;
+        if !owner && !c.dev {
+            return Err(fail(401, "unauthorized"));
+        }
+        if matches!(
+            path,
+            "watchers" | "extensions" | "profile" | "profile/avatar" | "character"
+        ) || path.starts_with("screens/")
+        {
+            if c.dev {
+                return Err(fail(404, "not found"));
+            }
+            if post && !app {
+                return Err(fail(403, "disabled"));
+            }
+        }
+        if post && matches!(path, "commands" | "engine") {
+            return Err(fail(404, "not found"));
+        }
+        if post {
+            check(!c.dev && (app || path == "requests"), 403)?
+        }
+        path
+    };
+    let parts = path
+        .split('/')
+        .map(|x| {
+            percent_decode_str(x)
+                .decode_utf8()
+                .map(|v| v.into_owned())
+                .map_err(|_| fail(400, "invalid path"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let route = parts.iter().map(String::as_str).collect::<Vec<_>>();
+    if get {
+        match route.as_slice() {
+            ["character"] if !engine && !c.dev => {
+                let mut state=h.run(|st|st.character()).await?;
+                state["work"]=if h.direct_activity(){h.activity("work").await.unwrap_or_default()}else{V::Null};
+                return Ok(Json(state).into_response());
+            }
+            ["sessions"] if !engine && h.direct_activity() => return Ok(Json(h.activity("sessions").await?).into_response()),
+            ["service"] if engine => return Ok(Json(json!({
+                "version":update::VERSION,"port":c.port,"engine":setting("ENGINE").or_else(|| c.settings["engine"].as_str().map(str::to_owned))
+            })).into_response()),
+            ["status",room] if engine => return Ok(Json(engine::status(&h,room)?).into_response()),
+            ["deliveries"] => {
+                let since = q.get("since").map(|v| num(s(v))).transpose()?;
+                return Ok(Json(deliver(&h, engine, since, q["wait"] == "1", !engine && !c.dev && q["preview"] == "1").await?).into_response());
+            }
+            ["stream"] if !engine => {
+                let latest = q["since"] == "latest";
+                let last = if latest { h.run(|st| st.scalar("SELECT coalesce(max(id),0) FROM events", [])).await? } else { num(header(headers, "last-event-id").unwrap_or(s(&q["since"]))).unwrap_or(0) };
+                return Ok(stream(h, last, latest));
+            }
+            ["files", id] if id.starts_with("character-") => {
+                check(!engine && !c.dev,404)?;
+                let id=id.to_string();
+                return h.run(move|st|st.character_file(&id)).await;
+            }
+            ["files", id] => return file(&h, id, &q, header(headers, "range")).await,
+            ["spaces", id, "html"] => {
+                let id = id.to_string();
+                let v = q.get("version").map(|x| num(s(x))).transpose()?;
+                let html = h.run(move |st| st.html(&id, v)).await?;
+                return Ok((
+                    [
+                        ("content-type", "text/html; charset=utf-8"),
+                        ("content-disposition", "attachment; filename=\"space.html\""),
+                        ("content-security-policy", "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+                        ("x-content-type-options", "nosniff"),
+                        ("referrer-policy", "no-referrer"),
+                        ("cross-origin-resource-policy", "same-origin"),
+                    ],
+                    html,
+                )
+                    .into_response());
+            }
+            ["app", cmd] if !engine => return release(cmd, &q).await,
+            _ => (),
+        }
+    }
+    check(get || post, 404)?;
+    if post
+        && matches!(
+            route.as_slice(),
+            ["deliveries", _, _]
+                | ["messages", _, _]
+                | ["screens", _, _]
+                | ["spaces"]
+                | ["spaces", "create-html"]
+        )
+        && !engine
+        && !matches!(route.as_slice(), ["screens", _, "actions"])
+    {
+        return Err(fail(404, "not found"));
+    }
+    let (body, files) =
+        if post && !(engine && matches!(route.as_slice(), ["messages", _, "received"])) {
+            input(req).await?
+        } else {
+            (V::Null, vec![])
+        };
+    if post && !engine && route == ["character"] {
+        check(!c.dev && files.is_empty(), 400)?;
+        let handle = h.clone();
+        let result = h.run(move |st| st.change_character(handle, body)).await?;
+        h.notify();
+        return Ok(Json(result).into_response());
+    }
+    let created = post && route == ["requests"];
+    let result = h
+        .run(move |st| {
+            let path = parts.iter().map(String::as_str).collect::<Vec<_>>();
+            let path = path.as_slice();
+            if get {
+                return match path {
+                    ["profile"] if !st.c.dev => Ok(json!(st.c.profile)),
+                    ["capabilities"] => st.capabilities(),
+                    ["screens", id] if !engine && !st.c.dev => st.screen_page(id, q.get("cursor").and_then(V::as_str).unwrap_or("0")),
+                    ["watchers"] if !engine && !st.c.dev => st.watchers(),
+                    ["rooms"] => st.directory(engine),
+                    ["rooms", id, "messages"] => st.page(id, num(q["before"].as_str().unwrap_or("9007199254740991"))?),
+                    ["spaces"] => Ok(json!({"spaces":st.spaces(engine&&q["archived"]=="1")?})),
+                    ["spaces", id] => st.show(id, &q, engine),
+                    ["events"] if !engine => Ok(json!({"events":st.events(num(q["since"].as_str().unwrap_or("0"))?)?})),
+                    _ if !engine => st.dashboard(path, &q),
+                    _ => Err(fail(404, "not found")),
+                };
+            }
+            match path {
+                ["profile"] if !engine => {
+                    check(files.is_empty(),400)?;
+                    st.save_profile(body)
+                }
+                ["profile","avatar"] if !engine => st.upload_avatar(files),
+                [target @ ("extensions" | "watchers")] if !engine => {
+                    check(files.is_empty(),400)?;
+                    st.control(target, body)
+                }
+                ["events"] if engine => {
+                    let channel = body.get("channelId").and_then(V::as_str).unwrap_or("chat");
+                    check(valid_id(channel) && body.is_object() && body.to_string().len() <= 65536, 400)?;
+                    st.emit("engine", json!({"kind":"event","timestamp":now(),"channelId":channel,"payload":body,"wake":true,"requiresApproval":true}))?;
+                    Ok(json!({"queued":true}))
+                }
+                ["rooms", id, cmd] => st.command(engine, id, cmd, &body, files),
+                ["deliveries", seq, stage] if engine => st.received(num(seq)?, s(&body["messageId"]), stage),
+                ["messages", seq, "received"] if engine => st.received_chat(num(seq)?),
+                ["navigation"] if !engine => st.navigation(&body),
+                ["screens", id, "actions"] if !engine && !st.c.dev => {
+                    check(files.is_empty(),400)?;
+                    st.screen_action(id, &body)
+                }
+                ["screens", id, cmd] if engine => st.screen(id, cmd, &body),
+                ["spaces"] if engine => st.create_space(&body, false),
+                ["spaces", "create-html"] if engine => st.create_space(&body, true),
+                ["spaces", id, cmd] => {
+                    check(!st.c.transcript(id) && if engine { !matches!(*cmd, "actions" | "send") } else { matches!(*cmd, "place" | "actions" | "archive" | "data" | "send") }, 403)?;
+                    st.edit_space(id, cmd, &body, engine, !engine && q["paged"] == "1")
+                }
+                ["requests"] if !engine => st.rpc("enqueue", body),
+                ["devices"] if !engine => {
+                    if !flag(&st.rpc("push", V::Null)?["enabled"]) {
+                        return Err(fail(403, "disabled"));
+                    }
+                    let token = s(&body["token"]);
+                    if token.is_empty() || token.len() > 4096 {
+                        return Err(fail(400, "invalid token"));
+                    }
+                    if let Some(d) = body.get("device")
+                        && !regex::Regex::new("^[a-f0-9-]{36}$")?.is_match(s(d))
+                    {
+                        return Err(fail(400, "invalid device"));
+                    }
+                    st.rpc("devices", body)
+                }
+                _ => Err(fail(404, "not found")),
+            }
+        })
+        .await?;
+    if post {
+        h.notify()
+    }
+    Ok((
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        Json(result),
+    )
+        .into_response())
+}
+async fn deliver(
+    h: &Hub,
+    engine: bool,
+    since: Option<i64>,
+    wait: bool,
+    preview: bool,
+) -> Result<V> {
+    let mut wake = h.wake.subscribe();
+    let read = move |st: &mut Store| st.deliveries(engine, since, preview);
+    let batch = h.run(read).await?;
+    if wait && since.is_some() && items(&batch["events"]).is_empty() {
+        let _ = timeout(Duration::from_secs(22), wake.changed()).await;
+        return h.run(read).await;
+    }
+    Ok(batch)
+}
+fn stream(h: Hub, mut last: i64, latest: bool) -> Response {
+    let mut wake = h.wake.subscribe();
+    let output = async_stream::stream! {
+        if latest {
+            yield Ok::<_,Infallible>(Event::default().event("ready").data(last.to_string()));
+        }
+        let mut ping = tokio::time::Instant::now();
+        loop {
+            let Ok(events) = h.run(move |st| st.events(last)).await else {break};
+            let full = events.len() == 500;
+            for e in events {
+                last = e.id;
+                yield Ok(Event::default().id(last.to_string()).event(&e.kind).data(serde_json::to_string(&e).unwrap()));
+                ping = tokio::time::Instant::now();
+            }
+            if full {continue}
+            if ping.elapsed() >= Duration::from_secs(25) {
+                yield Ok(Event::default().event("ping").data(""));
+                ping = tokio::time::Instant::now();
+            }
+            // A local provider can publish a catalog without a matching HTTP request.
+            let _ = timeout(Duration::from_secs(1), wake.changed()).await;
+        }
+    };
+    Sse::new(output).into_response()
+}
+
+fn range(value: &str, len: u64) -> Option<(u64, u64)> {
+    let (a, b) = value.strip_prefix("bytes=")?.split_once('-')?;
+    let start = if a.is_empty() {
+        len.saturating_sub(b.parse::<u64>().ok()?)
+    } else {
+        a.parse::<u64>().ok()?
+    };
+    let end = if a.is_empty() || b.is_empty() {
+        len.checked_sub(1)?
+    } else {
+        b.parse::<u64>().ok()?.min(len.checked_sub(1)?)
+    };
+    (start <= end).then_some((start, end))
+}
+async fn file(h: &Hub, id: &str, q: &V, request: Option<&str>) -> Result<Response> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    check(valid_id(id), 404)?;
+    let path = h.c.dir.join("attachments").join(id);
+    let id = id.to_owned();
+    let meta = h
+        .run(move |st| {
+            st.query_row("SELECT data FROM attachments WHERE id=?", [id], |r| {
+                r.get::<_, V>(0)
+            })
+            .optional()?
+            .ok_or(fail(404, "not found"))
+        })
+        .await?;
+    let name = s(&meta["filename"]);
+    let mut mime = s(&meta["contentType"]);
+    let mp3 = q["format"] == "mp3";
+    let wave = q["waveform"] == "1";
+    let mut f = tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| fail(404, "not found"))?;
+    let mut data = None;
+    let mut len = f.metadata().await?.len();
+    if mp3 || wave {
+        check(
+            mime.starts_with("audio/")
+                || regex::Regex::new(r"(?i)\.(m4a|mp3|wav|ogg|oga|opus|aac|flac)$")?.is_match(name),
+            404,
+        )?;
+        static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = LOCK.lock().await;
+        let mut ff = tokio::process::Command::new("ffmpeg");
+        let max = if wave {
+            16 * 1024 * 1024
+        } else {
+            64 * 1024 * 1024
+        };
+        ff.kill_on_drop(true)
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                "mov,mp3,wav,ogg,aac,flac,matroska",
+                "-threads",
+                "1",
+                "-i",
+            ])
+            .arg(path)
+            .args([
+                "-map",
+                "0:a:0",
+                "-map_metadata",
+                "-1",
+                "-fs",
+                &max.to_string(),
+            ])
+            .args(if wave {
+                ["-ar", "1000", "-ac", "1", "-f", "s16le"]
+            } else {
+                ["-ac", "2", "-b:a", "96k", "-f", "mp3"]
+            })
+            .arg("pipe:1")
+            .stderr(std::process::Stdio::null());
+        let err = || {
+            fail(
+                422,
+                if wave {
+                    "waveform unavailable"
+                } else {
+                    "audio unavailable"
+                },
+            )
+        };
+        let result = timeout(Duration::from_secs(if wave { 8 } else { 30 }), ff.output())
+            .await
+            .map_err(|_| err())?
+            .map_err(|_| err())?;
+        let bytes = result.stdout;
+        if !result.status.success() || bytes.len() < 2 || bytes.len() >= max {
+            return Err(err());
+        }
+        if wave {
+            let mut peaks = vec![0u16; 80];
+            let duration = bytes.len() / 2;
+            for (i, x) in bytes.as_chunks::<2>().0.iter().enumerate() {
+                let p = &mut peaks[i * 80 / duration];
+                *p = (*p).max(i16::from_le_bytes([x[0], x[1]]).unsigned_abs())
+            }
+            let max = (*peaks.iter().max().unwrap()).max(1) as f64;
+            return Ok(Json(json!({"durationMs":duration,"peaks":peaks.into_iter().map(|v|(100.*(v as f64/max).sqrt()).round() as u8).collect::<Vec<_>>()})).into_response());
+        }
+        len = bytes.len() as u64;
+        data = Some(bytes);
+        mime = "audio/mpeg"
+    }
+    let mut r = Response::builder()
+        .header("accept-ranges", "bytes")
+        .header(
+            "content-type",
+            if mime == "audio/x-m4a" {
+                "audio/mp4"
+            } else {
+                mime
+            },
+        )
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "default-src 'none'; sandbox")
+        .header(
+            "content-disposition",
+            format!(
+                "attachment; filename*=UTF-8''{}",
+                utf8_percent_encode(name, NON_ALPHANUMERIC)
+            ),
+        );
+    let (offset, count) = if let Some(request) = request {
+        let Some((start, end)) = range(request, len) else {
+            return Ok(Response::builder()
+                .status(416)
+                .header("content-range", format!("bytes */{len}"))
+                .body(Body::empty())?);
+        };
+        r = r
+            .status(206)
+            .header("content-range", format!("bytes {start}-{end}/{len}"));
+        (start, end - start + 1)
+    } else {
+        (0, len)
+    };
+    let body = if let Some(bytes) = data {
+        Body::from(axum::body::Bytes::from(bytes).slice(offset as usize..(offset + count) as usize))
+    } else {
+        f.seek(std::io::SeekFrom::Start(offset)).await?;
+        Body::from_stream(tokio_util::io::ReaderStream::new(f.take(count)))
+    };
+    Ok(r.header("content-length", count).body(body)?)
+}
+async fn release(cmd: &str, q: &V) -> Result<Response> {
+    if cmd == "macos" || cmd == "latest" && q["platform"] == "macos" {
+        let err = || fail(404, "no macOS release published");
+        let dir = PathBuf::from(
+            setting("MAC_RELEASES")
+                .or_else(|| envvar("MODORI_MAC_RELEASES"))
+                .ok_or_else(err)?,
+        );
+        let m = read_json(dir.join("latest.json")).map_err(|_| err())?;
+        let meta: modori_protocol::AppRelease =
+            serde_json::from_value(m.clone()).map_err(|_| err())?;
+        if m["platform"] != "macos"
+            || meta.size == 0
+            || meta.version_code <= 0
+            || !regex::Regex::new("^[a-f0-9]{64}$")?.is_match(&meta.sha256)
+            || !regex::Regex::new(r"^\d+\.\d+\.\d+$")?.is_match(&meta.version_name)
+        {
+            return Err(err());
+        }
+        let f = tokio::fs::File::open(dir.join(format!("{}.zip", meta.sha256)))
+            .await
+            .map_err(|_| err())?;
+        if f.metadata().await?.len() != meta.size {
+            return Err(err());
+        }
+        if cmd == "latest" {
+            return Ok(Json(m).into_response());
+        }
+        return Ok(Response::builder()
+            .header("content-type", "application/zip")
+            .header("content-length", meta.size)
+            .header("content-disposition", "attachment; filename=\"Modori.zip\"")
+            .body(Body::from_stream(tokio_util::io::ReaderStream::new(f)))?);
+    }
+    let err = || fail(404, "no release published");
+    check(matches!(cmd, "latest" | "apk"), 404)?;
+    let repo = setting("GITHUB_REPO").ok_or_else(err)?;
+    let token = setting("GITHUB_TOKEN")
+        .or_else(|| fs::read_to_string(setting("GITHUB_TOKEN_FILE")?).ok())
+        .ok_or_else(err)?;
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .user_agent(concat!(env!("BRAND_SLUG"), "-hub"))
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(120))
+        .build()?;
+    let fetch = |url: String, accept: &'static str| {
+        let client = &client;
+        let token = token.trim();
+        async move {
+            if !url.starts_with("https://api.github.com/") {
+                return Err(err());
+            }
+            let mut res = client
+                .get(&url)
+                .bearer_auth(token)
+                .header("accept", accept)
+                .send()
+                .await
+                .map_err(|_| err())?;
+            if let Some(h) = res.headers().get("location") {
+                res = client.get(h.to_str()?).send().await.map_err(|_| err())?
+            }
+            Ok::<_, anyhow::Error>(res)
+        }
+    };
+    let index = fetch(
+        format!("https://api.github.com/repos/{repo}/releases/latest"),
+        "application/vnd.github+json",
+    )
+    .await?
+    .json::<V>()
+    .await
+    .map_err(|_| err())?;
+    let asset = |name: &str| {
+        items(&index["assets"])
+            .iter()
+            .find(|v| v["name"] == name)
+            .map(|a| s(&a["url"]).to_owned())
+            .ok_or_else(err)
+    };
+    let apk = asset("modori.apk")?;
+    let mut meta = fetch(asset("release.json")?, "application/octet-stream")
+        .await?
+        .json::<modori_protocol::AppRelease>()
+        .await
+        .map_err(|_| err())?;
+    meta.extra.clear();
+    if cmd == "latest" {
+        return Ok(Json(meta).into_response());
+    }
+    let res = fetch(apk, "application/octet-stream").await?;
+    if !res.status().is_success() {
+        return Err(fail(
+            502,
+            &format!("GitHub answered {}", res.status().as_u16()),
+        ));
+    }
+    Ok(Response::builder()
+        .header("content-type", "application/vnd.android.package-archive")
+        .header("content-length", res.content_length().unwrap_or(meta.size))
+        .header(
+            "content-disposition",
+            format!("attachment; filename=\"modori-{}.apk\"", meta.version_name),
+        )
+        .body(Body::from_stream(res.bytes_stream()))?)
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="images" path="image-shares/" />
+    <cache-path name="drafts" path="composer/" />
+    <cache-path name="documents" path="file_picker/" />
+</paths>

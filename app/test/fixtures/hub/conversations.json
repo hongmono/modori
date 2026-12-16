@@ -1,0 +1,261 @@
+{
+  "rooms": [
+    {
+      "id": "walk",
+      "title": "겨울 산책 영상",
+      "forum": "videos",
+      "tags": [
+        "검수대기"
+      ],
+      "typingUntil": 0,
+      "activity": 5,
+      "version": "example-2",
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 1,
+      "lastReply": 5,
+      "typing": false
+    },
+    {
+      "id": "pasta",
+      "title": "버섯 크림 파스타",
+      "forum": "recipe",
+      "tags": [
+        "양식"
+      ],
+      "typingUntil": 0,
+      "activity": 4,
+      "version": "example-3",
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 1,
+      "lastReply": 4,
+      "typing": false
+    },
+    {
+      "id": "alerts",
+      "title": "모도리-알림",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 0,
+      "activity": 3,
+      "version": "example-4",
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 2,
+      "lastReply": 3,
+      "typing": false
+    },
+    {
+      "id": "chat",
+      "title": "모도리",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 1796958060000,
+      "activity": 1,
+      "version": "example-5",
+      "status": "메시지 확인 중",
+      "readSeq": 0,
+      "unreadCount": 1,
+      "lastReply": 1,
+      "typing": true
+    },
+    {
+      "id": "design",
+      "title": "모도리-설계",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 0,
+      "activity": 0,
+      "version": null,
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 0,
+      "lastReply": 0,
+      "typing": false
+    },
+    {
+      "id": "english",
+      "title": "영어-공부",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 0,
+      "activity": 0,
+      "version": null,
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 0,
+      "lastReply": 0,
+      "typing": false
+    },
+    {
+      "id": "sky",
+      "title": "모도리 ↔ 하늘",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 0,
+      "activity": 0,
+      "version": null,
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 0,
+      "lastReply": 0,
+      "readOnly": true,
+      "typing": false
+    },
+    {
+      "id": "sea",
+      "title": "모도리 ↔ 바다",
+      "forum": null,
+      "tags": [],
+      "typingUntil": 0,
+      "activity": 0,
+      "version": null,
+      "status": null,
+      "readSeq": 0,
+      "unreadCount": 0,
+      "lastReply": 0,
+      "readOnly": true,
+      "typing": false
+    }
+  ],
+  "channels": [
+    {
+      "id": "chat",
+      "title": "모도리",
+      "kind": "chat"
+    },
+    {
+      "id": "alerts",
+      "title": "모도리-알림",
+      "kind": "chat"
+    },
+    {
+      "id": "design",
+      "title": "모도리-설계",
+      "kind": "chat"
+    },
+    {
+      "id": "english",
+      "title": "영어-공부",
+      "kind": "chat"
+    },
+    {
+      "id": "sky",
+      "title": "모도리 ↔ 하늘",
+      "kind": "chat"
+    },
+    {
+      "id": "sea",
+      "title": "모도리 ↔ 바다",
+      "kind": "chat"
+    },
+    {
+      "id": "videos",
+      "title": "영상-제작",
+      "kind": "forum"
+    },
+    {
+      "id": "recipe",
+      "title": "레시피",
+      "kind": "forum"
+    }
+  ],
+  "pages": {
+    "walk": {
+      "messages": [
+        {
+          "seq": 5,
+          "id": "example-6",
+          "channelId": "walk",
+          "author": "engine",
+          "text": "초안 준비했어요.",
+          "timestamp": "2026-12-11T03:00:00.000Z",
+          "attachments": [],
+          "reactions": []
+        }
+      ],
+      "more": null
+    },
+    "pasta": {
+      "messages": [
+        {
+          "seq": 4,
+          "id": "example-7",
+          "channelId": "pasta",
+          "author": "engine",
+          "text": "버섯을 볶아요.",
+          "timestamp": "2026-12-11T03:00:00.000Z",
+          "attachments": [],
+          "reactions": []
+        }
+      ],
+      "more": null
+    },
+    "alerts": {
+      "messages": [
+        {
+          "seq": 3,
+          "id": "example-8",
+          "channelId": "alerts",
+          "author": "engine",
+          "text": "캘린더 · 내일 오전 회의",
+          "timestamp": "2026-12-11T03:00:00.000Z",
+          "attachments": [],
+          "reactions": []
+        },
+        {
+          "seq": 2,
+          "id": "example-9",
+          "channelId": "alerts",
+          "author": "engine",
+          "text": "메일 · 새 메일이 왔어요.",
+          "timestamp": "2026-12-11T03:00:00.000Z",
+          "attachments": [],
+          "reactions": []
+        }
+      ],
+      "more": null
+    },
+    "chat": {
+      "messages": [
+        {
+          "seq": 1,
+          "id": "example-10",
+          "channelId": "chat",
+          "author": "engine",
+          "text": "어느 버전으로 올릴까요?",
+          "timestamp": "2026-12-11T03:00:00.000Z",
+          "attachments": [],
+          "reactions": [],
+          "question": {
+            "key": "preview",
+            "options": [
+              "첫 번째",
+              "두 번째"
+            ],
+            "other": true,
+            "multi": false
+          }
+        }
+      ],
+      "more": null
+    },
+    "design": {
+      "messages": [],
+      "more": null
+    },
+    "english": {
+      "messages": [],
+      "more": null
+    },
+    "sky": {
+      "messages": [],
+      "more": null
+    },
+    "sea": {
+      "messages": [],
+      "more": null
+    }
+  }
+}

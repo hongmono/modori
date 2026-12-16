@@ -1,0 +1,149 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:convert';
+
+import 'package:modori/core/assistant.dart';
+import 'package:modori/core/generated/api.dart' show Feed, Upload;
+import 'package:modori/core/domain/models.dart';
+import 'package:modori/features/chat/data/chat_remote.dart';
+import 'package:modori/features/library/data/library_remote.dart';
+import 'package:modori/features/settings/data/settings_remote.dart';
+import 'package:modori/features/settings/domain/settings_api.dart';
+import 'package:modori/features/spaces/data/spaces_remote.dart';
+import 'package:modori/features/tasks/data/tasks_remote.dart';
+import 'package:modori/features/tasks/domain/tasks_api.dart';
+
+import 'hub_client.dart';
+
+export 'package:modori/features/library/domain/library_api.dart';
+export 'package:modori/features/settings/domain/settings_api.dart';
+export 'package:modori/features/tasks/domain/tasks_api.dart';
+
+export 'hub_client.dart' show HubUnreachable;
+
+enum ScreenChange { spaces, chat, tasks, requests, sessions }
+
+abstract interface class ScreenEvents {
+  Stream<ScreenChange> screenChanges();
+}
+
+abstract class HubRepository implements TasksApi, UpdatesApi {
+  Future<Dashboard> dashboard();
+  Future<List<AssistantRequest>> requests();
+  Future<bool> health();
+
+  /// Puts the owner's words in the assistant's queue and returns the request as the list will show it.
+  Future<AssistantRequest> sendRequest(String text);
+}
+
+abstract interface class ServerUpdates {
+  Future<Map<String, dynamic>?> serverUpdate({String? version});
+}
+
+abstract interface class CharacterApi {
+  Future<Map<String, dynamic>?> character([Map<String, dynamic>? change]);
+}
+
+abstract interface class ProfileApi {
+  Future<String> avatar(String name, String? path, Uint8List? bytes);
+  Future<void> updateProfile(Map<String, dynamic> profile);
+}
+
+abstract interface class ScreensApi {
+  Future<Map<String, dynamic>> screen(String id, {String? cursor});
+  Future<void> screenAction(String id, String action, Map<String, dynamic> values);
+}
+
+abstract interface class OwnerManagement {
+  Future<Assistant> assistant();
+  Future<void> setExtension(String id, bool enabled);
+  Future<void> orderExtensions(List<String> order);
+  Future<List<Map<String, dynamic>>> watchers();
+  Future<void> updateWatcher(String id, {bool? enabled});
+}
+
+class HttpHubRepository
+    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote
+    implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, CharacterApi, ServerUpdates {
+  HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
+  final String baseUrl;
+  final bool mac;
+  @override
+  final HubClient client;
+  void close() => client.close();
+  @override
+  Future<Map<String, dynamic>?> serverUpdate({String? version}) async => await client.decode(client.core.hubUpdate(version: version));
+  @override
+  Future<Map<String, dynamic>?> character([Map<String, dynamic>? change]) async =>
+      await client.decode(client.core.character(body: change == null ? null : jsonEncode(change)));
+  @override
+  Future<String> avatar(String name, String? path, Uint8List? bytes) => client.call(
+    client.core.uploadAvatar(
+      file: Upload(name: name, path: path, bytes: bytes),
+    ),
+  );
+  @override
+  Future<void> updateProfile(Map<String, dynamic> profile) => client.call(client.core.updateProfile(body: jsonEncode(profile)));
+
+  @override
+  Future<Map<String, dynamic>> screen(String id, {String? cursor}) async => await client.decode(client.core.screen(id: id, cursor: cursor));
+  @override
+  Future<void> screenAction(String id, String action, Map<String, dynamic> values) =>
+      client.call(client.core.screenAction(id: id, action: action, values: jsonEncode(values)));
+  @override
+  Future<void> orderExtensions(List<String> order) => client.call(client.core.orderExtensions(order: order));
+  @override
+  Future<void> setExtension(String id, bool enabled) => client.call(client.core.setExtension(id: id, enabled: enabled));
+  @override
+  Future<void> updateWatcher(String id, {bool? enabled}) => client.call(client.core.updateWatcher(id: id, enabled: enabled));
+  @override
+  Future<List<Map<String, dynamic>>> watchers() async =>
+      ((await client.fetch(Resource.watchers))['items'] as List).cast<Map<String, dynamic>>();
+  @override
+  Future<Assistant> assistant() async {
+    final caps = await client.fetch(Resource.capabilities);
+    final profile = caps?['profile'] ?? await client.fetch(Resource.profile);
+    if (profile == null) return Assistant.installation;
+    return Assistant.fromHub(baseUrl, profile, caps?['extensions']);
+  }
+
+  @override
+  Stream<ScreenChange> screenChanges() => Stream.multi((output) {
+    Feed? feed;
+    var closed = false;
+    output.onCancel = () {
+      closed = true;
+      feed?.stop();
+    };
+    Future<void> listen() async {
+      try {
+        final source = feed = await client.core.subscribe(alerts: false);
+        if (closed) return;
+        while (!closed) {
+          final event = await source.nextEvent();
+          if (event == null) break;
+          if (!closed) output.add(ScreenChange.values.byName(event));
+        }
+      } catch (error, stack) {
+        if (!closed) output.addError(error, stack);
+      } finally {
+        feed?.stop();
+        if (!closed) output.close();
+      }
+    }
+
+    unawaited(listen());
+  });
+
+  @override
+  Future<Dashboard> dashboard() async => Dashboard.fromJson(await client.fetch(Resource.dashboard));
+  @override
+  Future<List<AssistantRequest>> requests() async => [
+    for (final row in await client.fetch(Resource.requests)) AssistantRequest.fromJson(row),
+  ];
+  @override
+  Future<bool> health() async => await client.fetch(Resource.health);
+  @override
+  Future<AssistantRequest> sendRequest(String text) async =>
+      AssistantRequest.fromJson(await client.decode(client.core.sendRequest(text: text)));
+}

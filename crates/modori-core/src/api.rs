@@ -1,0 +1,484 @@
+//! The Flutter boundary accepts operations, never arbitrary request paths or headers.
+use crate::{
+    events,
+    storage::Database,
+    transport::{bounded, Transport},
+};
+use anyhow::{ensure, Result};
+use flutter_rust_bridge::frb;
+use modori_protocol as wire;
+use serde_json::{json, Value};
+use std::time::Duration;
+
+#[frb(opaque)]
+pub struct Store(pub(crate) Database);
+
+impl Store {
+    pub fn open(path: String, legacy: String) -> Result<Store> {
+        Ok(Store(Database::open(&path, &legacy)?))
+    }
+    pub fn snapshot(&self) -> Result<String> {
+        self.0.snapshot()
+    }
+    pub fn put(&self, key: String, value: String) -> Result<()> {
+        self.0.put(&key, &value)
+    }
+    #[frb(sync)]
+    pub fn connect(&self, base: String, mac: bool) -> Result<Hub> {
+        Ok(Hub(Transport::new(base, mac, self.0.clone())?))
+    }
+}
+
+#[frb(opaque)]
+pub struct Hub(pub(crate) Transport);
+
+pub enum Resource {
+    Commands,
+    Engine,
+    Health,
+    Profile,
+    Capabilities,
+    Watchers,
+    Dashboard,
+    Requests,
+    Directory,
+    Tasks,
+    Sessions,
+    Spaces,
+    Schedules,
+    Usage,
+    Latest,
+}
+pub struct Upload {
+    pub name: String,
+    pub path: Option<String>,
+    pub bytes: Option<Vec<u8>>,
+}
+
+fn model<T: serde::de::DeserializeOwned + serde::Serialize>(value: Value) -> Result<String> {
+    Ok(serde_json::to_string(&serde_json::from_value::<T>(value)?)?)
+}
+
+impl Hub {
+    #[frb(sync)]
+    pub fn close(&self) {
+        self.0.closed.cancel()
+    }
+
+    pub async fn hub_update(&self, version: Option<String>) -> Result<String> {
+        let h = &self.0;
+        let get = version.is_none();
+        let result = h
+            .request(
+                h.url(&["hub-update"])?,
+                version.map(|v| json!({"version":v})),
+                200,
+                get,
+            )
+            .await?;
+        if get
+            && !h.message_ids.swap(
+                result["messageIds"] == true,
+                std::sync::atomic::Ordering::AcqRel,
+            )
+            && result["messageIds"] == true
+        {
+            let hub = h.clone();
+            tokio::spawn(async move {
+                let _ = hub.flush_messages().await;
+            });
+        }
+        Ok(result.to_string())
+    }
+    pub async fn fetch(&self, resource: Resource) -> Result<String> {
+        use Resource::*;
+        let h = &self.0;
+        let path = match resource {
+            Commands => "commands",
+            Engine => "engine",
+            Health => "health",
+            Profile => "profile",
+            Capabilities => "capabilities",
+            Watchers => "watchers",
+            Dashboard => "dashboard",
+            Requests => "requests",
+            Directory => "rooms",
+            Tasks => "tasks",
+            Sessions => "sessions",
+            Spaces => "spaces",
+            Schedules => "schedules",
+            Usage => "usage",
+            Latest => "app",
+        };
+        let mut url = h.url(&[path])?;
+        if matches!(resource, Latest) {
+            url.path_segments_mut().unwrap().push("latest");
+            if h.mac {
+                url.set_query(Some("platform=macos"));
+            }
+        }
+        let public = matches!(resource, Latest)
+            .then(crate::media::public_releases)
+            .flatten();
+        let mut data = match public {
+            Some(base) => crate::media::public_release(&base, h.mac).await?,
+            None => {
+                h.request(
+                    url,
+                    None,
+                    200,
+                    matches!(resource, Latest | Profile | Capabilities | Commands),
+                )
+                .await?
+            }
+        };
+        if data.is_null() {
+            return Ok("null".into());
+        }
+        match resource {
+            Commands | Engine | Watchers => Ok(data.to_string()),
+            Health => Ok((data["ok"] == true).to_string()),
+            Profile => model::<wire::AssistantProfile>(data),
+            Capabilities => {
+                let caps: wire::Capabilities = serde_json::from_value(data)?;
+                ensure!(
+                    caps.assistant_id == caps.profile.assistant_id,
+                    "비서 정보가 일치하지 않아요."
+                );
+                Ok(serde_json::to_string(&caps)?)
+            }
+            Dashboard => model::<wire::Dashboard>(data),
+            Usage => model::<wire::Usage>(data),
+            Requests => model::<Vec<wire::AssistantRequest>>(data["requests"].take()),
+            Tasks => model::<Vec<wire::Task>>(data["tasks"].take()),
+            Schedules => Ok(data["items"].to_string()),
+            Sessions => Ok(data.to_string()),
+            Latest => {
+                if data.get("versionCode").is_none() || (h.mac && data["platform"] != "macos") {
+                    return Ok("null".into());
+                }
+                // Early manifests did not include build provenance.
+                if data.get("commit").is_some() && data.get("builtAt").is_some() {
+                    return model::<wire::AppRelease>(data);
+                }
+                Ok(data.to_string())
+            }
+            Spaces => {
+                // Older hubs omit roomId on detached spaces.
+                if let Ok(index) = serde_json::from_value::<wire::Spaces>(data.clone()) {
+                    return Ok(serde_json::to_string(&index.spaces)?);
+                }
+                Ok(data["spaces"].to_string())
+            }
+            Directory => {
+                let hub = h.clone();
+                tokio::spawn(async move {
+                    let _ = hub.flush_messages().await;
+                    let _ = hub.flush().await;
+                });
+                // Pre-cursor hubs omit channels/readSeq. Retain their nullable contract.
+                if let Ok(dir) = serde_json::from_value::<wire::Directory>(data.clone()) {
+                    return Ok(serde_json::to_string(&dir)?);
+                }
+                Ok(data.to_string())
+            }
+        }
+    }
+
+    pub async fn send_request(&self, text: String) -> Result<String> {
+        let h = &self.0;
+        let mut out = h
+            .request(
+                h.url(&["requests"])?,
+                Some(json!({"text":text})),
+                201,
+                false,
+            )
+            .await?;
+        model::<wire::AssistantRequest>(out["request"].take())
+    }
+
+    #[frb(sync)]
+    pub fn cached_messages(&self, room: String, version: String) -> Option<String> {
+        self.0.pages.lock().unwrap().get(&room, &version)
+    }
+    pub async fn messages(
+        &self,
+        room: String,
+        before: Option<i64>,
+        version: Option<String>,
+    ) -> Result<String> {
+        let h = &self.0;
+        let mut url = h.url(&["rooms", &room, "messages"])?;
+        if let Some(n) = before {
+            url.query_pairs_mut().append_pair("before", &n.to_string());
+        }
+        let mut page: wire::MessagePage =
+            serde_json::from_value(h.request(url, None, 200, false).await?)?;
+        page.messages.sort_by_key(|m| std::cmp::Reverse(m.seq));
+        let mut seen = std::collections::HashSet::new();
+        page.messages
+            .retain(|m| m.message.channel_id == room && seen.insert(m.message.id.clone()));
+        let raw = serde_json::to_string(&page)?;
+        if let Some(revision) = version.filter(|_| before.is_none() && page.messages.len() <= 50) {
+            h.pages.lock().unwrap().save(room, revision, &raw);
+        }
+        Ok(raw)
+    }
+
+    pub async fn mark_read(&self, room: String, seq: i64) -> Result<()> {
+        let h = &self.0;
+        h.db.enqueue(&h.base, &room, seq)?;
+        h.flush().await
+    }
+
+    pub async fn action(
+        &self,
+        room: String,
+        command: String,
+        body: String,
+        files: Vec<Upload>,
+    ) -> Result<()> {
+        let h = &self.0;
+        let url = h.url(&["rooms", &room, &command])?;
+        h.pages.lock().unwrap().evict(&room);
+        if command == "send" && h.message_ids.load(std::sync::atomic::Ordering::Acquire) {
+            return h.deliver_message(&room, body, files).await;
+        }
+        if files.is_empty() {
+            h.request(url, Some(serde_json::from_str(&body)?), 200, false)
+                .await?;
+        } else {
+            crate::media::upload(h, url, body, files).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn task(&self, id: String) -> Result<String> {
+        let h = &self.0;
+        model::<wire::Task>(h.request(h.url(&["tasks", &id])?, None, 200, false).await?)
+    }
+
+    pub async fn library(&self, query: String, document: bool) -> Result<String> {
+        let h = &self.0;
+        let (path, key, field) = if document {
+            ("memory", "file", "body")
+        } else {
+            ("memories", "q", "items")
+        };
+        let mut url = h.url(&[path])?;
+        url.query_pairs_mut().append_pair(key, &query);
+        Ok(h.request(url, None, 200, false).await?[field].to_string())
+    }
+
+    pub async fn space(
+        &self,
+        id: String,
+        command: Option<String>,
+        body: Option<String>,
+        params: std::collections::HashMap<String, String>,
+    ) -> Result<String> {
+        let h = &self.0;
+        let mut parts = vec!["spaces", &id];
+        if let Some(cmd) = &command {
+            parts.push(cmd);
+        }
+        let mut url = h.url(&parts)?;
+        if !params.is_empty() {
+            url.query_pairs_mut().extend_pairs(params);
+        }
+        let result = h
+            .request(
+                url,
+                body.map(|b| serde_json::from_str(&b)).transpose()?,
+                200,
+                false,
+            )
+            .await?;
+        if command.as_deref() == Some("archive") {
+            ensure!(
+                result["archived"] == true && result["id"] == id,
+                "스페이스 삭제를 확인하지 못했어요."
+            );
+        }
+        if let Ok(space) = serde_json::from_value::<wire::Space>(result.clone()) {
+            return Ok(serde_json::to_string(&space)?);
+        }
+        Ok(result.to_string())
+    }
+
+    pub async fn upload_avatar(&self, file: Upload) -> Result<String> {
+        crate::media::avatar(&self.0, file).await
+    }
+    pub async fn character(&self, body: Option<String>) -> Result<String> {
+        let h = &self.0;
+        let change = body.as_deref().map(serde_json::from_str).transpose()?;
+        let optional = change.is_none();
+        Ok(h.request(h.url(&["character"])?, change, 200, optional)
+            .await?
+            .to_string())
+    }
+
+    pub async fn update_profile(&self, body: String) -> Result<()> {
+        let h = &self.0;
+        let result = h
+            .request(
+                h.url(&["profile"])?,
+                Some(serde_json::from_str(&body)?),
+                200,
+                false,
+            )
+            .await?;
+        ensure!(result["name"].is_string(), "프로필을 저장하지 못했어요.");
+        Ok(())
+    }
+
+    pub async fn screen(&self, id: String, cursor: Option<String>) -> Result<String> {
+        let h = &self.0;
+        let mut url = h.url(&["screens", &id])?;
+        if let Some(cursor) = cursor {
+            url.query_pairs_mut().append_pair("cursor", &cursor);
+        }
+        let page = h.request(url, None, 200, false).await?;
+        ensure!(
+            page["id"] == id && page["components"].is_array(),
+            "잘못된 채널 화면이에요."
+        );
+        Ok(page.to_string())
+    }
+
+    pub async fn screen_action(&self, id: String, action: String, values: String) -> Result<()> {
+        let h = &self.0;
+        let url = h.url(&["screens", &id, "actions"])?;
+        let values: serde_json::Value = serde_json::from_str(&values)?;
+        ensure!(values.is_object(), "입력 값을 확인해 주세요.");
+        let body = serde_json::json!({"action":action, "values":values});
+        let reply = h.request(url, Some(body), 200, false).await?;
+        ensure!(reply["ok"] == true, "요청을 처리하지 못했어요.");
+        Ok(())
+    }
+
+    pub async fn set_extension(&self, id: String, enabled: bool) -> Result<()> {
+        self.control("extensions", serde_json::json!({"id":id,"enabled":enabled}))
+            .await
+    }
+    pub async fn order_extensions(&self, order: Vec<String>) -> Result<()> {
+        self.control("extensions", serde_json::json!({"order":order}))
+            .await
+    }
+    pub async fn update_watcher(&self, id: String, enabled: Option<bool>) -> Result<()> {
+        let change = match enabled {
+            Some(flag) => serde_json::json!({"id":id,"enabled":flag}),
+            None => serde_json::json!({"id":id,"run":true}),
+        };
+        self.control("watchers", change).await
+    }
+    async fn control(&self, path: &str, change: serde_json::Value) -> Result<()> {
+        let h = &self.0;
+        let result = h.request(h.url(&[path])?, Some(change), 200, false).await?;
+        ensure!(result["ok"] == true, "설정을 변경하지 못했어요.");
+        Ok(())
+    }
+    pub async fn save_navigation(&self, body: String) -> Result<()> {
+        let h = &self.0;
+        let result = h
+            .request(
+                h.url(&["navigation"])?,
+                Some(serde_json::from_str(&body)?),
+                200,
+                false,
+            )
+            .await?;
+        ensure!(result["saved"] == true, "변경 내용을 저장하지 못했어요.");
+        Ok(())
+    }
+    pub async fn html(&self, id: String, version: i64) -> Result<String> {
+        let h = &self.0;
+        let mut url = h.url(&["spaces", &id, "html"])?;
+        url.query_pairs_mut()
+            .append_pair("version", &version.to_string());
+        let res = h
+            .send(h.client.get(url).timeout(Duration::from_secs(10)), true, 10)
+            .await?;
+        ensure!(
+            res.status() == 200
+                && res
+                    .headers()
+                    .get("content-type")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.split(';').next())
+                    == Some("text/html"),
+            "HTML을 가져오지 못했어요."
+        );
+        Ok(String::from_utf8(bounded(res, 1048576, false).await?)?)
+    }
+
+    pub async fn subscribe(&self, alerts: bool) -> Result<Feed> {
+        Ok(Feed(events::subscribe(self.0.clone(), alerts)))
+    }
+}
+
+#[frb(opaque)]
+pub struct Feed(events::Receiver);
+impl Feed {
+    pub async fn next_event(&self) -> Option<String> {
+        self.0.next().await
+    }
+    #[frb(sync)]
+    pub fn stop(&self) {
+        self.0.cancel.cancel()
+    }
+    pub async fn confirm(&self, success: bool) {
+        let _ = self.0.ack.send(success).await;
+    }
+}
+
+pub async fn attachment(url: String, excerpt: bool, limit: u32) -> Result<Vec<u8>> {
+    let res = crate::media::attachment(url, excerpt).await?;
+    bounded(res, limit.min(110 * 1024 * 1024) as usize, excerpt).await
+}
+
+#[frb(opaque)]
+pub struct AttachmentStream(tokio::sync::Mutex<reqwest::Response>);
+pub async fn open_attachment(url: String) -> Result<AttachmentStream> {
+    Ok(AttachmentStream(tokio::sync::Mutex::new(
+        crate::media::attachment(url, false).await?,
+    )))
+}
+impl AttachmentStream {
+    pub async fn next_chunk(&self) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .0
+            .lock()
+            .await
+            .chunk()
+            .await
+            .map_err(|e| e.without_url())?
+            .map(|bytes| bytes.to_vec()))
+    }
+}
+
+pub async fn verify_release(path: String, expected: String) -> Result<()> {
+    crate::media::verify(&path, &expected).await
+}
+
+impl Hub {
+    pub async fn download(
+        &self,
+        path: String,
+        sink: crate::frb_generated::StreamSink<(i64, Option<i64>)>,
+    ) -> Result<()> {
+        let tmp = format!("{path}.part");
+        let result = crate::media::download(&self.0, &tmp, |got, total| {
+            sink.add((got, total))
+                .map_err(|_| anyhow::anyhow!("취소됐어요."))
+        })
+        .await;
+        if let Err(e) = result {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(e);
+        }
+        tokio::fs::rename(tmp, path).await?;
+        Ok(())
+    }
+}

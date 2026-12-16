@@ -1,0 +1,82 @@
+{
+  "tasks": [
+    {
+      "id": "mcp:lane-photo",
+      "title": "사진 정리 자동화",
+      "state": "active",
+      "needsInput": true,
+      "link": "https://example.invalid/threads/lane-photo",
+      "lastActivityAt": "2026-12-11T02:50:00.000Z",
+      "check": {
+        "state": "pass",
+        "passed": 1,
+        "total": 1
+      }
+    },
+    {
+      "id": "mcp:lane-app",
+      "title": "모도리 앱 1단계",
+      "state": "active",
+      "needsInput": true,
+      "link": "https://example.invalid/threads/lane-app",
+      "lastActivityAt": "2026-12-11T02:00:00.000Z",
+      "check": {
+        "state": "not_run",
+        "passed": 0,
+        "total": 2
+      }
+    },
+    {
+      "id": "mcp:lane-usage",
+      "title": "사용량 알림 정리",
+      "state": "active",
+      "needsInput": false,
+      "link": "https://example.invalid/threads/lane-usage",
+      "lastActivityAt": "2026-12-11T02:40:00.000Z",
+      "check": {
+        "state": "not_run",
+        "passed": 0,
+        "total": 1
+      }
+    },
+    {
+      "id": "mcp:lane-messenger",
+      "title": "메신저 브리지 큰 파일 전송",
+      "state": "done",
+      "needsInput": false,
+      "link": "https://example.invalid/threads/lane-messenger",
+      "lastActivityAt": "2026-12-11T01:30:00.000Z",
+      "check": {
+        "state": "pass",
+        "passed": 2,
+        "total": 2
+      }
+    },
+    {
+      "id": "mcp:lane-news",
+      "title": "뉴스 요약 개선",
+      "state": "active",
+      "needsInput": false,
+      "link": null,
+      "lastActivityAt": "2026-12-11T00:20:00.000Z",
+      "check": {
+        "state": "fail",
+        "passed": 1,
+        "total": 2
+      }
+    },
+    {
+      "id": "mcp:lane-notes",
+      "title": "메모 정리 스크립트",
+      "state": "active",
+      "needsInput": false,
+      "link": null,
+      "lastActivityAt": null,
+      "check": {
+        "state": "none",
+        "passed": 0,
+        "total": 0
+      }
+    }
+  ]
+}

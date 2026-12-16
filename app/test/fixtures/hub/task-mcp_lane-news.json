@@ -1,0 +1,40 @@
+{
+  "id": "mcp:lane-news",
+  "title": "뉴스 요약 개선",
+  "state": "active",
+  "needsInput": false,
+  "link": null,
+  "lastActivityAt": "2026-12-11T00:20:00.000Z",
+  "check": {
+    "state": "fail",
+    "passed": 1,
+    "total": 2
+  },
+  "runIn": "~/projects/news",
+  "checks": [
+    {
+      "what": "테스트 통과",
+      "kind": "auto",
+      "cmd": "bun test",
+      "status": "fail"
+    },
+    {
+      "what": "린트 통과",
+      "kind": "auto",
+      "cmd": "bun run lint",
+      "status": "pass"
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-11T00:20:00.000Z",
+      "type": "run_settled",
+      "outcome": "failed"
+    },
+    {
+      "at": "2026-12-11T00:10:00.000Z",
+      "type": "needs_input",
+      "outcome": null
+    }
+  ]
+}

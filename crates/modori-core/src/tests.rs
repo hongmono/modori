@@ -1,0 +1,288 @@
+use crate::{api::*, events, storage::Database, transport::Transport};
+use axum::{
+    extract::{
+        ws::{Message, WebSocketUpgrade},
+        State,
+    },
+    http::{HeaderMap, StatusCode, Uri},
+    routing::{get, post},
+    Json, Router,
+};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use tokio::time::{timeout, Duration};
+
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+fn hub(base: String) -> Transport {
+    Transport::new(base, true, Database::open(":memory:", "{}").unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn reconnect_replays_after_checkpoint_and_skips_stale_events() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let log = calls.clone();
+    let base=serve(Router::new().route("/v1/stream",get(move|uri:Uri,headers:HeaderMap|async move{
+        assert_eq!(headers[modori_protocol::APP_HEADER],"1");
+        log.lock().unwrap().push(uri.query().unwrap().to_owned());
+        if uri.query()==Some("since=latest") {
+            "event: ready\r\ndata: 9\r\n\r\nevent: chat.updated\nid: 10\ndata: {}\n\n"
+        }else{
+            "id: 10\nevent: chat.updated\n\nid: 8\nevent: task.updated\n\nid: 11\nevent: session.updated\n\nid: 12\nevent: chat.updated\ndata: {\"subject\":\"navigation\"}\n\n"
+        }
+    }))).await;
+    let feed = events::subscribe(hub(base), false);
+    for expected in ["spaces", "chat", "chat", "sessions", "spaces", "chat"] {
+        assert_eq!(
+            timeout(Duration::from_secs(4), feed.next())
+                .await
+                .unwrap()
+                .unwrap(),
+            expected
+        );
+    }
+    assert_eq!(*calls.lock().unwrap(), ["since=latest", "since=10"]);
+    feed.cancel.cancel();
+    assert!(feed.next().await.is_none());
+}
+
+#[tokio::test]
+async fn websocket_acknowledges_only_after_delivery_and_orders_batch() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let log = calls.clone();
+    let base=serve(Router::new().route("/v1/alerts",get(move|ws:WebSocketUpgrade,uri:Uri,headers:HeaderMap|async move{
+        assert_eq!(headers[modori_protocol::APP_HEADER],"1");
+        log.lock().unwrap().push(uri.query().unwrap_or("").to_owned());
+        ws.on_upgrade(|mut ws|async move{
+            let body=json!({"cursor":3,"events":[{"seq":3,"channelId":"chat"},{"seq":2,"channelId":"chat"},{"seq":3,"channelId":"chat"}]});
+            ws.send(Message::Text(body.to_string().into())).await.unwrap();
+        })
+    }))).await;
+    let h = hub(base.clone());
+    let key = format!("macCursor.{base}");
+    let feed = events::subscribe(h.clone(), true);
+    for attempt in 0..3 {
+        let row = timeout(Duration::from_secs(4), feed.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let value: Value = serde_json::from_str(&row).unwrap();
+        if attempt < 2 {
+            assert_eq!(value["events"][0]["seq"], 2);
+            assert_eq!(value["events"].as_array().unwrap().len(), 2);
+            assert_eq!(h.db.cursor(&key).unwrap(), None);
+        } else {
+            assert_eq!(value["events"], json!([]));
+            assert_eq!(h.db.cursor(&key).unwrap(), Some(3));
+        }
+        feed.ack.send(attempt != 0).await.unwrap();
+    }
+    assert_eq!(*calls.lock().unwrap(), ["", "", "since=3"]);
+}
+
+#[tokio::test]
+async fn offline_receipts_survive_restart_coalesce_and_never_cross_servers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("state.db");
+    let path = path.to_str().unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let base=serve(Router::new().route("/v1/rooms/chat/read",post(|State(log):State<Arc<Mutex<Vec<i64>>>>,Json(payload):Json<Value>|async move{
+        let mut calls=log.lock().unwrap();
+        calls.push(payload["seq"].as_i64().unwrap());
+        (if calls.len()==1{StatusCode::SERVICE_UNAVAILABLE}else{StatusCode::OK},Json(json!({})))
+    })).with_state(calls.clone())).await;
+    {
+        let db = Database::open(path, r#"{"draft":"초안"}"#).unwrap();
+        let api = Hub(Transport::new(base.clone(), false, db.clone()).unwrap());
+        assert!(api.mark_read("chat".into(), 8).await.is_err());
+        db.enqueue(&base, "chat", 13).unwrap();
+        db.enqueue(&base, "chat", 9).unwrap();
+        db.enqueue("other", "chat", 20).unwrap();
+        db.acknowledge(&base, "chat", 8).unwrap();
+        db.put("draft", r#""new""#).unwrap();
+    }
+    let db = Database::open(path, r#"{"draft":"old"}"#).unwrap();
+    assert_eq!(db.snapshot().unwrap(), r#"{"draft":"new"}"#);
+    let h = Transport::new(base.clone(), false, db.clone()).unwrap();
+    h.flush().await.unwrap();
+    assert_eq!(*calls.lock().unwrap(), [8, 13]);
+    assert!(db.pending(&base).unwrap().is_empty());
+    assert_eq!(db.pending("other").unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn profile_capabilities_and_redirect_policy() {
+    let base=serve(Router::new()
+        .route("/v1/profile",get(||async{Json(json!({"assistantId":"a","name":"Luna"}))}))
+        .route("/v1/capabilities",get(||async{Json(json!({"assistantId":"a","profile":{"assistantId":"a","name":"Luna"},"extensions":[]}))}))
+        .route("/v1/health",get(||async{axum::response::Redirect::temporary("/v1/profile")}))).await;
+    let api = Hub(hub(base));
+    assert!(api.fetch(Resource::Profile).await.unwrap().contains("Luna"));
+    assert!(api
+        .fetch(Resource::Capabilities)
+        .await
+        .unwrap()
+        .contains("\"extensions\":[]"));
+    assert!(api
+        .fetch(Resource::Health)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("307"));
+}
+
+#[tokio::test]
+async fn cached_pages_validate_revision_and_deduplicate_by_message_id() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../app/test/fixtures/hub/conversations.json"
+    ))
+    .unwrap();
+    let item = fixture["pages"]["chat"]["messages"][0].clone();
+    let mut newer = item.clone();
+    newer["seq"] = json!(2);
+    newer["id"] = json!("new");
+    let response = json!({"messages":[item,newer,item],"more":null});
+    let base = serve(Router::new().route(
+        "/v1/rooms/chat/messages",
+        get(move || async move { Json(response) }),
+    ))
+    .await;
+    let api = Hub(hub(base));
+    let page = api
+        .messages("chat".into(), None, Some("a".into()))
+        .await
+        .unwrap();
+    let data: Value = serde_json::from_str(&page).unwrap();
+    assert_eq!(data["messages"][0]["seq"], 2);
+    assert_eq!(data["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(api.cached_messages("chat".into(), "a".into()), Some(page));
+    assert_eq!(api.cached_messages("chat".into(), "b".into()), None);
+    assert_eq!(api.cached_messages("chat".into(), "a".into()), None);
+}
+
+#[tokio::test]
+async fn attachments_obey_ranges_limits_and_never_follow_redirects() {
+    let base = serve(
+        Router::new()
+            .route(
+                "/v1/files/text",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(headers["range"], "bytes=0-4095");
+                    (StatusCode::PARTIAL_CONTENT, "x".repeat(8192))
+                }),
+            )
+            .route("/v1/files/big", get(|| async { "x".repeat(1025) }))
+            .route(
+                "/v1/files/redirect",
+                get(|| async { axum::response::Redirect::temporary("/v1/files/big") }),
+            ),
+    )
+    .await;
+    assert_eq!(
+        attachment(format!("{base}/v1/files/text"), true, 4096)
+            .await
+            .unwrap()
+            .len(),
+        4096
+    );
+    assert!(attachment(format!("{base}/v1/files/big"), false, 1024)
+        .await
+        .is_err());
+    assert!(attachment(format!("{base}/v1/files/redirect"), false, 4096)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn one_inaccessible_room_does_not_block_other_receipts() {
+    let base = serve(Router::new().route(
+        "/v1/rooms/chat/read",
+        post(|| async { Json(json!({"ok":true})) }),
+    ))
+    .await;
+    let h = hub(base);
+    h.db.enqueue(&h.base, "gone", 1).unwrap();
+    h.db.enqueue(&h.base, "chat", 2).unwrap();
+    assert!(h.flush().await.is_err());
+    assert_eq!(h.db.pending(&h.base).unwrap(), vec![("gone".into(), 1)]);
+}
+
+#[tokio::test]
+async fn reconnect_retries_only_supported_sends_and_reuses_message_id() {
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let log = ids.clone();
+    let base = serve(
+        Router::new()
+            .route(
+                "/v1/hub-update",
+                get(|| async { Json(json!({"version":"1.0.0","messageIds":true})) }),
+            )
+            .route(
+                "/v1/rooms/chat/send",
+                post(move |Json(data): Json<Value>| async move {
+                    let mut calls = log.lock().unwrap();
+                    let id = data["clientId"].as_str().unwrap();
+                    calls.push(id.to_owned());
+                    if calls.len() == 1 {
+                        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})))
+                    } else {
+                        (StatusCode::OK, Json(json!({"id":format!("owner-{id}")})))
+                    }
+                }),
+            ),
+    )
+    .await;
+    let hub = Hub(hub(base));
+    hub.hub_update(None).await.unwrap();
+    hub.action(
+        "chat".into(),
+        "send".into(),
+        json!({"text":"one"}).to_string(),
+        vec![],
+    )
+    .await
+    .unwrap();
+    hub.0.flush_messages().await.unwrap();
+    let calls = ids.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0], calls[1]);
+}
+
+#[tokio::test]
+async fn public_builds_read_release_files_and_treat_a_missing_one_as_no_update() {
+    let base = serve(
+        Router::new()
+            .route(
+                "/release.json",
+                get(|| async { axum::response::Redirect::temporary("/stored.json") }),
+            )
+            .route(
+                "/stored.json",
+                get(|| async { Json(json!({"versionCode":90})) }),
+            )
+            .route("/modori.apk", get(|| async { "12345" })),
+    )
+    .await;
+    let found = crate::media::public_release(&base, false).await.unwrap();
+    assert_eq!(found["versionCode"], 90);
+    assert!(crate::media::public_release(&base, true)
+        .await
+        .unwrap()
+        .is_null());
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("modori.apk");
+    let path = file.to_str().unwrap();
+    crate::media::public_download(&base, false, path, |_, _| Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"12345");
+    assert!(
+        crate::media::public_download(&base, true, path, |_, _| Ok(()))
+            .await
+            .is_err()
+    );
+}

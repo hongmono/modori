@@ -1,0 +1,314 @@
+use super::*;
+use regex::Regex;
+
+fn cell(v: &V) -> Result<String> {
+    check(
+        !v.is_array() && !v.is_object() && s(v).encode_utf16().count() <= 4096,
+        400,
+    )?;
+    Ok(if v.is_null() {
+        String::new()
+    } else if v.is_string() {
+        s(v).to_owned()
+    } else {
+        v.to_string()
+    })
+}
+fn labels(v: &V, max: usize) -> Result<Vec<&str>> {
+    check((1..=max).contains(&items(v).len()), 400)?;
+    items(v).iter().map(|x| label(x, 240)).collect()
+}
+pub fn blocks(m: &mut V, input: &V) -> Result<()> {
+    let mut list = items(input).to_vec();
+    check(
+        (1..=64).contains(&list.len()) && input.to_string().len() <= 131072,
+        400,
+    )?;
+    let mut lines = vec![];
+    for b in &mut list {
+        let kind = label(&b["type"], 240)?.to_owned();
+        let line = match kind.as_str() {
+            "text" | "heading" => {
+                label(&b["text"], if kind == "text" { 32000 } else { 240 })?.to_owned()
+            }
+            "divider" => continue,
+            "image" => {
+                let i = b["file"].as_u64().ok_or(fail(400, "invalid image"))?;
+                check(
+                    i < 10 && s(&m["attachments"][i as usize]["contentType"]).starts_with("image/"),
+                    400,
+                )?;
+                b.get("alt")
+                    .map(|v| label(v, 240))
+                    .transpose()?
+                    .unwrap_or("사진")
+                    .into()
+            }
+            "progress" => {
+                let x = b["value"].as_f64().unwrap_or(-1.);
+                check((0.0..=100.).contains(&x), 400)?;
+                format!("{} {x}%", label(&b["label"], 240)?)
+            }
+            "key_value" => format!(
+                "{}  {}",
+                label(&b["key"], 240)?,
+                if b["value"].is_null() {
+                    "—".into()
+                } else {
+                    cell(&b["value"])?
+                }
+            ),
+            "buttons" => {
+                check(m["question"].is_null(), 400)?;
+                let card = chat::question(b, true)?;
+                merge(b, card.clone());
+                m["question"] = card;
+                labels(&b["options"], 25)?.join(" · ")
+            }
+            "table" => {
+                let cols = labels(&b["columns"], 12)?;
+                check(b["rows"].is_array() && items(&b["rows"]).len() <= 100, 400)?;
+                if let Some(a) = b.get("align") {
+                    check(
+                        a.is_array()
+                            && items(a).len() <= 12
+                            && items(a)
+                                .iter()
+                                .all(|v| matches!(s(v), "left" | "center" | "right")),
+                        400,
+                    )?
+                }
+                let mut rows = vec![cols.join(" · ")];
+                for r in items(&b["rows"]) {
+                    check(items(r).len() == cols.len(), 400)?;
+                    rows.push(
+                        items(r)
+                            .iter()
+                            .map(cell)
+                            .collect::<Result<Vec<_>>>()?
+                            .join(" · "),
+                    )
+                }
+                rows.join("\n")
+            }
+            "line_chart" | "bar_chart" => {
+                if b.get("unit").is_none() {
+                    b["unit"] = json!("")
+                }
+                let mut out = vec![];
+                if let Some(t) = b.get("title") {
+                    out.push(label(t, 240)?.into())
+                }
+                let labels = labels(&b["labels"], 60)?;
+                let vals = items(&b["values"]);
+                check(
+                    vals.len() == labels.len()
+                        && b["unit"].is_string()
+                        && s(&b["unit"]).encode_utf16().count() <= 24,
+                    400,
+                )?;
+                for (l, x) in labels.iter().zip(vals) {
+                    check(x.as_f64().is_some_and(|v| v.abs() <= 1e15), 400)?;
+                    out.push(format!("{l} {x}{}", s(&b["unit"])))
+                }
+                out.join(" · ")
+            }
+            "checklist" => {
+                let mut out = vec![];
+                check((1..=80).contains(&items(&b["items"]).len()), 400)?;
+                for i in b["items"].as_array_mut().unwrap() {
+                    label(&i["text"], 240)?;
+                    if i.get("done").is_none() {
+                        i["done"] = json!(false)
+                    }
+                    check(i["done"].is_boolean(), 400)?;
+                    out.push(format!(
+                        "{} {}",
+                        if flag(&i["done"]) { "✓" } else { "○" },
+                        s(&i["text"])
+                    ))
+                }
+                out.join("\n")
+            }
+            _ => {
+                let fallback = format!("[{kind}]");
+                let t = ["text", "fallback", "label", "title"]
+                    .iter()
+                    .map(|k| s(&b[k]))
+                    .find(|t| !t.trim().is_empty())
+                    .unwrap_or(&fallback)
+                    .chars()
+                    .take(4096)
+                    .collect::<String>();
+                *b = json!({"type":"text","text":t});
+                t
+            }
+        };
+        lines.push(line)
+    }
+    check(!lines.is_empty(), 400)?;
+    m["blocks"] = json!(list);
+    m["text"] = json!(lines.join("\n"));
+    Ok(())
+}
+pub fn preview(m: &V) -> String {
+    if !m["login"].is_null() {
+        return "로그인 확인이 필요해요.".into();
+    }
+    let mut t = s(&m["text"]).to_owned();
+    if !m["blocks"].is_null() {
+        t.retain(|c| !"*_~\x60".contains(c))
+    }
+    let text = [
+        s(&m["htmlCards"][0]["title"]),
+        &t,
+        s(&m["attachments"][0]["htmlPreview"]["title"]),
+    ]
+    .into_iter()
+    .find(|v| !v.trim().is_empty())
+    .unwrap_or("")
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ");
+    if text.chars().count() > 80 {
+        return text.chars().take(79).collect::<String>() + "…";
+    }
+    if !text.is_empty() {
+        return text;
+    }
+    let files = items(&m["attachments"]);
+    let pics = files
+        .iter()
+        .filter(|v| s(&v["contentType"]).starts_with("image/"))
+        .count();
+    let mut out = vec![];
+    if pics > 0 {
+        out.push(format!("사진 {pics}장"))
+    }
+    if files.len() > pics {
+        out.push(format!("파일 {}개", files.len() - pics))
+    }
+    if out.is_empty() {
+        "새 메시지가 왔어요.".into()
+    } else {
+        out.join(" · ")
+    }
+}
+pub struct Uploads {
+    pub meta: Vec<V>,
+    pub cards: Vec<V>,
+    pub posters: Vec<V>,
+    pub saved: bool,
+    paths: Vec<PathBuf>,
+}
+impl Drop for Uploads {
+    fn drop(&mut self) {
+        if !self.saved {
+            for p in &self.paths {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+}
+impl Uploads {
+    pub fn new(st: &mut Store, files: Vec<(String, Vec<u8>)>, text: &str) -> Result<Self> {
+        check(
+            files.len() <= 10
+                && files.iter().map(|(_, d)| d.len()).sum::<usize>() <= 110 * 1024 * 1024,
+            400,
+        )?;
+        let mut u = Self {
+            meta: vec![],
+            cards: vec![],
+            posters: vec![],
+            saved: false,
+            paths: vec![],
+        };
+        if text.contains('<') || text.contains("\x60\x60\x60html") {
+            let re = Regex::new(r"(?ims)^\x60{3}html[ \t]*\n(.*?)\n\x60{3}[ \t]*$")?;
+            let docs: Vec<_> =
+                if Regex::new(r"(?i)^\s*(?:<!doctype html|<html[\s>])")?.is_match(text) {
+                    vec![text]
+                } else {
+                    re.captures_iter(text)
+                        .take(8)
+                        .map(|c| c.get(1).unwrap().as_str())
+                        .collect()
+                };
+            for doc in docs {
+                let card = u.describe(st, doc, "HTML")?;
+                u.cards.push(card)
+            }
+        }
+        for (file, data) in files {
+            let file = file
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(240)
+                .map(|c| if c.is_control() { '_' } else { c })
+                .collect::<String>();
+            let mime = mime_guess::from_path(&file)
+                .first_or_octet_stream()
+                .to_string();
+            let mut f = u.write(st, &file, &mime, &data)?;
+            if data.len() <= 1048576 && mime == "text/html" {
+                f["htmlPreview"] = u.describe(st, &String::from_utf8_lossy(&data), &file)?
+            }
+            u.meta.push(f)
+        }
+        Ok(u)
+    }
+    fn write(&mut self, st: &Store, name: &str, mime: &str, d: &[u8]) -> Result<V> {
+        let id = uid();
+        let path = st.c.dir.join("attachments").join(&id);
+        atomic(&path, d)?;
+        self.paths.push(path);
+        Ok(json!({"id":id,"filename":name,"size":d.len(),"contentType":mime}))
+    }
+    fn describe(&mut self, st: &mut Store, doc: &str, fallback: &str) -> Result<V> {
+        if st.plugin.is_some() {
+            let mut response = st.rpc("preview", json!({"doc":doc,"fallback":fallback}))?;
+            if let Some(image) = response["image"].as_str() {
+                use base64::Engine;
+                let f = self.write(
+                    st,
+                    "preview.png",
+                    "image/png",
+                    &base64::engine::general_purpose::STANDARD.decode(image)?,
+                )?;
+                response["preview"]["thumbnail"] = f["id"].clone();
+                self.posters.push(f)
+            }
+            return Ok(response["preview"].take());
+        }
+        let tags = Regex::new("(?s)<[^>]*>")?;
+        let plain = |v: &str, len| {
+            tags.replace_all(v, " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("&amp;", "&")
+                .chars()
+                .take(len)
+                .collect::<String>()
+        };
+        let mut title = String::new();
+        for tag in ["title", "h1"] {
+            if let Some(c) =
+                Regex::new(&format!("(?is)<{tag}\\b[^>]*>(.*?)</{tag}>"))?.captures(doc)
+            {
+                title = plain(&c[1], 100);
+                break;
+            }
+        }
+        let mut body = doc.to_owned();
+        for tag in ["title", "h1", "script", "style", "svg", "template"] {
+            body = Regex::new(&format!("(?is)<{tag}\\b[^>]*>.*?</{tag}>"))?
+                .replace_all(&body, " ")
+                .into_owned()
+        }
+        Ok(json!({"title":if title.is_empty(){fallback}else{&title},"summary":plain(&body,160)}))
+    }
+}

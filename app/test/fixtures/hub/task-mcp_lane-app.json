@@ -1,0 +1,46 @@
+{
+  "id": "mcp:lane-app",
+  "title": "모도리 앱 1단계",
+  "state": "active",
+  "needsInput": true,
+  "link": "https://example.invalid/threads/lane-app",
+  "lastActivityAt": "2026-12-11T02:00:00.000Z",
+  "check": {
+    "state": "not_run",
+    "passed": 0,
+    "total": 2
+  },
+  "runIn": "~/projects/modori-app",
+  "checks": [
+    {
+      "what": "커밋이 있음",
+      "kind": "auto",
+      "cmd": "git log --oneline | grep -q .",
+      "status": "not_run"
+    },
+    {
+      "what": "허브 테스트 통과",
+      "kind": "auto",
+      "cmd": "cd hub && bun test",
+      "status": "not_run"
+    },
+    {
+      "what": "4자세 화면 확인",
+      "kind": "manual",
+      "cmd": null,
+      "status": "unverified"
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-11T02:00:00.000Z",
+      "type": "needs_input",
+      "outcome": null
+    },
+    {
+      "at": "2026-12-11T01:00:00.000Z",
+      "type": "run_settled",
+      "outcome": "completed"
+    }
+  ]
+}

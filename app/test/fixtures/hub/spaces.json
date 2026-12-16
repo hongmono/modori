@@ -1,0 +1,313 @@
+{
+  "spaces": [
+    {
+      "id": "videos",
+      "title": "영상-제작",
+      "forum": true,
+      "attached": true,
+      "revision": 1,
+      "placement": "sidebar",
+      "schedule": null,
+      "refresh": {
+        "kind": "script",
+        "name": "videos",
+        "everyMinutes": 10
+      },
+      "screen": {
+        "schemaVersion": 1,
+        "widgets": [
+          {
+            "id": "releases",
+            "type": "posts",
+            "label": "업로드 일정",
+            "layout": "timeline",
+            "style": "outlined",
+            "sort": "date",
+            "fields": [
+              "date",
+              "status",
+              "project"
+            ],
+            "tags": true,
+            "image": true
+          },
+          {
+            "id": "upcoming",
+            "type": "section",
+            "label": "오늘부터",
+            "children": []
+          },
+          {
+            "id": "past",
+            "type": "section",
+            "label": "지난 일정",
+            "collapsed": true,
+            "children": []
+          }
+        ],
+        "detail": {
+          "layout": "columns",
+          "blocks": [
+            {
+              "type": "media",
+              "field": "media"
+            },
+            {
+              "type": "title",
+              "field": "title"
+            },
+            {
+              "type": "text",
+              "field": "description"
+            },
+            {
+              "type": "text",
+              "field": "length",
+              "label": "영상 길이"
+            },
+            {
+              "type": "text",
+              "field": "cost",
+              "label": "제작 비용"
+            },
+            {
+              "type": "review",
+              "field": "review",
+              "label": "검수",
+              "caption": "reviewState",
+              "column": "side"
+            },
+            {
+              "type": "platforms",
+              "field": "platforms",
+              "label": "플랫폼별 게시 현황",
+              "caption": "publication",
+              "column": "side"
+            },
+            {
+              "type": "text",
+              "field": "script",
+              "label": "구성 · 콘티",
+              "column": "side"
+            }
+          ]
+        }
+      },
+      "contentVersion": 1,
+      "roomId": "videos",
+      "visible": true,
+      "lastAttempt": null,
+      "refreshFailed": false,
+      "posts": [
+        {
+          "id": "walk",
+          "title": "겨울 산책 영상",
+          "tags": [
+            "검수대기"
+          ],
+          "image": null,
+          "fields": {
+            "summary": "초안 준비했어요.",
+            "ingredients": "",
+            "duration": "",
+            "date": "2026-12-12",
+            "status": "검수"
+          },
+          "fallback": {
+            "fields": [
+              "ingredients",
+              "project"
+            ],
+            "text": "초안 준비했어요."
+          },
+          "detail": {
+            "description": "초안 준비했어요.",
+            "reviewState": "응답 대기",
+            "platforms": [
+              {
+                "name": "YouTube",
+                "status": "미확인"
+              },
+              {
+                "name": "TikTok",
+                "status": "미확인"
+              },
+              {
+                "name": "Instagram",
+                "status": "미확인"
+              }
+            ],
+            "review": {
+              "messageId": "review-id",
+              "text": "검수를 마칠까요?",
+              "options": [
+                "검수 승인",
+                "수정 요청"
+              ],
+              "closed": false
+            },
+            "summary": "초안 준비했어요.",
+            "date": "2026-12-12",
+            "status": "검수",
+            "title": "겨울 산책 영상",
+            "publication": "2026-12-12",
+            "checked": [],
+            "memo": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": "recipe",
+      "title": "레시피",
+      "forum": true,
+      "attached": true,
+      "revision": 1,
+      "placement": "sidebar",
+      "schedule": null,
+      "refresh": null,
+      "screen": {
+        "schemaVersion": 1,
+        "widgets": [
+          {
+            "id": "cookbook",
+            "type": "posts",
+            "label": "레시피 모음",
+            "layout": "grid",
+            "style": "filled",
+            "sort": "activity",
+            "fields": [
+              "duration",
+              "ingredients"
+            ],
+            "tags": true,
+            "image": true
+          }
+        ],
+        "detail": {
+          "layout": "columns",
+          "blocks": [
+            {
+              "type": "media",
+              "field": "media",
+              "caption": "caption"
+            },
+            {
+              "type": "title",
+              "field": "title",
+              "caption": "duration"
+            },
+            {
+              "type": "text",
+              "field": "description"
+            },
+            {
+              "type": "checklist",
+              "field": "items",
+              "label": "재료",
+              "caption": "servings"
+            },
+            {
+              "type": "steps",
+              "field": "steps",
+              "label": "조리 순서",
+              "column": "side"
+            },
+            {
+              "type": "text",
+              "field": "missingSteps",
+              "column": "side"
+            },
+            {
+              "type": "text",
+              "field": "tips",
+              "label": "조리 팁",
+              "column": "side"
+            },
+            {
+              "type": "links",
+              "field": "sources",
+              "label": "원본 보기",
+              "column": "side"
+            },
+            {
+              "type": "note",
+              "field": "memo",
+              "label": "내 메모",
+              "column": "side"
+            }
+          ]
+        }
+      },
+      "contentVersion": 1,
+      "roomId": "recipe",
+      "visible": true,
+      "lastAttempt": null,
+      "refreshFailed": false,
+      "posts": [
+        {
+          "id": "pasta",
+          "title": "버섯 크림 파스타",
+          "tags": [
+            "양식"
+          ],
+          "image": null,
+          "fields": {
+            "summary": "버섯을 볶아요.",
+            "ingredients": "버섯 · 생크림",
+            "duration": "20분",
+            "date": "",
+            "status": ""
+          },
+          "fallback": {
+            "fields": [
+              "ingredients",
+              "project"
+            ],
+            "text": "버섯을 볶아요."
+          },
+          "detail": {
+            "items": [
+              {
+                "id": "i1b103dc33feee121",
+                "text": "버섯 100g",
+                "group": ""
+              },
+              {
+                "id": "icba504fc9644f48d",
+                "text": "생크림 1컵",
+                "group": ""
+              }
+            ],
+            "steps": [
+              {
+                "text": "팬에서 3분 볶아요.",
+                "seconds": 180
+              }
+            ],
+            "tips": "",
+            "description": "버섯을 볶아요.",
+            "servings": "2인분",
+            "sources": [
+              "https://example.com/recipe"
+            ],
+            "summary": "버섯을 볶아요.",
+            "ingredients": "버섯 · 생크림",
+            "duration": "20분",
+            "title": "버섯 크림 파스타",
+            "publication": "",
+            "checked": [],
+            "memo": ""
+          }
+        }
+      ],
+      "page": {
+        "total": 1,
+        "next": null,
+        "tags": [
+          "양식"
+        ]
+      }
+    }
+  ]
+}

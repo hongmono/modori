@@ -1,0 +1,156 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<style>html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block;overflow:hidden}</style>
+<body>
+<script>
+'use strict';
+// Only this packaged shell owns the Android port. Uploaded source is never
+// evaluated in the shell, including during replacement and scroll restore.
+function install(initial) {
+  'use strict';
+  for (const k of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport','open']) {
+    Object.defineProperty(window,k,{value:undefined,writable:false,configurable:false});
+  }
+  let data=initial.data,theme,seq=0;
+  const listeners=new Set(), pending=new Map();
+  const encode=JSON.stringify, parse=JSON.parse;
+  const copy=x=>parse(encode(x));
+  function apply(t) {
+    if(theme && encode(theme)===encode(t)) return;
+    theme=Object.freeze(t);
+    const root=document.documentElement;
+    root.style.colorScheme=t.mode;
+    for(const k of ['background','text','muted','accent','line','surface']) root.style.setProperty('--modori-'+k,t[k]);
+    root.dataset.theme=t.mode;
+    root.dataset.folded=String(t.folded);
+    dispatchEvent(new CustomEvent('modori-theme',{detail:t}));
+  }
+  function call(op,args) {
+    return new Promise((resolve,reject)=>{
+      if(pending.size>=16) return reject(Error('busy'));
+      const id=++seq;
+      const text=encode({op,id,...args});
+      if(text.length>131072) return reject(Error('too large'));
+      const timeout=setTimeout(()=>{
+        pending.delete(id);
+        reject(Error('request timed out'));
+      },20000);
+      pending.set(id,{resolve,reject,timeout});
+      parent.postMessage(text,'*');
+    });
+  }
+  const api=Object.freeze({
+    get theme(){return theme},
+    getData:async()=>copy(data),
+    setData:patch=>call('data',{patch,contentVersion:initial.contentVersion}),
+    send:(name,payload=null)=>call('send',{name,payload}),
+    onData(cb){
+      if(typeof cb!=='function') throw TypeError('callback');
+      listeners.add(cb);
+      return ()=>listeners.delete(cb);
+    }
+  });
+  if(!initial.chat) Object.defineProperty(window,'modori',{value:api});
+  apply(initial.theme);
+  addEventListener('message',e=>{
+    if(e.source!==parent) return;
+    const msg=e.data;
+    if(msg.theme) apply(msg.theme);
+    if(msg.data && msg.contentVersion>initial.contentVersion){
+      initial.contentVersion=msg.contentVersion;
+      data=msg.data;
+      for(const cb of listeners) {try{cb(copy(data))}catch{}}
+    }
+    const task=pending.get(msg.id);
+    if(task){
+      clearTimeout(task.timeout);
+      pending.delete(msg.id);
+      if(msg.error) task.reject(Error(msg.error));
+      else task.resolve(msg.data?copy(data):true);
+    }
+  });
+  addEventListener('click',e=>{
+    const link=e.target.closest?.('a[href]');
+    if(!link || link.getAttribute('href')?.startsWith('#')) return;
+    e.preventDefault();
+    if(e.isTrusted && /^https?:$/.test(link.protocol))call('link',{url:link.href}).catch(()=>{});
+  },true);
+  // Only report whether the touched content can scroll, never its text or coordinates.
+  if(!initial.chat) addEventListener('touchstart',e=>{
+    if(!e.isTrusted || e.touches.length!==1 || !getSelection()?.isCollapsed) return;
+    let left=true,right=true;
+    for(const el of e.composedPath()){
+      if(!(el instanceof Element)) continue;
+      if(el.matches('input,textarea,select,video,canvas,[contenteditable],[role="slider"]')) return;
+      const span=el.scrollWidth-el.clientWidth;
+      if(span<=1 || (el!==document.scrollingElement && !/^(scroll|auto|overlay)$/.test(getComputedStyle(el).overflowX))) continue;
+      const end=getComputedStyle(el).direction==='rtl'?0:span;
+      left &&= el.scrollLeft<=end-span+1;
+      right &&= el.scrollLeft>=end-1;
+    }
+    parent.postMessage(encode({op:'boundary',left,right}),'*');
+  },{capture:true,passive:true});
+  addEventListener('scroll',()=>parent.postMessage(encode({op:'scroll',y:scrollY}),'*'),{passive:true});
+  addEventListener('load',()=>{
+    if(initial.scroll) scrollTo(0,initial.scroll);
+    parent.postMessage(encode({op:'ready'}),'*');
+  },{once:true});
+}
+
+let port,frame,version,scroll=0,ready=false,snapshot;
+addEventListener('message',e=>{
+  if(!port && e.ports.length===1 && e.data==='bind') {
+    port=e.ports[0];
+    port.onmessage=event=>{
+      const msg=JSON.parse(event.data);
+      if(typeof msg.html==='string'){
+        const old=frame;
+        version=msg.version;
+        snapshot={chat:msg.chat===true,data:msg.data,theme:msg.theme,contentVersion:msg.contentVersion,scroll};
+        ready=false;
+        frame=document.createElement('iframe');
+        frame.setAttribute('sandbox','allow-scripts');
+        frame.setAttribute('title','스페이스');
+        frame.setAttribute('allow',"camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'");
+        const config=JSON.stringify(snapshot).replaceAll('<','\\u003c');
+        frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'+
+          '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'; child-src \'none\'; object-src \'none\'; connect-src \'none\'; form-action \'none\'; base-uri \'none\'">'+
+          '<style>html{background:var(--modori-background);color:var(--modori-text);font-family:system-ui,sans-serif}input,button,textarea{font:inherit}body{margin:0;padding-bottom:20px}</style>'+
+          (msg.chat?'<style>body{padding:12px;line-height:1.5;overflow-wrap:anywhere}img,svg,video,canvas{max-width:100%;height:auto}pre{overflow:auto}a{color:var(--modori-accent)}table{display:block;overflow:auto}</style>':'')+
+          '<script>('+install.toString()+')('+config+')<\/script>'+msg.html;
+        old?.remove();
+        document.body.append(frame);
+      }else if(frame && msg.version===version){
+        if(msg.theme) snapshot.theme=msg.theme;
+        if(msg.data && msg.contentVersion>snapshot.contentVersion) {
+          snapshot.data=msg.data;
+          snapshot.contentVersion=msg.contentVersion;
+        }
+        if(ready || msg.id)frame.contentWindow.postMessage(msg,'*');
+      }
+    };
+    return;
+  }
+  if(!frame || e.source!==frame.contentWindow || e.origin!=='null' || typeof e.data!=='string' || e.data.length>131072)return;
+  let msg;
+  try{msg=JSON.parse(e.data)}catch{return}
+  if(!msg || typeof msg!=='object')return;
+  if(msg.op==='scroll'){if(Number.isFinite(msg.y))scroll=msg.y;return}
+  if(msg.op==='ready'){
+    ready=true;
+    frame.contentWindow.postMessage(snapshot,'*');
+    return;
+  }
+  if(!snapshot.chat && msg.op==='boundary'){
+    port.postMessage(JSON.stringify({op:'boundary',version,id:0,left:msg.left===true,right:msg.right===true}));
+    return;
+  }
+  if(snapshot.chat && msg.op!=='link')return;
+  if(!Number.isSafeInteger(msg.id)||!['data','send','link'].includes(msg.op))return;
+  port.postMessage(JSON.stringify({...msg,version}));
+});
+</script>

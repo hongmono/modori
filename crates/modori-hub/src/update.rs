@@ -1,0 +1,407 @@
+//! The installed service is a stable launcher. Versioned workers are never
+//! overwritten in place (also works when Windows holds the executable open).
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ring::signature::{ED25519, UnparsedPublicKey};
+use sha2::{Digest, Sha256};
+use std::{io::Read, process::Stdio};
+use tokio::{
+    process::{Child, Command},
+    sync::Mutex as AsyncMutex,
+    time::sleep,
+};
+
+pub const VERSION: &str = match option_env!("MODORI_RELEASE_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+/// GitHub repository and Ed25519 public key from branding.json. Empty in a fork
+/// until it names its own, so a fork never installs somebody else's hub.
+const RELEASES: &str = env!("BRAND_HUB_RELEASES");
+const KEY: &str = env!("BRAND_HUB_UPDATE_KEY");
+const MAX: usize = 128 * 1024 * 1024;
+const RESTART: i32 = 75;
+const BIN: &str = if cfg!(windows) { "hub.exe" } else { "hub" };
+const POLL: Duration = Duration::from_millis(200);
+static RELEASE: AsyncMutex<Option<(std::time::Instant, Option<Package>)>> =
+    AsyncMutex::const_new(None);
+static JOB: AsyncMutex<()> = AsyncMutex::const_new(());
+
+fn directory(c: &Config) -> PathBuf {
+    c.dir.join("hub-updates")
+}
+pub fn supervise_service(c: &Config) -> bool {
+    !c.dev
+        && !RELEASES.is_empty()
+        && (setting("UPDATES").as_deref() == Some("1")
+            || c.dir.join("installed.json").is_file()
+            || directory(c).join("active.json").is_file())
+}
+
+fn enabled(c: &Config) -> bool {
+    supervise_service(c)
+        && setting("UPDATES").as_deref() != Some("0")
+        && envvar("MODORI_WORKER_PROBE").is_some()
+}
+
+fn version(v: &str) -> Result<[u32; 3]> {
+    let parts = v
+        .split('.')
+        .map(|p| {
+            let n = p.parse::<u32>()?;
+            ensure!(n.to_string() == p);
+            Ok(n)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(parts.len() == 3);
+    Ok([parts[0], parts[1], parts[2]])
+}
+fn asset() -> Result<String> {
+    let suffix = match (env::consts::OS, env::consts::ARCH) {
+        ("macos", "aarch64") => "macos-arm64",
+        ("macos", "x86_64") => "macos-x64",
+        ("linux", "aarch64") => "linux-arm64",
+        ("linux", "x86_64") => "linux-x64",
+        ("windows", "x86_64") => "windows-x64.exe",
+        _ => anyhow::bail!("unsupported platform"),
+    };
+    Ok(format!("{SLUG}-{suffix}"))
+}
+#[derive(Clone)]
+struct Package {
+    version: String,
+    hash: String,
+    size: usize,
+    envelope: Vec<u8>,
+}
+impl Package {
+    fn verify(bytes: Vec<u8>, key: &[u8]) -> Result<Self> {
+        ensure!(bytes.len() <= 16384);
+        let signed: V = serde_json::from_slice(&bytes)?;
+        let payload = STANDARD.decode(s(&signed["manifest"]))?;
+        let sig = STANDARD.decode(s(&signed["signature"]))?;
+        UnparsedPublicKey::new(&ED25519, key)
+            .verify(&payload, &sig)
+            .map_err(|_| anyhow!("signature"))?;
+        let doc: V = serde_json::from_slice(&payload)?;
+        // Only rollback-compatible releases can use the in-app update path.
+        ensure!(doc["product"] == SLUG && doc["protocol"] == 1 && doc["storage"] == 1);
+        let v = s(&doc["version"]);
+        version(v)?;
+        let item = &doc["assets"][asset()?];
+        let hash = s(&item["sha256"]);
+        ensure!(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        let size = usize::try_from(n(&item["size"]))?;
+        ensure!((1..=MAX).contains(&size));
+        Ok(Self {
+            version: v.into(),
+            hash: hash.into(),
+            size,
+            envelope: bytes,
+        })
+    }
+    fn check(&self, data: &[u8]) -> Result<()> {
+        ensure!(data.len() == self.size && format!("{:x}", Sha256::digest(data)) == self.hash);
+        Ok(())
+    }
+    fn stage(&self, dir: &Path, data: &[u8]) -> Result<()> {
+        self.check(data)?;
+        let path = dir.join(&self.hash).join(BIN);
+        atomic(&path, data)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        }
+        atomic(&dir.join("pending.json"), &self.envelope)
+    }
+}
+async fn download(path: &str, limit: usize) -> Result<Vec<u8>> {
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(if limit <= 16384 { 6 } else { 180 }))
+        .build()?;
+    let mut res = client
+        .get(format!("https://github.com/{RELEASES}/releases/{path}"))
+        .send()
+        .await?;
+    ensure!(res.status() == 200 && res.content_length().is_none_or(|x| x <= limit as u64));
+    let mut bytes = Vec::new();
+    while let Some(part) = res.chunk().await? {
+        ensure!(bytes.len() + part.len() <= limit);
+        bytes.extend_from_slice(&part);
+    }
+    Ok(bytes)
+}
+async fn latest() -> Result<Package> {
+    let mut cache = RELEASE.lock().await;
+    if let Some((at, value)) = &*cache
+        && at.elapsed().as_secs() < if value.is_some() { 900 } else { 60 }
+    {
+        return value.clone().ok_or(anyhow!("unavailable"));
+    }
+    let result = async {
+        let bytes = download("latest/download/hub-update.json", 16384).await?;
+        Package::verify(bytes, &STANDARD.decode(KEY)?)
+    }
+    .await;
+    *cache = Some((std::time::Instant::now(), result.as_ref().ok().cloned()));
+    result
+}
+fn progress(dir: &Path, phase: &str, target: &str) -> Result<()> {
+    atomic(
+        &dir.join("status.json"),
+        &serde_json::to_vec(&json!({"phase":phase,"target":target,"at":now()}))?,
+    )
+}
+pub async fn status(c: &Config) -> V {
+    let managed = enabled(c);
+    let mut out = json!({"version":VERSION,"managed":managed,"phase":"idle","messageIds":true});
+    if !managed {
+        return out;
+    }
+    if let Ok(state) = read_json(directory(c).join("status.json")) {
+        merge(&mut out, state);
+    }
+    if s(&out["phase"]) == "restarting" || JOB.try_lock().is_err() {
+        return out;
+    }
+    if let Ok(pkg) = latest().await {
+        if version(&pkg.version).ok() > version(VERSION).ok() {
+            out["latest"] = json!(pkg.version)
+        }
+    } else {
+        out["checkFailed"] = json!(true)
+    }
+    out
+}
+pub async fn request(h: Hub, target: &str) -> Result<V> {
+    check(enabled(&h.c), 403)?;
+    let guard = JOB.try_lock().map_err(|_| fail(409, "busy"))?;
+    check(
+        read_json(directory(&h.c).join("status.json")).unwrap_or_default()["phase"] != "restarting",
+        409,
+    )?;
+    let pkg = latest()
+        .await
+        .map_err(|_| fail(503, "release unavailable"))?;
+    check(
+        pkg.version == target && version(target)? > version(VERSION)?,
+        409,
+    )?;
+    let dir = directory(&h.c);
+    progress(&dir, "downloading", target)?;
+    tokio::spawn(async move {
+        let _guard = guard;
+        if apply(&h, &dir, &pkg).await.is_err() {
+            let _ = progress(&dir, "failed", &pkg.version);
+        }
+    });
+    Ok(json!({"version":VERSION,"phase":"downloading","target":target,"managed":true}))
+}
+async fn apply(h: &Hub, dir: &Path, pkg: &Package) -> Result<()> {
+    let bytes = download(
+        &format!("download/hub-v{}/{}", pkg.version, asset()?),
+        pkg.size,
+    )
+    .await?;
+    progress(dir, "verifying", &pkg.version)?;
+    pkg.stage(dir, &bytes)?;
+    progress(dir, "draining", &pkg.version)?;
+    // An active engine turn owns a read permit through its cursor commit.
+    let _drain = tokio::time::timeout(Duration::from_secs(300), h.writes.write()).await?;
+    h.run(|st| st.scalar("SELECT count(*) FROM rooms", []))
+        .await?;
+    progress(dir, "restarting", &pkg.version)?;
+    sleep(Duration::from_millis(500)).await;
+    std::process::exit(RESTART)
+}
+
+// Parent death closes the pipe on every supported OS, including forced logout.
+pub fn watch_parent() -> Result<()> {
+    ensure!(envvar("MODORI_WORKER_PROBE").is_some());
+    std::thread::spawn(|| {
+        let _ = std::io::stdin().read(&mut [0u8]);
+        std::process::exit(1)
+    });
+    Ok(())
+}
+fn installed(dir: &Path, name: &str, key: &[u8]) -> Result<(PathBuf, Package)> {
+    let pkg = Package::verify(fs::read(dir.join(name))?, key)?;
+    let path = dir.join(&pkg.hash).join(BIN);
+    let meta = path.symlink_metadata()?;
+    ensure!(meta.is_file() && meta.len() == pkg.size as u64);
+    pkg.check(&fs::read(&path)?)?;
+    Ok((path, pkg))
+}
+async fn launch(path: &Path, expected: &str, port: u16) -> Result<Child> {
+    let probe = uid();
+    let mut child = Command::new(path)
+        .arg("serve-worker")
+        .env("MODORI_WORKER_PROBE", &probe)
+        .stdin(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(1))
+        .build()?;
+    let ready = tokio::time::timeout(Duration::from_secs(30), async {
+        let mut healthy = 0;
+        loop {
+            ensure!(child.try_wait()?.is_none(), "worker failed");
+            if let Ok(res) = client
+                .get(format!("http://127.0.0.1:{port}/v1/health"))
+                .header("x-hub-probe", &probe)
+                .send()
+                .await
+                && let Ok(v) = res.json::<V>().await
+                && v["instance"] == probe
+                && v["version"] == expected
+                && v["ok"] == true
+            {
+                healthy += 1;
+                if healthy >= 3 {
+                    return Ok(());
+                }
+                sleep(POLL).await;
+                continue;
+            }
+            healthy = 0;
+            sleep(POLL).await;
+        }
+    })
+    .await;
+    if !matches!(ready, Ok(Ok(()))) {
+        let _ = child.kill().await;
+        anyhow::bail!("health probe failed")
+    }
+    Ok(child)
+}
+pub async fn supervise(c: &Config) -> Result<()> {
+    let dir = directory(c);
+    fs::create_dir_all(&dir)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("launcher.lock"))?;
+    lock.try_lock()?;
+    let key = STANDARD.decode(KEY)?;
+    let mut current = env::current_exe()?;
+    let mut running = VERSION.to_owned();
+    if dir.join("active.json").exists() {
+        let (path, pkg) = installed(&dir, "active.json", &key)?;
+        if version(&pkg.version)? > version(VERSION)? {
+            current = path;
+            running = pkg.version
+        }
+    }
+    if let Ok(state) = read_json(dir.join("status.json"))
+        && matches!(
+            s(&state["phase"]),
+            "downloading" | "verifying" | "draining" | "restarting"
+        )
+    {
+        let target = s(&state["target"]);
+        progress(
+            &dir,
+            if running == target {
+                "completed"
+            } else {
+                "rolledBack"
+            },
+            target,
+        )?;
+    }
+    let mut worker = launch(&current, &running, c.port).await?;
+    #[cfg(unix)]
+    let supervision = super::supervisor::run();
+    #[cfg(unix)]
+    tokio::pin!(supervision);
+    loop {
+        // Child::wait closes stdin unless we retain the pipe here.
+        let _keep_alive = worker.stdin.take();
+        #[cfg(unix)]
+        let status = tokio::select! {
+            status=worker.wait()=>status?,
+            result=&mut supervision=>return result,
+        };
+        #[cfg(not(unix))]
+        let status = worker.wait().await?;
+        ensure!(status.code() == Some(RESTART), "worker stopped");
+        // The previous pointer stays valid through verification, launch and health.
+        let next: Result<_> = async {
+            let (path, pkg) = installed(&dir, "pending.json", &key)?;
+            let requested = read_json(dir.join("status.json"))?;
+            ensure!(requested["phase"] == "restarting" && requested["target"] == pkg.version);
+            ensure!(version(&pkg.version)? > version(&running)?);
+            let mut child = launch(&path, &pkg.version, c.port).await?;
+            if let Err(e) = atomic(&dir.join("active.json"), &pkg.envelope) {
+                let _ = child.kill().await;
+                return Err(e);
+            }
+            Ok((child, path, pkg.version))
+        }
+        .await;
+        match next {
+            Ok((child, path, v)) => {
+                current = path;
+                running = v;
+                worker = child;
+                let _ = progress(&dir, "completed", &running);
+            }
+            Err(_) => {
+                let state = read_json(dir.join("status.json")).unwrap_or_default();
+                let _ = progress(&dir, "rolledBack", s(&state["target"]));
+                worker = launch(&current, &running, c.port).await?;
+            }
+        }
+        let _ = fs::remove_file(dir.join("pending.json"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    #[test]
+    fn signature_target_and_payload_are_bound() {
+        let key = Ed25519KeyPair::from_seed_unchecked(&[9; 32]).unwrap();
+        let pk = key.public_key().as_ref();
+        let doc = json!({"product":SLUG,"protocol":1,"storage":1,"version":"1.2.10",
+            "assets":{(asset().unwrap()):{"size":3,"sha256":format!("{:x}",Sha256::digest(b"abc"))}}});
+        let signed = |d: &V| {
+            let raw = serde_json::to_vec(d).unwrap();
+            serde_json::to_vec(&json!({"manifest":STANDARD.encode(&raw),"signature":STANDARD.encode(key.sign(&raw))})).unwrap()
+        };
+        let bytes = signed(&doc);
+        assert!(Package::verify(bytes.clone(), &STANDARD.decode(KEY).unwrap()).is_err());
+        let pkg = Package::verify(bytes.clone(), pk).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        assert!(pkg.stage(dir.path(), b"abd").is_err());
+        assert!(!dir.path().join("pending.json").exists());
+        pkg.stage(dir.path(), b"abc").unwrap();
+        let (path, _) = installed(dir.path(), "pending.json", pk).unwrap();
+        fs::write(&path, b"abd").unwrap();
+        assert!(installed(dir.path(), "pending.json", pk).is_err());
+        let mut other = doc.clone();
+        other["version"] = json!("1.2.11");
+        let mut tamper: V = serde_json::from_slice(&bytes).unwrap();
+        tamper["manifest"] = json!(STANDARD.encode(serde_json::to_vec(&other).unwrap()));
+        assert!(Package::verify(serde_json::to_vec(&tamper).unwrap(), pk).is_err());
+        for (field, value) in [
+            ("product", json!("other")),
+            ("storage", json!(2)),
+            ("assets", json!({})),
+            ("version", json!("../")),
+        ] {
+            let mut invalid = doc.clone();
+            invalid[field] = value;
+            assert!(Package::verify(signed(&invalid), pk).is_err());
+        }
+        assert!(version("1.2.10").unwrap() > version("1.2.9").unwrap());
+    }
+}

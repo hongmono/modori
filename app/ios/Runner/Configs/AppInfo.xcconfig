@@ -1,0 +1,12 @@
+// Shared defaults for the iPhone and iPad runner.
+PRODUCT_BUNDLE_IDENTIFIER = org.example.modori
+PRODUCT_NAME = Modori
+TARGETED_DEVICE_FAMILY = 1,2
+
+// Static Rust FFI symbols must remain visible to DynamicLibrary.process().
+MODORI_TARGET[sdk=iphoneos*] = aarch64-apple-ios
+MODORI_TARGET[sdk=iphonesimulator*] = aarch64-apple-ios-sim
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 x86_64
+OTHER_LDFLAGS = $(inherited) -force_load "$(SRCROOT)/../../target/$(MODORI_TARGET)/release/libmodori_core.a" -Wl,-export_dynamic
+STRIP_STYLE = non-global
+BRAND_NAME = Modori

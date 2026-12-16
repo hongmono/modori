@@ -1,0 +1,29 @@
+{
+  "id": "mcp:lane-photo",
+  "title": "사진 정리 자동화",
+  "state": "active",
+  "needsInput": true,
+  "link": "https://example.invalid/threads/lane-photo",
+  "lastActivityAt": "2026-12-11T02:50:00.000Z",
+  "check": {
+    "state": "pass",
+    "passed": 1,
+    "total": 1
+  },
+  "runIn": "~/projects/photo",
+  "checks": [
+    {
+      "what": "테스트 통과",
+      "kind": "auto",
+      "cmd": "bun test",
+      "status": "pass"
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-11T02:50:00.000Z",
+      "type": "needs_input",
+      "outcome": null
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "generatedAt": "2026-12-11T03:00:00.000Z",
+  "needsInput": [
+    {
+      "id": "mcp:lane-photo",
+      "title": "사진 정리 자동화",
+      "state": "active",
+      "needsInput": true,
+      "link": "https://example.invalid/threads/lane-photo",
+      "lastActivityAt": "2026-12-11T02:50:00.000Z",
+      "check": {
+        "state": "pass",
+        "passed": 1,
+        "total": 1
+      }
+    },
+    {
+      "id": "mcp:lane-app",
+      "title": "모도리 앱 1단계",
+      "state": "active",
+      "needsInput": true,
+      "link": "https://example.invalid/threads/lane-app",
+      "lastActivityAt": "2026-12-11T02:00:00.000Z",
+      "check": {
+        "state": "not_run",
+        "passed": 0,
+        "total": 2
+      }
+    }
+  ],
+  "active": [
+    {
+      "id": "mcp:lane-usage",
+      "title": "사용량 알림 정리",
+      "state": "active",
+      "needsInput": false,
+      "link": "https://example.invalid/threads/lane-usage",
+      "lastActivityAt": "2026-12-11T02:40:00.000Z",
+      "check": {
+        "state": "not_run",
+        "passed": 0,
+        "total": 1
+      }
+    },
+    {
+      "id": "mcp:lane-news",
+      "title": "뉴스 요약 개선",
+      "state": "active",
+      "needsInput": false,
+      "link": null,
+      "lastActivityAt": "2026-12-11T00:20:00.000Z",
+      "check": {
+        "state": "fail",
+        "passed": 1,
+        "total": 2
+      }
+    },
+    {
+      "id": "mcp:lane-notes",
+      "title": "메모 정리 스크립트",
+      "state": "active",
+      "needsInput": false,
+      "link": null,
+      "lastActivityAt": null,
+      "check": {
+        "state": "none",
+        "passed": 0,
+        "total": 0
+      }
+    }
+  ],
+  "counts": {
+    "active": 5,
+    "later": 0,
+    "done": 1,
+    "needsInput": 2,
+    "queuedRequests": 2
+  },
+  "usage": {
+    "at": "2026-12-11T01:00:00.000Z",
+    "stale": true,
+    "five": {
+      "pct": 34,
+      "resetsAt": "2026-12-11T04:00:00.000Z"
+    },
+    "week": {
+      "pct": 72,
+      "resetsAt": "2026-12-16T00:00:00.000Z"
+    }
+  },
+  "services": [
+    {
+      "id": "messenger-bridge",
+      "name": "메신저 브리지",
+      "ok": true,
+      "detail": "connected",
+      "checkedAt": "2026-12-11T03:00:00.000Z"
+    },
+    {
+      "id": "modori-bridge",
+      "name": "모도리 브리지",
+      "ok": true,
+      "detail": "정상",
+      "checkedAt": "2026-12-11T03:00:00.000Z"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "mcp:lane-usage",
+  "title": "사용량 알림 정리",
+  "state": "active",
+  "needsInput": false,
+  "link": "https://example.invalid/threads/lane-usage",
+  "lastActivityAt": "2026-12-11T02:40:00.000Z",
+  "check": {
+    "state": "not_run",
+    "passed": 0,
+    "total": 1
+  },
+  "runIn": "~/projects/usage",
+  "checks": [
+    {
+      "what": "테스트 통과",
+      "kind": "auto",
+      "cmd": "bun test",
+      "status": "not_run"
+    },
+    {
+      "what": "알림 문구 확인",
+      "kind": "manual",
+      "cmd": null,
+      "status": "unverified"
+    }
+  ],
+  "activity": [
+    {
+      "at": "2026-12-11T02:40:00.000Z",
+      "type": "run_settled",
+      "outcome": "completed"
+    }
+  ]
+}

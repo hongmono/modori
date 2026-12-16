@@ -1,0 +1,18 @@
+{
+  "id": "ledger",
+  "title": "가계부",
+  "description": "예시 데이터로 기록을 연습하는 데모",
+  "root": "root",
+  "components": [
+    {"id":"root","component":"Column","children":["heading","table","amount","add"]},
+    {"id":"heading","component":"Heading","text":"이번 달"},
+    {"id":"table","component":"Table","columns":["내용","금액"],"rows":{"path":"/rows"}},
+    {"id":"amount","component":"TextField","label":"금액","value":{"path":"/amount"}},
+    {"id":"add","component":"Button","label":"기록","action":{"event":{"name":"add","context":{"amount":{"path":"/amount"}}}}}
+  ],
+  "data": {"rows":[["점심",7500],["차",3000],["간식",1500]],"amount":""},
+  "pageSize": 2,
+  "actions": {
+    "add":{"type":"append","row":["기록",{"field":"amount","type":"integer"}]}
+  }
+}

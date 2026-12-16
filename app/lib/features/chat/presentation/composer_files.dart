@@ -1,0 +1,243 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/presentation/attachment_motion.dart';
+import 'package:modori/features/chat/presentation/bubble_flight.dart';
+import 'package:modori/features/chat/presentation/video_preview.dart';
+
+const composerChannel = MethodChannel('modori/composer');
+const dropChannel = OptionalMethodChannel('modori/drop');
+
+final class LocalAttachment extends PlatformFile {
+  LocalAttachment(this.xFile, [String? label]) : name = label ?? xFile.name;
+  @override
+  final XFile xFile;
+  @override
+  final String name;
+  @override
+  Uri get uri => Uri.file(xFile.path);
+  @override
+  int? lengthSync() => null;
+  @override
+  Future<int> length() => xFile.length();
+  @override
+  Future<Uint8List> readAsBytes() => xFile.readAsBytes();
+  @override
+  Stream<Uint8List> readAsByteStream() => xFile.openRead();
+}
+
+enum _Source { photos, documents, camera }
+
+Future<List<PlatformFile>> chooseAttachments(BuildContext context, int remaining) async {
+  if (const {TargetPlatform.macOS, TargetPlatform.linux, TargetPlatform.windows}.contains(defaultTargetPlatform)) {
+    return FilePicker.pickFiles();
+  }
+  final choice = await showModalBottomSheet<_Source>(
+    context: context,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final (source, icon, title) in [
+            (_Source.photos, Symbols.photo_library, '갤러리에서 불러오기'),
+            (_Source.documents, Symbols.folder_open, '파일에서 불러오기'),
+            (_Source.camera, Symbols.photo_camera, '사진 찍기'),
+          ])
+            ListTile(leading: Icon(icon), title: Text(title), onTap: () => Navigator.pop(context, source)),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return [];
+  if (choice == _Source.documents) return FilePicker.pickFiles();
+  final picker = ImagePicker();
+  if (choice == _Source.camera) {
+    final photo = await picker.pickImage(source: ImageSource.camera);
+    return [if (photo != null) LocalAttachment(photo)];
+  }
+  return (await picker.pickMultiImage(limit: remaining)).map(LocalAttachment.new).toList();
+}
+
+Future<List<PlatformFile>> pastedFiles(int remaining, KeyboardInsertedContent? content, {bool drop = false}) async {
+  final channel = drop ? dropChannel : composerChannel;
+  final rows = await channel.invokeListMethod<dynamic>(
+    drop
+        ? 'take'
+        : content == null
+        ? 'paste'
+        : 'insert',
+    {
+      'remaining': remaining,
+      if (content != null) ...{'uri': content.uri, 'mime': content.mimeType, 'bytes': content.data},
+    },
+  );
+  return [for (final row in rows ?? []) LocalAttachment(XFile(row['path'] as String), row['name'] as String)];
+}
+
+Future<void> previewDraft(BuildContext context, PlatformFile file) async {
+  if (file.path != null && RegExp(r'\.(mp4|webm|m4v|mov|mkv)$', caseSensitive: false).hasMatch(file.name)) {
+    return showVideo(context, Uri.file(file.path!), local: true);
+  }
+  if (draftPhoto(file) == null) {
+    try {
+      await openExternalFile(context, file.name, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('이 파일을 열 수 없어요.')));
+    }
+    return;
+  }
+  await showAttachment(
+    context,
+    SafeArea(
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(
+              file.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white),
+            ),
+            trailing: const CloseButton(color: Colors.white),
+          ),
+          Expanded(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: Center(
+                child: Image(
+                  image: ResizeImage(FileImage(File(file.path!)), width: 3072, height: 3072, policy: ResizeImagePolicy.fit),
+                  errorBuilder: (_, _, _) => const Text('이미지를 열 수 없어요.', style: TextStyle(color: Colors.white)),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+    fullscreen: true,
+  );
+}
+
+// Each WidgetSpan occupies exactly one UTF-16 position in EditableText.
+// Keep those positions out of saved drafts, IME composition and the wire text.
+class LinkedDraft extends TextEditingController implements TextInputFormatter {
+  static const marker = '\uFFFC';
+  List<PlatformFile> _files = const [];
+  String get plain => text.replaceAll(marker, '');
+
+  // The tray and the markers use the same order, even when a second
+  // paste occurs to the left of the first one.
+  int insertFiles(List<PlatformFile> files, TextSelection at) {
+    final caret = at.isValid && at.end <= text.length ? at : TextSelection.collapsed(offset: text.length);
+    final index = marker.allMatches(text.substring(0, caret.start)).length;
+    _files = List.of(_files)..insertAll(index, files);
+    final retained = marker.allMatches(caret.textInside(text)).length;
+    value = TextEditingValue(
+      text: text.replaceRange(caret.start, caret.end, marker * (files.length + retained)),
+      selection: TextSelection.collapsed(offset: caret.start + files.length),
+    );
+    return index;
+  }
+
+  void sync(String draft, List<PlatformFile> files, {String? linked}) {
+    if (listEquals(_files, files) && plain == draft) return;
+    if (plain == draft && _files.length > files.length && files.isNotEmpty) {
+      var index = 0;
+      for (final match in marker.allMatches(text).toList().reversed) {
+        final file = _files[_files.length - 1 - index++];
+        if (!files.contains(file)) value = value.replaced(TextRange(start: match.start, end: match.end), '');
+      }
+      _files = List.of(files);
+      return;
+    }
+    _files = List.of(files);
+    final valid = linked != null && linked.replaceAll(marker, '') == draft && marker.allMatches(linked).length == files.length;
+    final next = valid ? linked : draft + marker * files.length;
+    value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final count = marker.allMatches(newValue.text).length;
+    if (count == _files.length) return newValue;
+    // IMEs can replace the entire buffer, omitting object placeholders.
+    // Keep the links until their corresponding tray items are removed.
+    var next = newValue;
+    for (final match in marker.allMatches(newValue.text).toList().reversed) {
+      next = next.replaced(TextRange(start: match.start, end: match.end), '');
+    }
+    for (final match in marker.allMatches(oldValue.text)) {
+      final index = match.start.clamp(0, next.text.length);
+      next = next.replaced(TextRange.collapsed(index), marker);
+    }
+    return next;
+  }
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    if (_files.isEmpty) return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
+    final range = value.composing;
+    final spans = <InlineSpan>[];
+    void words(int start, int end) {
+      if (start >= end) return;
+      if (!withComposing || !value.isComposingRangeValid || range.end <= start || range.start >= end) {
+        spans.add(TextSpan(text: text.substring(start, end)));
+        return;
+      }
+      final a = range.start.clamp(start, end), b = range.end.clamp(start, end);
+      spans.addAll([
+        TextSpan(text: text.substring(start, a)),
+        TextSpan(
+          text: text.substring(a, b),
+          style: const TextStyle(decoration: TextDecoration.underline),
+        ),
+        TextSpan(text: text.substring(b, end)),
+      ]);
+    }
+
+    var start = 0;
+    for (final (i, match) in marker.allMatches(text).indexed) {
+      words(start, match.start);
+      final file = _files[i];
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Semantics(
+              link: true,
+              child: Builder(
+                builder: (link) => GestureDetector(
+                  onTap: () => previewDraft(link, file),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 172),
+                    child: Text(
+                      file.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style?.copyWith(color: context.palette.link, decoration: TextDecoration.underline),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      start = match.end;
+    }
+    words(start, text.length);
+    return TextSpan(style: style, children: spans);
+  }
+}

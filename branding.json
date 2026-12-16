@@ -1,0 +1,16 @@
+{
+  "name": "모도리",
+  "nameEn": "Modori",
+  "slug": "modori",
+  "androidApplicationId": "org.example.modori",
+  "bundleId": "org.example.modori",
+  "appleTeamId": "0000000000",
+  "icon": "branding/app.png",
+  "notificationIcon": "branding/notification.png",
+  "color": "#D97757",
+  "notificationColor": "#E34F76",
+  "defaultHubUrl": "",
+  "appReleases": "",
+  "hubReleases": "",
+  "hubUpdateKey": ""
+}

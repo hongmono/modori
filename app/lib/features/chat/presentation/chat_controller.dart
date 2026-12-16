@@ -1,0 +1,443 @@
+import 'dart:async';
+
+import 'package:modori/features/character/character_session.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/app_state.dart';
+import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/spaces/domain/spaces.dart';
+
+part 'chat_controller.freezed.dart';
+
+@freezed
+abstract class ChatState with _$ChatState {
+  const factory ChatState({
+    @Default('chat') String roomId,
+    @Default(RoomDirectory([], [])) RoomDirectory directory,
+    @Default([]) List<ChatMessage> messages,
+    @Default({}) Map<String, int> seen,
+    String? version,
+    String? error,
+    int? more,
+    @Default(false) bool sending,
+    ChatMessage? quote,
+    @Default([]) List<PlatformFile> attachments,
+    @Default('') String draft,
+    String? linked,
+  }) = _ChatState;
+}
+
+final chatProvider = NotifierProvider<ChatController, ChatState>(ChatController.new);
+
+class ChatController extends Notifier<ChatState> {
+  late final app = ref.read(appProvider);
+  late final _prefs = app.prefs;
+  static const _alerts = MethodChannel('modori/alerts');
+  HubRepository get repository => app.repository;
+  String get serverUrl => app.serverUrl;
+  bool get _disposed => !ref.mounted;
+  bool get _active => app.active;
+  AppTab get tab => app.tab;
+  @override
+  ChatState build() {
+    draft = _prefs.getString('draft') ?? '';
+    return ChatState(draft: draft);
+  }
+
+  String get roomId => state.roomId;
+  RoomDirectory get directory => state.directory;
+  set directory(RoomDirectory value) => state = state.copyWith(directory: value);
+  List<ChatMessage> get messages => state.messages;
+  set messages(List<ChatMessage> value) => state = state.copyWith(messages: value);
+  String? get chatError => state.error;
+  set chatError(String? value) => state = state.copyWith(error: value);
+  int? get more => state.more;
+  set more(int? value) => state = state.copyWith(more: value);
+  String? get _loadedVersion => state.version;
+  set _loadedVersion(String? value) => state = state.copyWith(version: value);
+  bool sending = false;
+  late String draft;
+
+  // The text editor owns keystrokes. Publish external edits, files, quotes and sends only.
+  void _publishComposer() {
+    if (!ref.mounted) return;
+    state = state.copyWith(draft: draft, linked: linkedDraft, sending: sending, quote: quote, attachments: List.of(attachments));
+  }
+
+  void reset() {
+    _generation++;
+    _quotes.clear();
+    _attachments.clear();
+    _linkedDrafts.clear();
+    _openingRoom = true;
+    draft = _prefs.getString('draft') ?? '';
+    state = ChatState(draft: draft);
+  }
+
+  Conversations? get conversations => repository is Conversations ? repository as Conversations : null;
+
+  List<Room> get rooms => directory.rooms;
+  List<Channel> get channels => directory.channels
+      .where((c) => (app.assistant.value.unified || (c.id != 'design' && c.id != 'alerts')) && app.assistant.value.hasChannel(c.id))
+      .toList();
+
+  Future<String?> saveNavigation(Json change) async {
+    final api = repository;
+    if (api is! NavigationApi) return '허브를 업데이트해 주세요.';
+    try {
+      await (api as NavigationApi).saveNavigation(change);
+      if (!_disposed && api == repository) await app.refreshChannels();
+      return null;
+    } catch (error) {
+      return error.toString().contains('409') ? '내용이 바뀌었어요. 다시 시도해 주세요.' : error.toString();
+    } finally {
+      if (!_disposed && api == repository) await syncChat();
+    }
+  }
+
+  Channel? get activeChannel {
+    final id = room?.forum ?? roomId;
+    return channels.where((c) => c.id == id).firstOrNull;
+  }
+
+  bool get showingForum => room?.forum == null && activeChannel?.isForum == true;
+  Iterable<Room> threads(String forum) => rooms.where((r) => r.forum == forum);
+  void backToParent() => openRoom(room?.forum ?? 'chat');
+
+  Room? get room => rooms.where((r) => r.id == roomId).firstOrNull;
+  bool get alerts => roomId == 'alerts';
+  bool get readOnly => room?.readOnly == true || app.assistant.value.extensionFor(roomId)?['speaker'] != null;
+
+  int _generation = 0;
+
+  bool get loadingRoom => conversations != null && _loadedVersion == null && chatError == null && !showingForum;
+  final _quotes = <String, ChatMessage>{};
+  ChatMessage? get quote => _quotes[roomId];
+  void replyTo(ChatMessage? message) {
+    if (message == null) {
+      _quotes.remove(roomId);
+    } else if (message.room == roomId) {
+      _quotes[roomId] = message;
+    }
+    _publishComposer();
+  }
+
+  String _readKey(String id) => 'read.$serverUrl.$id';
+  // The original local counter followed room activity (including the owner's own posts).
+  // Keep it separate from the new, server-backed engine message cursor.
+  bool tracksReads(Room r) => repository is OwnerReads && r.readSeq != null;
+  String _seenKey(String id) => 'seen.$serverUrl.$id';
+  int seenThrough(Room r) {
+    final pending = _prefs.getInt(_seenKey(r.id)) ?? 0;
+    return pending > (r.readSeq ?? 0) ? pending : r.readSeq ?? 0;
+  }
+
+  int unreadCount(Room r) {
+    if (!tracksReads(r)) return r.activity > (_prefs.getInt(_readKey(r.id)) ?? 0) ? 1 : 0;
+    if (r.lastReply <= seenThrough(r)) return 0;
+    return r.unreadCount;
+  }
+
+  bool unread(Room r) => unreadCount(r) > 0;
+  int channelUnreadCount(String id) {
+    // A forum lists posts. An HTML space can also have its own room without any posts.
+    final posts = threads(id);
+    if (posts.isNotEmpty) return posts.where(unread).length;
+    final root = rooms.where((r) => r.id == id).firstOrNull;
+    return root == null ? 0 : unreadCount(root);
+  }
+
+  bool channelUnread(String id) => channelUnreadCount(id) > 0;
+
+  void markRead() {
+    final current = room;
+    if (!_active ||
+        tab != AppTab.chat ||
+        current == null ||
+        showingForum ||
+        tracksReads(current) ||
+        _loadedVersion != (current.version ?? 'empty')) {
+      return;
+    }
+    if (unread(current)) {
+      _prefs.setInt(_readKey(roomId), current.activity);
+      state = state.copyWith(seen: {...state.seen, roomId: current.activity});
+    }
+  }
+
+  final _publishing = <String>{};
+  Future<void> _publishSeen(Room r) async {
+    final key = _seenKey(r.id);
+    final seq = seenThrough(r);
+    if (seq <= (r.readSeq ?? 0) || !_publishing.add(key)) return;
+    try {
+      await (repository as OwnerReads).markRead(r.id, seq);
+    } catch (_) {
+      // A later directory sync retries the persisted cursor, even in a different room.
+      return;
+    } finally {
+      _publishing.remove(key);
+    }
+    // Scrolling can advance the cursor while the first HTTP write is in flight.
+    if (!_disposed && key == _seenKey(r.id) && seenThrough(r) > seq) unawaited(_publishSeen(r));
+  }
+
+  // A navigation, unlike a rebuild, resize or background sync, opens the room once.
+  bool _openingRoom = true;
+  bool takeRoomOpen(String id) {
+    if (!_openingRoom || !_active || _disposed || tab != AppTab.chat || roomId != id) return false;
+    _openingRoom = false;
+    return true;
+  }
+
+  void sawMessage(String id, int seq) {
+    final r = room;
+    if (!_active || _disposed || tab != AppTab.chat || roomId != id || r == null || !tracksReads(r) || seq <= seenThrough(r)) return;
+    _prefs.setInt(_seenKey(id), seq);
+    final engine = messages.where((m) => !m.mine);
+    final remaining = engine.where((m) => m.seq > seq);
+    unawaited(
+      _dismissNotifications(id, seq, r.forum == null ? remaining.length : remaining.take(1).length, [
+        for (final m in engine)
+          if (m.seq <= seq) m.id,
+      ]),
+    );
+    unawaited(_publishSeen(r));
+    state = state.copyWith(seen: {...state.seen, id: seq});
+  }
+
+  Future<void> _dismissNotifications(String id, int seq, int count, List<String> ids) async {
+    try {
+      await _alerts.invokeMethod<void>('readThrough', {'base': serverUrl, 'room': id, 'seq': seq, 'count': count, 'ids': ids});
+    } on MissingPluginException {
+      // Desktop and widget tests have no Android notification tray.
+    } on PlatformException {
+      // The authenticated delivery stream will reconcile the notification.
+    }
+  }
+
+  final _attachments = <String, List<PlatformFile>>{};
+  List<PlatformFile> get attachments => _attachments.putIfAbsent(roomId, () => []);
+  String _draftKey(String id) => id == 'chat' ? 'draft' : 'draft.$id';
+
+  // Only the plain draft goes to preferences or the hub.
+  final _linkedDrafts = <String, String>{};
+  String? get linkedDraft => _linkedDrafts[roomId];
+  Completer<void>? _draftLock;
+  Future<void> get readyForDraft => _draftLock?.future ?? Future.value();
+  int get chatSlots => 10 - (_attachments['chat']?.length ?? 0);
+
+  String? prepareChatDraft(String text, [List<PlatformFile> files = const []]) {
+    if (files.length > chatSlots) return '첨부 파일은 한 번에 10개까지 넣을 수 있어요.';
+    openRoom('chat', conversation: true);
+    const marker = '\uFFFC';
+    final incoming = text.replaceAll(marker, '');
+    final addition = (draft.isNotEmpty && incoming.isNotEmpty ? '\n' : '') + incoming;
+    final linked = linkedDraft ?? draft + marker * attachments.length;
+    attachments.addAll(files);
+    setDraft(draft + addition, linked: linked + addition + marker * files.length);
+    _publishComposer();
+    return null;
+  }
+
+  void attach(List<PlatformFile> picked, {int? at}) {
+    attachments.insertAll(at ?? attachments.length, picked.take(10 - attachments.length));
+    _publishComposer();
+  }
+
+  void removeAttachment(int i) {
+    final linked = linkedDraft;
+    if (linked != null) {
+      final positions = '\uFFFC'.allMatches(linked).toList();
+      if (i < positions.length) {
+        final marker = positions[i];
+        _linkedDrafts[roomId] = linked.replaceRange(marker.start, marker.end, '');
+      }
+    }
+    attachments.removeAt(i);
+    _publishComposer();
+  }
+
+  void openRoom(String id, {bool conversation = false}) {
+    _openingRoom = true;
+    app.boards.showSpaceChat(conversation);
+    app.showConversation();
+    if (roomId != id) {
+      state = state.copyWith(roomId: id);
+      draft = _prefs.getString(_draftKey(id)) ?? '';
+      final api = conversations;
+      final version = room?.version ?? 'empty';
+      final cached = room != null && api is RecentRooms ? (api as RecentRooms).cachedMessages(id, version) : null;
+      messages = cached?.messages ?? [];
+      more = cached?.more;
+      _loadedVersion = cached == null ? null : version;
+      chatError = null;
+    }
+    markRead();
+    _publishComposer();
+    syncChat();
+  }
+
+  Future<void> syncChat({bool force = false, bool chatOnly = false}) async {
+    final api = conversations;
+    if (api == null || _disposed) return;
+    final screens = chatOnly ? null : app.boards.syncSpaces();
+    final token = ++_generation;
+    final id = roomId;
+
+    try {
+      final result = await api.directory();
+      if (token != _generation || _disposed) return;
+
+      directory = result;
+      for (final r in rooms) {
+        if (tracksReads(r) && seenThrough(r) > r.readSeq!) unawaited(_publishSeen(r));
+      }
+      if (!_prefs.containsKey('readInitialized.$serverUrl')) {
+        for (final r in rooms) {
+          if (r.activity > 0) _prefs.setInt(_readKey(r.id), r.activity);
+        }
+        _prefs.setBool('readInitialized.$serverUrl', true);
+      }
+      chatError = null;
+      if (showingForum || app.assistant.value.screenTitle(id) != null) return;
+      final current = rooms.where((r) => r.id == id).firstOrNull;
+      if (force || _loadedVersion == null || (current?.version ?? 'empty') != _loadedVersion) {
+        final page = api is RecentRooms
+            ? await (api as RecentRooms).latestMessages(id, current?.version ?? 'empty')
+            : await api.messages(id);
+        if (token != _generation || _disposed) return;
+
+        final old = messages;
+        final latestIds = page.messages.map((m) => m.id).toSet();
+        final overlap = old.isNotEmpty && page.messages.any((m) => m.id == old.first.id);
+        if (!overlap || old.length <= 50) {
+          messages = page.messages;
+          more = page.more;
+        } else {
+          messages = [...page.messages, ...old.where((m) => !latestIds.contains(m.id))];
+        }
+        _loadedVersion = current?.version ?? 'empty';
+      }
+    } catch (e) {
+      if (!_disposed && token == _generation) chatError = e.toString();
+    } finally {
+      if (!_disposed && token == _generation) {
+        markRead();
+
+        await screens;
+      }
+    }
+  }
+
+  Future<void> older() async {
+    final hub = repository;
+    final cursor = more, id = roomId;
+    if (cursor == null) return;
+    try {
+      final page = await conversations!.messages(id, before: cursor);
+      if (_disposed || hub != repository || id != roomId || more != cursor) return;
+      messages = [...messages, ...page.messages];
+      more = page.more;
+    } catch (e) {
+      if (!_disposed && hub == repository) chatError = e.toString();
+    }
+  }
+
+  Future<void> act(ChatMessage message, String command, Json data) async {
+    final api = conversations!;
+    try {
+      await api.action(message.room, command, {'messageId': message.id, ...data});
+      if (_disposed || api != conversations) return;
+      if (message.room == 'chat' &&
+          command == 'react' &&
+          !message.ownerReactions.contains(data['emoji']) &&
+          const {'❤️', '👍', '😂'}.contains(data['emoji'])) {
+        app.character.signal(CharacterMood.happy);
+      }
+      if (command == 'answer' || command == 'edit' || command == 'react') {
+        // A card can be on an older page. Refresh that page too.
+        if (messages.indexOf(message) >= 50) {
+          final page = await conversations!.messages(message.room, before: message.seq + 1);
+          if (!_disposed && api == conversations && roomId == message.room && page.messages.isNotEmpty) {
+            messages = [
+              for (final m in messages)
+                if (m.id == message.id) page.messages.first else m,
+            ];
+          }
+        }
+      }
+    } finally {
+      if (!_disposed && api == conversations) await syncChat(force: true);
+    }
+  }
+
+  void setDraft(String text, {String? linked}) {
+    if (linked == null || linked == text) {
+      _linkedDrafts.remove(roomId);
+    } else {
+      _linkedDrafts[roomId] = linked;
+    }
+    if (roomId == 'chat' && draft != text) app.character.typed(text.isNotEmpty);
+    draft = text;
+    _prefs.setString(_draftKey(roomId), text);
+  }
+
+  Future<void> sendSetting(String command) async {
+    final api = conversations!;
+    await api.action('chat', 'send', {'text': command});
+    if (!_disposed && api == conversations) await syncChat(force: true);
+  }
+
+  /// Snapshot the outgoing draft so the next one can be typed while the request is in flight.
+  Future<String?> sendDraft() async {
+    final text = draft.trim();
+    if ((text.isEmpty && attachments.isEmpty) || sending || alerts || readOnly) return null;
+    final id = roomId;
+    final hub = repository;
+    final outgoing = draft;
+    final parent = quote;
+    final links = linkedDraft;
+    final api = conversations;
+    _draftLock = Completer<void>();
+    sending = true;
+    setDraft('');
+    _publishComposer();
+    try {
+      if (api != null) {
+        unawaited(HapticFeedback.lightImpact());
+        await api.action(id, 'send', {'text': text, if (parent != null) 'replyTo': parent.id}, files: List.of(attachments));
+        if (_disposed || hub != repository) return null;
+        if (_quotes[id] == parent) _quotes.remove(id);
+        _attachments.remove(id);
+        await syncChat(force: true);
+        return null;
+      }
+      final r = await repository.sendRequest(text);
+      if (!_disposed && hub == repository) app.overview.addRequest(r);
+      return null;
+    } catch (e) {
+      if (_disposed || hub != repository) return null;
+      if (e is HubUnreachable && e.message.startsWith('전송 대기 중')) {
+        if (_quotes[id] == parent) _quotes.remove(id);
+        _attachments.remove(id);
+        return e.message;
+      }
+      if (id == 'chat') app.character.signal(CharacterMood.embarrassed, ms: 2600);
+      final next = _prefs.getString(_draftKey(id)) ?? '';
+      final restored = [outgoing, next].where((part) => part.isNotEmpty).join('\n');
+      if (links != null) _linkedDrafts[id] = links + restored.substring(outgoing.length);
+      if (roomId == id) draft = restored;
+      _prefs.setString(_draftKey(id), restored);
+      return e.toString();
+    } finally {
+      sending = false;
+      _draftLock?.complete();
+      _draftLock = null;
+      _publishComposer();
+    }
+  }
+}

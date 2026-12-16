@@ -1,0 +1,114 @@
+{
+  "requests": [
+    {
+      "id": "req_sea_wait0004",
+      "at": "2026-12-11T02:00:00.000Z",
+      "source": "sea",
+      "title": "이번 주 일정 정리해 줘",
+      "text": "[바다 요청] 이번 주 일정 정리해 줘",
+      "thread": null,
+      "state": "queued",
+      "answer": null,
+      "answeredAt": null
+    },
+    {
+      "id": "req_sky_ans0003",
+      "at": "2026-12-11T01:00:00.000Z",
+      "source": "sky",
+      "title": "아침 브리핑 형식 바꾸기",
+      "text": "[하늘 요청] 하늘이 전달한 요청이에요. 제목: 아침 브리핑 형식 바꾸기\n---\n아침 브리핑을 세 줄로 짧게 바꿔 줘.",
+      "thread": null,
+      "state": "answered",
+      "answer": "형식을 바꿨어요. 내일부터 이렇게 보내요.\n\n```a2ui\n{\"version\": \"v0.9\", \"createSurface\": {\"surfaceId\": \"brief\", \"catalogId\": \"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json\"}}\n{\"version\": \"v0.9\", \"updateComponents\": {\"surfaceId\": \"brief\", \"components\": [{\"id\": \"root\", \"component\": \"Card\", \"child\": \"col\"}, {\"id\": \"col\", \"component\": \"Column\", \"children\": [\"title\", \"l1\", \"l2\", \"l3\", \"ok\"]}, {\"id\": \"title\", \"component\": \"Text\", \"text\": \"아침 브리핑 미리보기\", \"variant\": \"h5\"}, {\"id\": \"l1\", \"component\": \"Text\", \"text\": \"오늘 일정 2개, 첫 일정 10시\"}, {\"id\": \"l2\", \"component\": \"Text\", \"text\": \"답 기다리는 작업 2개\"}, {\"id\": \"l3\", \"component\": \"Text\", \"text\": \"사용량 주간 72%\"}, {\"id\": \"okt\", \"component\": \"Text\", \"text\": \"이대로 쓰기\"}, {\"id\": \"ok\", \"component\": \"Button\", \"child\": \"okt\", \"action\": {\"event\": {\"name\": \"accept\"}}}]}}\n```",
+      "answeredAt": "2026-12-11T01:05:00.000Z"
+    },
+    {
+      "id": "req_t3x0002",
+      "at": "2026-12-10T05:00:00.000Z",
+      "source": "t3",
+      "title": "에이전트 판단: 큰 파일 업로드 경로를 추가해 줘.",
+      "text": "에이전트 판단: 큰 파일 업로드 경로를 추가해 줘.\n끝나면 짧게 알려줘.",
+      "thread": "mcp:lane-messenger",
+      "state": "untracked",
+      "answer": null,
+      "answeredAt": null
+    },
+    {
+      "id": "req_old0001",
+      "at": "2026-12-01T01:00:00.000Z",
+      "source": "direct",
+      "title": "시험 요청: 연결 확인용",
+      "text": "시험 요청: 연결 확인용",
+      "thread": null,
+      "state": "untracked",
+      "answer": null,
+      "answeredAt": null
+    },
+    {
+      "id": "req_sky_old0007",
+      "at": "2026-12-10T23:40:00.000Z",
+      "source": "sky",
+      "title": "스케줄러 중단",
+      "text": "[하늘 요청] 하늘이 전달한 요청이에요. 제목: 스케줄러 중단\n---\n스케줄러 모두 중단해 줘.",
+      "thread": null,
+      "state": "answered",
+      "answer": "아침 브리핑과 체크인 *둘 다* 껐어요.\n다시 켜고 싶으시면 말씀만 주세요.",
+      "answeredAt": "2026-12-10T23:41:00.000Z"
+    },
+    {
+      "id": "req_agent_old0006",
+      "at": "2026-12-05T06:10:00.000Z",
+      "source": "agent",
+      "title": "윈도우 서명 인증서 만료일 확인해 줘.",
+      "text": "[에이전트: builder 요청] 윈도우 서명 인증서 만료일 확인해 줘.",
+      "thread": null,
+      "state": "answered",
+      "answer": "```html\n<p>윈도우 서명 인증서는 <b>2027년 3월 2일</b>에 만료돼요.</p>\n<ul><li>발급: Sectigo</li><li>갱신 알림: <i>2월 중순</i></li></ul>\n<img src=\"https://example.com/cert.png\" alt=\"인증서\">\n```",
+      "answeredAt": "2026-12-05T06:15:00.000Z"
+    },
+    {
+      "id": "req_sky_old0005",
+      "at": "2026-11-28T00:30:00.000Z",
+      "source": "sky",
+      "title": "새 컴퓨터 체크리스트",
+      "text": "[하늘 요청] 하늘이 전달한 요청이에요. 제목: 새 컴퓨터 체크리스트\n---\n새 컴퓨터 오면 옮길 것들 순서대로 정리해 줘.",
+      "thread": null,
+      "state": "answered",
+      "answer": "정리했어요. 이 순서로 옮기면 돼요.\n\n1. **Tailscale 로그인**: 새 맥에서 같은 계정으로\n2. **허브**: `bun run start`\n3. **브리지 두 개**: 메신저, 모도리\n4. 감시 스크립트\n\n| 항목 | 걸리는 시간 |\n|---|---|\n| Tailscale | 5분 |\n| 허브·브리지 | 15분 |\n\n```sh\nlaunchctl load ~/Library/LaunchAgents/com.example.modori-hub.plist\n```",
+      "answeredAt": "2026-11-28T00:42:00.000Z"
+    },
+    {
+      "id": "req_app_a0003",
+      "at": "2026-12-11T02:55:00.000Z",
+      "source": "app",
+      "title": "오늘 저녁 7시에 운동 알림 맞춰 줘",
+      "text": "[앱 요청] 사용자가 모도리 앱에서 직접 보낸 요청이에요. 허브가 Tailscale 로그인으로 사용자임을 확인했어요.\n답은 다른 채팅가 아니라 이 명령으로 남겨 주세요(앱이 읽어 가요): bun /opt/bridge/scripts/answer.ts req_app_a0003 - <<'EOF' … EOF\n---\n오늘 저녁 7시에 운동 알림 맞춰 줘",
+      "thread": null,
+      "state": "queued",
+      "answer": null,
+      "answeredAt": null
+    },
+    {
+      "id": "req_app_a0002",
+      "at": "2026-12-11T01:10:00.000Z",
+      "source": "app",
+      "title": "아침 브리핑 미리 보여 줘",
+      "text": "[앱 요청] 사용자가 모도리 앱에서 직접 보낸 요청이에요. 허브가 Tailscale 로그인으로 사용자임을 확인했어요.\n답은 다른 채팅가 아니라 이 명령으로 남겨 주세요(앱이 읽어 가요): bun /opt/bridge/scripts/answer.ts req_app_a0002 - <<'EOF' … EOF\n---\n아침 브리핑 미리 보여 줘",
+      "thread": null,
+      "state": "answered",
+      "answer": "내일부터 이렇게 보내요.\n\n```a2ui\n{\"version\": \"v0.9\", \"createSurface\": {\"surfaceId\": \"brief\", \"catalogId\": \"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json\"}}\n{\"version\": \"v0.9\", \"updateComponents\": {\"surfaceId\": \"brief\", \"components\": [{\"id\": \"root\", \"component\": \"Card\", \"child\": \"col\"}, {\"id\": \"col\", \"component\": \"Column\", \"children\": [\"title\", \"l1\", \"l2\", \"l3\", \"ok\"]}, {\"id\": \"title\", \"component\": \"Text\", \"text\": \"아침 브리핑 미리보기\", \"variant\": \"h5\"}, {\"id\": \"l1\", \"component\": \"Text\", \"text\": \"오늘 일정 2개, 첫 일정 10시\"}, {\"id\": \"l2\", \"component\": \"Text\", \"text\": \"답 기다리는 작업 2개\"}, {\"id\": \"l3\", \"component\": \"Text\", \"text\": \"사용량 주간 72%\"}, {\"id\": \"okt\", \"component\": \"Text\", \"text\": \"이대로 쓰기\"}, {\"id\": \"ok\", \"component\": \"Button\", \"child\": \"okt\", \"action\": {\"event\": {\"name\": \"accept\"}}}]}}\n```",
+      "answeredAt": "2026-12-11T01:11:00.000Z"
+    },
+    {
+      "id": "req_app_a0001",
+      "at": "2026-12-10T22:10:00.000Z",
+      "source": "app",
+      "title": "어제 온 메일 중에 답할 거 있어?",
+      "text": "[앱 요청] 사용자가 모도리 앱에서 직접 보낸 요청이에요. 허브가 Tailscale 로그인으로 사용자임을 확인했어요.\n답은 다른 채팅가 아니라 이 명령으로 남겨 주세요(앱이 읽어 가요): bun /opt/bridge/scripts/answer.ts req_app_a0001 - <<'EOF' … EOF\n---\n어제 온 메일 중에 답할 거 있어?",
+      "thread": null,
+      "state": "answered",
+      "answer": "두 개 있어요.\n\n1. **세무사 사무실**: 서류 요청, 금요일까지\n2. **집주인**: 보일러 점검 날짜 확인\n\n나머지는 광고예요.",
+      "answeredAt": "2026-12-10T22:11:00.000Z"
+    }
+  ]
+}

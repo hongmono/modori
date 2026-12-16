@@ -1,0 +1,1700 @@
+import 'package:modori/features/chat/presentation/character.dart';
+import 'package:modori/core/assistant.dart';
+
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/domain/models.dart';
+import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/core/ui/format.dart';
+import 'package:modori/core/ui/layout.dart';
+import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/tap_feedback.dart';
+import 'package:modori/core/ui/theme.dart';
+import 'package:modori/core/ui/widgets.dart';
+import 'package:modori/features/chat/domain/commands.dart';
+import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/bubble_flight.dart';
+import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/chat/presentation/command_bar.dart';
+import 'package:modori/features/chat/presentation/composer_files.dart';
+import 'package:modori/features/chat/presentation/message.dart';
+import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
+import 'package:modori/features/settings/presentation/settings_controller.dart';
+import 'package:modori/features/settings/presentation/update_banner.dart';
+import 'package:modori/features/settings/presentation/server_update.dart';
+
+// Legacy app requests remain readable above the main room.
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key, required this.layout, required this.onMenu, this.onBoard});
+  final VoidCallback? onBoard;
+  final WindowLayout layout;
+  final VoidCallback? onMenu;
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProviderStateMixin {
+  final _surface = GlobalKey(), _field = GlobalKey();
+  final _tray = GlobalKey(), _history = GlobalKey(), _composer = GlobalKey();
+  final _previews = List.generate(10, (_) => GlobalKey());
+  var _pill = GlobalKey();
+  late final AnimationController _clock = AnimationController(vsync: this, duration: Motion.page)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && _clock.value == 1 && mounted) setState(() => _flight = null);
+    });
+  late final _reveal = _clock.drive(CurveTween(curve: const Interval(.46, .92, curve: Curves.easeOut)));
+  BubbleFlight? _flight;
+  ChatMessage? _outgoing;
+  String? _status, _sentId;
+  List<ImageProvider> _localPhotos = const [];
+  int? _latest;
+
+  final _delays = <String, Duration>{};
+  Duration? _lastReplyStart;
+
+  Future<void> _send() async {
+    final s = readApp(context);
+    _launch(s);
+    final error = await s.chat.sendDraft();
+    if (!mounted || error == null) return;
+    setState(_discardOutgoing);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(error.startsWith('전송 대기 중') ? error : '보내지 못했어요. 쓴 글은 그대로 있어요. $error')));
+  }
+
+  void _discardOutgoing() {
+    if (_flight?.mine == true) _flight = null;
+    _outgoing = null;
+    _localPhotos = const [];
+  }
+
+  void _launch(AppState s) {
+    final motion = s.settings.sendMotion && !MediaQuery.disableAnimationsOf(context);
+    final scrolled = _scroll.hasClients && _scroll.offset > 0;
+    // Settle the list before the overlay measures its landing position.
+    if (scrolled) _scroll.jumpTo(0);
+    if (s.chat.conversations == null) return;
+    final text = s.chat.draft.trim();
+    final photos = <PhotoOrigin>[];
+    final docs = <FileOrigin>[];
+    final files = <Json>[];
+    final tray = bubbleBounds(_surface, _tray);
+    for (final (i, file) in s.chat.attachments.indexed) {
+      final image = draftPhoto(file);
+      final bounds = bubbleBounds(_surface, _previews[i]);
+      final from = bounds != null && (tray == null || bounds.overlaps(tray)) ? bounds : tray;
+      if (from == null) continue;
+      if (image != null) {
+        final x = from.left.clamp(tray!.left, tray.right - tray.height);
+        photos.add((image: image, from: Rect.fromLTWH(x, tray.top, tray.height, tray.height)));
+      } else {
+        docs.add((name: file.name, from: from, target: GlobalKey()));
+      }
+      files.add({
+        'filename': file.name,
+        'contentType': image != null
+            ? 'image/*'
+            : file.name.toLowerCase().endsWith('.mp4')
+            ? 'video/mp4'
+            : 'application/octet-stream',
+      });
+    }
+    // A local, non-interactive tile supplies the final layout immediately, even
+    // on slow uploads. It never enters the conversation, receipts or history.
+    _sentId = null;
+    _localPhotos = [for (final photo in photos.take(3)) photo.image];
+    _outgoing = ChatMessage.fromJson({
+      'seq': -1,
+      'id': 'sending-${s.chat.roomId}',
+      'channelId': s.chat.roomId,
+      'text': text,
+      'author': 'owner',
+      'timestamp': s.now().toIso8601String(),
+      'reactions': const <String>[],
+      'attachments': files,
+      'replyPreview': s.chat.quote?.preview,
+    });
+    if (!motion) return;
+    final draft = text.isEmpty ? null : draftOrigin(_surface, _field, s.chat.draft);
+    final last = _tiles[s.chat.messages.firstOrNull?.seq];
+    final before = last == null || scrolled ? null : bubbleBounds(_history, last);
+    final anchor = before == null ? null : last?.currentContext?.findRenderObject();
+    final from = draft?.bounds ?? photos.firstOrNull?.from ?? docs.firstOrNull?.from ?? bubbleBounds(_surface, _field);
+    if (from == null) return;
+    final composer = bubbleBounds(_surface, _composer);
+    _flight = BubbleFlight(
+      from: from,
+      label: text.isEmpty ? s.chat.attachments.first.name : text,
+      draft: draft,
+      previous: anchor is RenderBox && before != null ? (box: anchor, top: before.top) : null,
+      wrapWidth: composer == null ? null : (composer.width - ownerIndent - ownerInsets.horizontal).clamp(1.0, double.infinity),
+      composerHeight: composer?.height,
+      mine: true,
+      fileOnly: text.isEmpty,
+      photos: photos.take(3).toList(),
+      docs: docs,
+      messageId: _outgoing!.id,
+    );
+    _clock.duration = sendDuration;
+    _clock.forward(from: 0);
+  }
+
+  // Run before replacing the previous capsule. Only newer sequence numbers
+  // qualify: opening a room or paging backwards never animates history.
+  void _arrivals(AppState s) {
+    _delays.clear();
+    if (s.chat.loadingRoom) {
+      // A server switch can reuse the same room id. Discard all old page data.
+      _reading = null;
+      _pending = 0;
+      _latest = null;
+      _edge = null;
+      _status = null;
+      return;
+    }
+    final last = _latest;
+    _latest = s.chat.messages.firstOrNull?.seq ?? 0;
+    final fresh = last == null || last == _latest ? const <ChatMessage>[] : s.chat.messages.takeWhile((m) => m.seq > last).toList();
+    final prior = _status;
+    final status = s.chat.room?.status;
+    final newest = s.chat.messages.firstOrNull;
+    final edited = newest != null && newest.id == _edge?.id && newest.text != _edge?.text;
+    _edge = newest;
+    if (last != null && !s.chat.alerts && (fresh.isNotEmpty || edited || status != prior)) {
+      if (fresh.any((m) => m.mine)) {
+        _follow(force: true);
+      } else if (_away) {
+        _pending += fresh.length;
+      } else {
+        _follow();
+      }
+    }
+    if (!_away || s.chat.alerts) {
+      _status = status;
+      // A previous capsule may still be fading out in AnimatedSwitcher.
+      if (prior == null && _status != null) _pill = GlobalKey();
+    }
+    if (_outgoing case final draft?) {
+      // chat.updated can supersede the POST refresh before its page arrives.
+      // Keep the local tile until the echo, explicit failure, or a room change.
+      final sent = fresh.where((m) => m.mine && m.text == draft.text && m.room == draft.room).firstOrNull;
+      if (sent != null) {
+        _sentId = sent.id;
+        if (_flight?.mine == true) _flight!.messageId = sent.id;
+        _outgoing = null;
+      } else if (draft.room != s.chat.roomId) {
+        _discardOutgoing();
+      }
+    }
+    if (last == null || s.chat.alerts || MediaQuery.disableAnimationsOf(context)) {
+      _flight = null;
+      return;
+    }
+    // At height zero a group of SizeTransitions fits the entire backlog
+    // into one viewport, starting every photo decoder on the first frame.
+    if (fresh.isEmpty || _away || fresh.length > 3) return;
+    final replies = fresh.reversed.where((m) => !m.mine);
+    // Both morphs share the clock. A fast reply can use its normal entrance
+    // without restarting an outgoing paragraph mid-flight.
+    final morph = _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
+    final from = morph ? bubbleBounds(_surface, _pill) : null;
+    final now = WidgetsBinding.instance.currentFrameTimeStamp;
+    for (final m in replies) {
+      // Keep short bursts in order across separate stream updates too. A
+      // morph reveals its text later than a plain arrival.
+      final gap = (_lastReplyStart ?? Duration.zero) + const Duration(milliseconds: 65) - now;
+      final delay = Duration(milliseconds: gap.inMilliseconds.clamp(0, 270));
+      _delays[m.id] = delay;
+      _lastReplyStart = now + (from != null && m == replies.first ? const Duration(milliseconds: 145) : delay);
+    }
+    if (from == null || prior == null) return;
+    _flight = BubbleFlight(from: from, label: prior, mine: false, messageId: replies.first.id);
+    _clock.duration = Motion.page;
+    _clock.forward(from: 0);
+  }
+
+  // Messages already on screen when this screen first had data; only ones arriving later animate in,
+  // so opening the tab, scrolling back and fold/unfold stay still.
+  Set<String>? _seen;
+  final _scroll = ScrollController();
+  static const _nearBottom = 80.0;
+  bool _away = false, _alertsList = false, _showArrow = false;
+  int _pending = 0;
+  ChatMessage? _edge;
+  List<ChatMessage>? _reading;
+  bool _following = false;
+
+  // The list is reversed. Inserting even a single tile below the viewport
+  // moves every visible line. Keep that end stable until the reader returns,
+  // while still taking edits to older cards and pages loaded above them.
+  List<ChatMessage> _timelineMessages(List<ChatMessage> live) {
+    final held = _reading;
+    if (held == null || held.isEmpty || live.isEmpty) return live;
+    final boundary = held.first;
+    if (live.first.seq == boundary.seq && live.first.text == boundary.text && live.length >= held.length) return live;
+    final current = {for (final message in live) message.seq: message};
+    return [
+      boundary,
+      for (final message in held.skip(1)) current[message.seq] ?? message,
+      ...live.where((message) => message.seq < held.last.seq),
+    ];
+  }
+
+  void _follow({bool force = false}) {
+    if (!_scroll.hasClients || _scroll.offset <= 0 || _following) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients && _scroll.offset > 0 && (force || !_away)) _toBottom();
+    });
+  }
+
+  final _viewport = GlobalKey();
+  final _tiles = <int, GlobalKey>{};
+  double _topInset = 0;
+  bool _measuring = false;
+
+  // ListView prebuilds offscreen children. Only acknowledge tiles that actually
+  // intersect the unobscured part of the current conversation after layout.
+  void _checkVisible() {
+    if (_measuring) return;
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true || DrawerCover.of(context)) return;
+      final viewport = _viewport.currentContext?.findRenderObject() as RenderBox?;
+      if (viewport == null || !viewport.hasSize) return;
+      final state = readApp(context);
+      final room = state.chat.room;
+      if (room == null || !state.chat.tracksReads(room) || state.chat.loadingRoom || state.chat.chatError != null || !_scroll.hasClients) {
+        return;
+      }
+      final opening = state.chat.takeRoomOpen(room.id);
+      if (!state.chat.unread(room)) return;
+      // PageStorage can restore a position far from the newest item. Only on
+      // explicit entry, show it, then measure the laid-out tiles on the next frame.
+      if (opening && _scroll.offset > 0) {
+        _scroll.jumpTo(0);
+        return;
+      }
+      final seen = state.chat.seenThrough(room);
+      for (final m in state.chat.messages) {
+        if (m.seq <= seen) break;
+        if (m.mine || m.room != room.id) continue;
+        final tile = _tiles[m.seq]?.currentContext?.findRenderObject() as RenderBox?;
+        if (tile == null || !tile.attached || !tile.hasSize) continue;
+        final top = tile.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (top + tile.size.height > _topInset + 16 && top < viewport.size.height - 8) {
+          state.chat.sawMessage(room.id, m.seq);
+          break;
+        }
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (isDesktop) {
+      _desktopApp = readApp(context)..jumpChat = _jumpChat;
+    }
+    _scroll.addListener(_scrolled);
+    // Restoring PageStorage does not emit a scroll event.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scrolled();
+    });
+  }
+
+  AppState? _desktopApp;
+  void _jumpChat(bool top) {
+    if (!mounted || !_scroll.hasClients) return;
+    if (top == _alertsList) {
+      _toBottom();
+      return;
+    }
+    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+  }
+
+  void _scrolled() {
+    _checkVisible();
+    if (!_scroll.hasClients) return;
+    final threshold = _alertsList ? 240.0 : _nearBottom;
+    final away = _scroll.offset > threshold || (_pending > 0 && _scroll.offset > .5);
+    final arrow = _scroll.offset > 240;
+    if (away == _away && arrow == _showArrow) return;
+    setState(() {
+      _showArrow = arrow;
+      if (away == _away) return;
+      _away = away;
+      _reading = away && !_alertsList ? readApp(context).chat.messages : null;
+      if (!away) _pending = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    _flight = null;
+    if (_desktopApp?.jumpChat == _jumpChat) _desktopApp?.jumpChat = null;
+    imageCache.clear();
+    _clock.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toBottom() async {
+    if (!_scroll.hasClients || _following) return;
+    final duration = Motion.of(context, Motion.page);
+    if (duration == Duration.zero) {
+      _scroll.jumpTo(0);
+      return;
+    }
+    _following = true;
+    try {
+      await _scroll.animateTo(0, duration: duration, curve: Motion.move);
+    } finally {
+      _following = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(foregroundProvider);
+    ref.watch(chatProvider);
+    ref.watch(overviewProvider);
+    ref.watch(updateProvider.select(showsBanner));
+    ref.watch(serverUpdateProvider.select((v) => v.notify));
+    return LayoutBuilder(builder: _buildChat);
+  }
+
+  Widget _buildChat(BuildContext context, BoxConstraints bounds) {
+    final s = readApp(context);
+    final p = context.palette;
+    final layout = widget.layout;
+    _alertsList = s.chat.alerts;
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible) _arrivals(s);
+    final thread = s.chat.room?.forum != null;
+    final onMenu = widget.onBoard ?? (thread ? s.chat.backToParent : widget.onMenu);
+    final home = s.chat.roomId == 'chat' && s.chat.conversations != null;
+    final count = s.chat.channelUnreadCount('alerts');
+    // A Mac window can have a narrow conversation next to a persistent sidebar.
+    // Size both the list and composer from the space left in this pane.
+    final edge = isMac ? (bounds.maxWidth * .045).clamp(12.0, 32.0) : layout.edge;
+    // The list scrolls under the status bar. Keep the header height and
+    // side controls fixed, leaving the center for the assistant.
+    final status = MediaQuery.paddingOf(context).top;
+    // The scaffold has already removed the IME and tab bar. On a short landscape
+    // window let the keyboard temporarily take the floating header's space.
+    final available = bounds.maxHeight - status;
+    final hasTray = !s.chat.sending && s.chat.attachments.isNotEmpty;
+    final cramped = available < 230 + (hasTray ? 82 : 0) + (s.chat.quote != null ? 48 : 0);
+    // Ordinary Mac channels share the window toolbar. Embedded conversations
+    // still need a return button for individual forum posts.
+    final headerHeight = isMac
+        ? (thread ? 56.0 : 12.0)
+        : layout.lowHeight
+        ? 76.0
+        : 88.0;
+    final fadeBottom = status + (cramped ? 0.0 : headerHeight);
+    final roomForBanner = available >= 340;
+    final clientBanner = showsBanner(s.updates.update);
+    final banner = roomForBanner && (clientBanner || (s.inHomeChannel && ref.read(serverUpdateProvider).notify));
+    return Stack(
+      key: _surface,
+      children: [
+        Column(
+          children: [
+            if (roomForBanner)
+              AnimatedSize(
+                duration: Motion.of(context, Motion.standard),
+                curve: Motion.move,
+                child: !banner
+                    ? const SizedBox(width: double.infinity)
+                    : Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 760),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(edge, fadeBottom, edge, 4),
+                            child: clientBanner ? const UpdateBanner() : const ServerUpdateTile(banner: true),
+                          ),
+                        ),
+                      ),
+              ),
+            Expanded(
+              child: LayoutBuilder(
+                // Scroll underneath the buttons. Only the start of the list needs
+                // clearance, and a visible update banner already provides it.
+                builder: (context, panel) => Column(
+                  children: [
+                    if (visible) _timeline(s, panel.maxHeight, banner ? 8 : fadeBottom, edge) else const Spacer(),
+                    _composerArea(s, cramped, panel.maxHeight, edge),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_flight case final flight?)
+          Positioned.fill(
+            child: FlightLayer(key: ObjectKey(flight), flight: flight, surface: _surface, clock: _clock),
+          ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: fadeBottom,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('chat-top-fade'),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [p.background, p.background.withValues(alpha: 0)],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (isMac && thread)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: p.background,
+                border: Border(bottom: BorderSide(color: p.line)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(tooltip: '목록으로', onPressed: onMenu, icon: const Icon(Symbols.arrow_back, size: 20)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.chat.roomId == 'chat'
+                          ? context.assistant.name
+                          : s.chat.room?.title ?? s.boards.currentSpace?.title ?? context.assistant.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (!isMac && !cramped && home)
+          Positioned(
+            key: const ValueKey("character-header"),
+            top: status + (layout.lowHeight ? 2 : 7),
+            left: 0,
+            right: 0,
+            child: Center(child: CharacterHeader(size: layout.lowHeight ? 40 : 48)),
+          ),
+        if (!isMac && !cramped && home && context.assistant.hasChannel('alerts'))
+          Positioned(
+            top: status + (layout.lowHeight ? 6 : 10),
+            right: 12,
+            child: Badge(
+              key: const ValueKey('alerts-badge'),
+              isLabelVisible: count > 0,
+              label: Text(count > 99 ? '99+' : '$count'),
+              backgroundColor: p.accent,
+              offset: const Offset(-3, 0),
+              child: FloatCircle(
+                size: 44,
+                tooltip: '알림',
+                onTap: () {
+                  FocusScope.of(context).unfocus();
+                  s.chat.openRoom('alerts');
+                },
+                child: const Icon(Symbols.notifications),
+              ),
+            ),
+          ),
+        if (!isMac && !cramped && s.chat.alerts)
+          Positioned(
+            top: status + (layout.lowHeight ? 6 : 10),
+            right: 12,
+            child: FloatCircle(size: 44, tooltip: '대화로', onTap: s.chat.backToParent, child: const Icon(Symbols.close)),
+          ),
+        if (!isMac && !cramped && onMenu != null) ...[
+          Positioned(
+            top: status + (layout.lowHeight ? 6 : 10),
+            left: 12,
+            child: FloatCircle(
+              size: 44,
+              onTap: onMenu,
+              tooltip: widget.onBoard != null
+                  ? '화면으로'
+                  : thread
+                  ? '글 목록으로'
+                  : '메뉴',
+              child: Icon(thread || widget.onBoard != null ? Symbols.arrow_back : Symbols.menu),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _timeline(AppState s, double panelHeight, double topInset, double edge) {
+    String? notice;
+    if (_pending > 0) {
+      notice = '새 메시지 $_pending개';
+    } else if (_reading != null && _reading!.firstOrNull?.text != _edge?.text) {
+      notice = '메시지 수정됨';
+    } else if (_away && !_alertsList && s.chat.room?.status != null && _status != s.chat.room?.status) {
+      notice = '답변 준비 중';
+    }
+    final showJump = _showArrow || notice != null;
+    _topInset = topInset;
+    if (s.repository is OwnerReads && ModalRoute.isCurrentOf(context) == true && !DrawerCover.of(context)) _checkVisible();
+    return Expanded(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Stack(
+            key: _viewport,
+            children: [
+              LayoutBuilder(
+                builder: (context, viewport) {
+                  // The Column already laid out the footer, including a multiline draft, quote and files.
+                  // Paint through that exact height, while keeping the same scroll limits and hit area.
+                  final underlay = s.chat.alerts
+                      ? 0.0
+                      : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight) + BottomTabInset.of(context);
+                  return OverflowBox(
+                    alignment: Alignment.topCenter,
+                    minHeight: viewport.maxHeight + underlay,
+                    maxHeight: viewport.maxHeight + underlay,
+                    child: RefreshIndicator(
+                      onRefresh: s.refresh,
+                      child: HistoryShift(
+                        key: _history,
+                        flight: _flight,
+                        clock: _clock,
+                        child: ListView(
+                          key: PageStorageKey(s.chat.roomId),
+                          controller: _scroll,
+                          reverse: !s.chat.alerts,
+                          padding: EdgeInsets.fromLTRB(edge, topInset, edge, s.chat.alerts ? 16 : underlay),
+                          children: _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList(),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              Positioned(
+                right: edge,
+                bottom: 8,
+                child: IgnorePointer(
+                  ignoring: !showJump,
+                  child: AnimatedScale(
+                    scale: showJump ? 1 : 0.6,
+                    duration: Motion.of(context, Motion.quick),
+                    curve: Motion.move,
+                    child: AnimatedOpacity(
+                      opacity: showJump ? 1 : 0,
+                      duration: Motion.of(context, Motion.quick),
+                      child: notice != null
+                          ? FilledButton.icon(
+                              key: const ValueKey('to-bottom'),
+                              iconAlignment: IconAlignment.end,
+                              onPressed: _toBottom,
+                              icon: const Icon(Symbols.arrow_downward, size: 18),
+                              label: Text(notice),
+                            )
+                          : FloatCircle(
+                              key: const ValueKey('to-bottom'),
+                              size: 44,
+                              onTap: _toBottom,
+                              tooltip: shortcutHint(s.chat.alerts ? '최신 알림' : '맨 아래로', s.chat.alerts ? '↑' : '↓'),
+                              child: Icon(s.chat.alerts ? Symbols.arrow_upward : Symbols.arrow_downward),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attachmentTray(AppState s, double trayHeight) => SizedBox(
+    key: _tray,
+    height: trayHeight,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      children: [
+        for (final (i, f) in s.chat.attachments.indexed)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: switch (draftPhoto(f)) {
+              final image? => GestureDetector(
+                onTap: () => previewDraft(_previews[i].currentContext!, f),
+                child: DraftPhoto(key: _previews[i], image: image, name: f.name, remove: () => s.chat.removeAttachment(i)),
+              ),
+              null => Center(
+                child: InputChip(
+                  key: _previews[i],
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(f.name, overflow: TextOverflow.ellipsis),
+                  ),
+                  onPressed: () => previewDraft(_previews[i].currentContext!, f),
+                  onDeleted: () => s.chat.removeAttachment(i),
+                ),
+              ),
+            },
+          ),
+      ],
+    ),
+  );
+
+  Widget _composerArea(AppState s, bool cramped, double height, double edge) {
+    final p = context.palette;
+    final layout = widget.layout;
+    if (s.chat.readOnly) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Symbols.lock, size: 14, color: p.textMuted),
+            const SizedBox(width: 5),
+            Text('읽기 전용', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      );
+    }
+    final bottomSpace = isMac
+        ? 18.0
+        : layout.bottomTabs || View.of(context).viewInsets.bottom > 0
+        ? 8.0
+        : 20.0;
+    final compact = layout.lowHeight || cramped;
+    final attached = !s.chat.sending && s.chat.attachments.isNotEmpty;
+    final hasPhoto = attached && s.chat.attachments.any((f) => draftPhoto(f) != null);
+    final normalTray = hasPhoto ? (compact ? 52.0 : 82.0) : 44.0;
+    final trayHeight = attached ? (cramped ? 38.0 : normalTray) : 0.0;
+    final quoteHeight = s.chat.quote == null ? 0.0 : (cramped ? 28.0 : 48.0);
+    // Reserve room for the fixed controls and the newest message even above a landscape IME.
+    final space = height - trayHeight - quoteHeight - (cramped ? 106 : 174);
+    final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          bottom: s.chat.alerts ? 0 : -BottomTabInset.of(context),
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('chat-bottom-fade'),
+              decoration: BoxDecoration(
+                gradient: s.chat.alerts
+                    ? null
+                    : LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          p.background.withValues(alpha: 0),
+                          p.background.withValues(alpha: 0.60),
+                          p.background.withValues(alpha: 0.85),
+                        ],
+                        stops: const [0, 0.38, 1],
+                      ),
+              ),
+            ),
+          ),
+        ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null) _Footer(state: s),
+            if (s.chat.quote case final parent? when !s.chat.sending)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: edge),
+                    child: SizedBox(
+                      height: quoteHeight,
+                      child: Row(
+                        children: [
+                          Icon(Symbols.reply, color: p.accent),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(parent.preview, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          IconButton(
+                            constraints: cramped ? const BoxConstraints.tightFor(width: 36, height: 28) : null,
+                            padding: EdgeInsets.zero,
+                            tooltip: '답장 취소',
+                            onPressed: () => s.chat.replyTo(null),
+                            icon: const Icon(Symbols.close),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (!s.chat.alerts)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(edge, 4, edge, cramped ? 2 : bottomSpace),
+                    child: Composer(
+                      shellKey: _composer,
+                      sendingFlight: _flight?.mine == true ? _flight : null,
+                      clock: _clock,
+                      compact: compact,
+                      fieldKey: _field,
+                      onSend: _send,
+                      fieldHeight: fieldHeight,
+                      tray: attached ? _attachmentTray(s, trayHeight) : null,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _animated(List<(String, Widget)> items) {
+    final seen = _seen;
+    if (seen == null) {
+      final state = readApp(context);
+      if ((state.requests != null || state.chat.conversations != null) && !state.chat.loadingRoom) _seen = {for (final (k, _) in items) k};
+      return [for (final (k, w) in items) Appear(key: ValueKey(k), animate: false, child: w)];
+    }
+    final out = [
+      for (final (k, w) in items)
+        Appear(
+          key: ValueKey(k),
+          animate:
+              !seen.contains(k) &&
+              k != _flight?.messageId &&
+              k != _sentId &&
+              k != _outgoing?.id &&
+              (w is! MessageTile || _delays.containsKey(k) || w.message.mine || w.message.room == 'alerts'),
+          expand: _flight == null && _delays.containsKey(k),
+          delay: _delays[k] ?? Duration.zero,
+          reveal: k != _flight?.messageId
+              ? null
+              : _flight!.mine
+              ? const AlwaysStoppedAnimation<double>(0)
+              : _reveal,
+          child: w,
+        ),
+    ];
+    _seen = {for (final (k, _) in items) k};
+    return out;
+  }
+
+  List<(String, Widget)> _thread(BuildContext context, AppState s, double available) {
+    if (s.chat.loadingRoom) return [];
+    final now = s.now();
+    final reqs = [
+      for (final r in s.requests ?? const <AssistantRequest>[])
+        if (s.chat.roomId == 'chat' && s.chat.more == null && r.source == 'app') r,
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    final out = <(String, Widget)>[];
+    if (s.requests != null && reqs.isEmpty && s.chat.messages.isEmpty) {
+      out.add((
+        'empty',
+        isMac
+            ? ConstrainedBox(
+                constraints: BoxConstraints(minHeight: (available - 24).clamp(0, double.infinity)),
+                child: MacEmpty(
+                  icon: s.chat.alerts ? Symbols.notifications : Symbols.chat_bubble,
+                  title: s.chat.alerts
+                      ? '아직 알림이 없어요'
+                      : s.chat.readOnly
+                      ? '아직 대화 기록이 없어요'
+                      : '${context.assistant.name}에게 말을 걸어 보세요',
+                  detail: s.chat.alerts || s.chat.readOnly ? null : '보낸 말은 ${context.assistant.subject} 받아서 여기에 답해요',
+                ),
+              )
+            : s.chat.readOnly
+            ? const Center(child: Text('아직 대화 기록이 없어요'))
+            : s.chat.alerts
+            ? const Center(child: Text('아직 알림이 없어요'))
+            : const _Hello(),
+      ));
+    }
+    String? day;
+    for (final r in reqs) {
+      final d = kstDay(r.at, now);
+      if (d != day) {
+        out.add(('day-$d', _DayMark(d)));
+        day = d;
+      }
+      out.add(('req-${r.id}', _Bubble(mine: true, text: requestBody(r))));
+      if (r.answer != null) {
+        out.add(('ans-${r.id}', _Bubble(mine: false, text: r.answer!)));
+      } else {
+        out.add(('pending-${r.id}', const _Pending()));
+      }
+    }
+    if (s.chat.more != null) {
+      out.add((
+        'more',
+        Center(
+          child: TextButton(onPressed: s.chat.older, child: Text(s.chat.alerts ? '이전 알림 보기' : '이전 메시지 보기')),
+        ),
+      ));
+    }
+    final messages = _timelineMessages(s.chat.messages);
+    if (_tiles.length > messages.length + 32) {
+      final present = messages.map((m) => m.seq).toSet();
+      _tiles.removeWhere((seq, _) => !present.contains(seq));
+    }
+    void addMessage(ChatMessage m, {bool pending = false}) {
+      final Key key = pending ? ValueKey(m.id) : _tiles.putIfAbsent(m.seq, GlobalKey.new);
+      final flight = m.id == _flight?.messageId ? _flight : null;
+      final tile = MessageTile(
+        m,
+        key: key,
+        bubbleKey: flight?.textTarget,
+        photoAnchor: flight?.photoTarget,
+        fileAnchors: flight == null ? const [] : [for (final doc in flight.docs) doc.target],
+        localPhotos: pending || m.id == _sentId ? _localPhotos : const [],
+        aboveComposer: pending || (!s.chat.alerts && _outgoing == null && m == messages.first),
+      );
+      out.add((m.id, pending ? IgnorePointer(child: tile) : tile));
+    }
+
+    for (final m in messages.reversed) {
+      addMessage(m);
+    }
+    if (_outgoing case final pending?) addMessage(pending, pending: true);
+    // Keep a stable last child for the exit animation, even after the reply arrives.
+    if (!s.chat.alerts && !s.chat.readOnly && s.chat.conversations != null) {
+      out.add((
+        'progress',
+        _flight?.mine == false && _status == null
+            ? const SizedBox.shrink()
+            : ProgressCapsule(_status, anchor: _pill, character: s.chat.roomId == 'chat' && !_away),
+      ));
+    }
+    if (s.chat.chatError != null) out.add(('chat-error', _Bubble(mine: false, text: s.chat.chatError!)));
+    if (s.error != null) out.add(('error', _Bubble(mine: false, text: s.error!)));
+    return out;
+  }
+}
+
+/// The words the owner (or the relaying agent) actually asked, without relay boilerplate.
+String requestBody(AssistantRequest r) {
+  var text = r.text;
+  final sep = text.indexOf('\n---\n');
+  if (sep >= 0) text = text.substring(sep + 5);
+  text = text.replaceFirst(RegExp(r'^\[[^\]]+\]\s*'), '').trim();
+  return text.isEmpty ? r.title : text;
+}
+
+class _Hello extends StatelessWidget {
+  const _Hello();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 120),
+      child: Column(
+        children: [
+          Text(
+            '${context.assistant.name}에게 말을 걸어 보세요',
+            textAlign: TextAlign.center,
+            style: t.titleMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '보낸 말은 ${context.assistant.subject} 받아서 여기에 답해요',
+            textAlign: TextAlign.center,
+            style: t.bodyLarge!.copyWith(color: context.palette.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayMark extends StatelessWidget {
+  const _DayMark(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 10),
+    child: Center(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
+  );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.mine, required this.text});
+  final bool mine;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: EdgeInsets.only(bottom: mine ? 10 : 18, left: mine ? 48 : 0, right: mine ? 0 : 48),
+      child: Column(
+        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          if (mine)
+            Container(
+              padding: ownerInsets,
+              decoration: BoxDecoration(color: p.userBubble, borderRadius: BorderRadius.circular(bubbleRadius)),
+              child: Text(text, style: bubbleStyle(context).copyWith(color: p.userBubbleText)),
+            )
+          else
+            RichMessage(
+              text,
+              style: bubbleStyle(context).copyWith(color: p.text),
+              bubble: p.botBubble,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pending extends StatelessWidget {
+  const _Pending();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 18, left: 4),
+    child: Row(
+      children: [
+        Icon(Symbols.more_horiz, size: 20, color: context.palette.textMuted),
+        const SizedBox(width: 6),
+        Text('${context.assistant.subject} 읽고 있어요', style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+}
+
+class _Footer extends StatelessWidget {
+  const _Footer({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final d = state.dashboard;
+    final text = state.error != null || state.chat.chatError != null
+        ? '${context.assistant.name} 허브 연결 안 됨'
+        : d == null
+        ? '${context.assistant.name} 허브 연결 중'
+        : '${context.assistant.name} 허브 · ${kstTime(d.generatedAt)} 갱신';
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(text, style: t.bodySmall),
+          Icon(Symbols.keyboard_arrow_down, size: 16, color: context.palette.textMuted),
+        ],
+      ),
+    );
+  }
+}
+
+// The composer. The draft survives fold, rotation and restarts; the round button sends it to
+// the assistant's queue and turns into a spinner until the hub answers. A failed send keeps the words.
+class Composer extends StatefulWidget {
+  const Composer({
+    super.key,
+    this.shellKey,
+    required this.compact,
+    this.fieldKey,
+    required this.onSend,
+    this.sendingFlight,
+    this.clock,
+    required this.fieldHeight,
+    this.tray,
+  });
+  final Widget? tray;
+  final double fieldHeight;
+  final GlobalKey? fieldKey, shellKey;
+  final BubbleFlight? sendingFlight;
+  final Animation<double>? clock;
+  final VoidCallback onSend;
+  final bool compact;
+
+  @override
+  State<Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<Composer> with WidgetsBindingObserver {
+  final _focus = FocusNode();
+  final _commands = GlobalKey<CommandBarState>();
+
+  void _queryCommands() {
+    _commands.currentState?.updateQuery(_c.text.contains(LinkedDraft.marker) ? '' : _c.text);
+  }
+
+  Future<void> _chooseCommand(ChatCommand command, bool fromChip) async {
+    final s = readApp(context);
+    if (!s.atHome || s.chat.sending || _importing || DrawerCover.of(context)) return;
+    // Changing a setting from the chip must never send or replace an unrelated
+    // draft, a quoted reply, or its attachments.
+    if (s.chat.attachments.isNotEmpty && !fromChip) return;
+    if (fromChip) {
+      try {
+        await s.chat.sendSetting(command.command);
+        _commands.currentState?.settingSent();
+      } catch (_) {
+        _notice('설정을 보내지 못했어요.');
+      }
+      return;
+    }
+    final text = command.insert ?? command.command;
+    _c.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    s.chat.setDraft(text);
+    _focus.requestFocus();
+    if (command.terminal) {
+      _send(hardware: true);
+    } else {
+      setState(() => _submitted = false);
+    }
+  }
+
+  void _focusChanged() => setState(() => _submitted = false);
+  bool _keyboardUp = false;
+  Size? _window;
+  int _resize = 0;
+  bool _movingIme = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _focus.addListener(_focusChanged);
+    if (_android) {
+      // ignore: deprecated_member_use
+      RawKeyboard.instance.addListener(_readAndroidKeySource);
+      _c.addListener(_rememberCaret);
+      _focus.addListener(_syncHardwareFocus);
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    final view = View.of(context);
+    final visible = view.viewInsets.bottom > 0;
+    // Android can report the old IME inset, then zero, while it moves the
+    // keyboard to the new window. Do not disconnect the editor mid-transfer.
+    if (_window != view.physicalSize && (_keyboardUp || _movingIme) && _focus.hasPrimaryFocus) {
+      final ticket = ++_resize;
+      _movingIme = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || ticket != _resize) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || ticket != _resize) return;
+          _movingIme = false;
+          if (_focus.hasPrimaryFocus && View.of(context).viewInsets.bottom == 0) {
+            _imeHidden(restore: true);
+          }
+        });
+        WidgetsBinding.instance.scheduleFrame();
+      });
+    }
+    _window = view.physicalSize;
+    if (visible) _imeGeneration++;
+    if (_keyboardUp && !visible && !_movingIme && _focus.hasFocus) _imeHidden(restore: false);
+    _keyboardUp = visible;
+  }
+
+  int _imeGeneration = 0;
+  Future<void> _imeHidden({required bool restore}) async {
+    final generation = ++_imeGeneration;
+    if (_android) {
+      try {
+        if (await composerChannel.invokeMethod<bool>('hasPhysicalKeyboard') == true) return;
+      } on MissingPluginException {
+        // No native keyboard detector in a widget test.
+      } on PlatformException {
+        return; // Keep the editor connected if device detection fails.
+      }
+    }
+    if (!mounted || generation != _imeGeneration || _movingIme || !_focus.hasPrimaryFocus || View.of(context).viewInsets.bottom > 0) return;
+    if (restore) {
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    } else {
+      _focus.unfocus();
+    }
+  }
+
+  final _c = LinkedDraft();
+  static _ComposerState? _dropTarget;
+  ValueNotifier<int>? _compose;
+  AppState? _desktopApp;
+  void _shortcut(bool attach) {
+    if (!mounted || _importing || !_c.value.composing.isCollapsed) return;
+    final s = readApp(context);
+    if (s.chat.sending || s.chat.readOnly || s.chat.alerts) return;
+    if (attach) {
+      if (s.chat.attachments.length < 10) _import(picker: true);
+    } else if (s.atHome && _commands.currentState != null && _c.text.isEmpty && s.chat.attachments.isEmpty) {
+      _focus.requestFocus();
+      _insert(s, '/');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _queryCommands();
+      });
+    }
+  }
+
+  void _focusComposer() => _focus.requestFocus();
+
+  static int _serial = 0;
+  final _dropId = ++_serial;
+  bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  TextEditingValue? _caret, _dragStart;
+
+  static const _keyboardChannel = OptionalMethodChannel('modori/composer');
+  // Some IMEs send an Android key event instead of committing a newline.
+  // KeyEvent drops FLAG_SOFT_KEYBOARD and the virtual keyboard device ID.
+  // Read just that metadata before Flutter dispatches the matching KeyEvent.
+  bool _imeKey = false;
+  // ignore: deprecated_member_use
+  void _readAndroidKeySource(RawKeyEvent event) {
+    final data = event.data;
+    // ignore: deprecated_member_use
+    _imeKey = data is RawKeyEventDataAndroid && (data.flags & 0x2 != 0 || data.deviceId == -1);
+  }
+
+  void _syncHardwareFocus() {
+    _keyboardChannel.invokeMethod<void>('editorFocus', _focus.hasPrimaryFocus ? _dropId : -_dropId);
+  }
+
+  void _rememberCaret() {
+    if (_c.selection.isValid) _caret = _c.value;
+  }
+
+  void _setDropTarget(bool active) {
+    if (active == (_dropTarget == this)) return;
+    _dropTarget = active ? this : null;
+    dropChannel.setMethodCallHandler(active ? _receiveDrop : null);
+    dropChannel.invokeMethod<void>('target', active ? _dropId : null);
+  }
+
+  Future<void> _receiveDrop(MethodCall call) async {
+    if (!mounted || call.arguments != _dropId || _dropTarget != this) return;
+    if (ModalRoute.isCurrentOf(context) != true || DrawerCover.of(context)) return;
+    if (call.method == 'start') {
+      _dragStart = _c.selection.isValid ? _c.value : _caret;
+    } else if (call.method == 'drop') {
+      if (_importing || readApp(context).chat.sending) return _notice('전송이나 첨부가 끝나면 다시 시도해 주세요.');
+      await _import(drop: true);
+    }
+  }
+
+  Future<void> _drop(MethodCall call) async {
+    if (!mounted || call.method != 'drop' || ModalRoute.of(context)?.isCurrent != true || DrawerCover.of(context)) return;
+    final s = readApp(context);
+    final paths = List<String>.from(call.arguments);
+    if (s.chat.sending || _importing) return _notice('전송이나 첨부가 끝나면 다시 시도해 주세요.');
+    if (paths.length + s.chat.attachments.length > 10) return _notice('첨부는 한 번에 10개까지 가능해요.');
+    final files = paths.map((path) => LocalAttachment(XFile(path))).toList();
+    final index = _c.insertFiles(files, _c.selection);
+    s.chat.setDraft(_c.plain, linked: _c.text);
+    s.chat.attach(files, at: index);
+    _focus.requestFocus();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _window = View.of(context).physicalSize;
+    _keyboardUp = View.of(context).viewInsets.bottom > 0;
+    final state = readApp(context);
+    if (_android) {
+      _setDropTarget(
+        state.tab == AppTab.chat &&
+            !state.chat.readOnly &&
+            !state.chat.alerts &&
+            ModalRoute.isCurrentOf(context) == true &&
+            !DrawerCover.of(context),
+      );
+    }
+    if (isDesktop) {
+      _desktopApp = state..composerShortcut = _shortcut;
+    }
+    if (isMac && _compose != state.compose) {
+      _compose?.removeListener(_focusComposer);
+      _compose = state.compose..addListener(_focusComposer);
+      _dropTarget = this;
+      composerChannel.setMethodCallHandler(_drop);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_android) {
+      // ignore: deprecated_member_use
+      RawKeyboard.instance.removeListener(_readAndroidKeySource);
+      if (_focus.hasPrimaryFocus) _keyboardChannel.invokeMethod<void>('editorFocus', -_dropId);
+      _setDropTarget(false);
+    }
+    if (_dropTarget == this) {
+      composerChannel.setMethodCallHandler(null);
+      _dropTarget = null;
+    }
+    if (_desktopApp?.composerShortcut == _shortcut) _desktopApp?.composerShortcut = null;
+    _compose?.removeListener(_focusComposer);
+    _focus.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  bool _submitted = false;
+  TextEditingValue? _sentToIme;
+
+  // An Android IME can commit the old composing buffer after the hardware
+  // key was handled. Only reject that echo during the input handoff.
+  TextEditingValue _filterCommit(TextEditingValue old, TextEditingValue next) {
+    final sent = _sentToIme;
+    if (sent == null) return next;
+    if (old.text.isEmpty &&
+        next.text.isNotEmpty &&
+        (next.text == sent.text || (sent.isComposingRangeValid && next.text == sent.composing.textInside(sent.text)))) {
+      return old;
+    }
+    _sentToIme = null;
+    return next;
+  }
+
+  Future<void> _resetIme(TextEditingValue sent) async {
+    _sentToIme = sent;
+    try {
+      await composerChannel.invokeMethod<void>('restartInput');
+    } on MissingPluginException {
+      // No Android input connection in a widget test.
+    } on PlatformException {
+      // The activity may be losing focus. The Dart editor is already empty.
+    } finally {
+      await WidgetsBinding.instance.endOfFrame;
+      if (identical(_sentToIme, sent)) _sentToIme = null;
+    }
+  }
+
+  void _send({bool hardware = false}) {
+    final sent = _c.value;
+    _commands.currentState?.close();
+    if (sent.text.startsWith('/model ') || sent.text.startsWith('/thinking ')) _commands.currentState?.settingSent();
+    _submitted = true;
+    widget.onSend();
+    // Reset composing and selection before a second hardware key can arrive.
+    final chat = readApp(context).chat;
+    if (chat.sending && chat.draft.isEmpty) {
+      _c.sync('', const []);
+      if (_android && hardware && sent.text.isNotEmpty) unawaited(_resetIme(sent));
+    }
+  }
+
+  bool _importing = false;
+
+  void _notice(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _insert(AppState s, String text) {
+    final old = _c.value;
+    final range = old.selection.isValid ? old.selection : TextSelection.collapsed(offset: old.text.length);
+    final next = old.text.replaceRange(range.start, range.end, text);
+    _c.value = _c.formatEditUpdate(
+      old,
+      TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: range.start + text.length),
+      ),
+    );
+    s.chat.setDraft(_c.plain, linked: _c.text);
+    _queryCommands();
+    setState(() {});
+  }
+
+  Future<void> _dictate() async {
+    final s = readApp(context);
+    if (isMac) return;
+    final room = s.chat.roomId;
+    try {
+      final words = await composerChannel.invokeMethod<String>('dictate');
+      if (mounted && room == s.chat.roomId && words != null && words.isNotEmpty) _insert(s, words);
+    } catch (_) {
+      _notice('음성 입력을 시작할 수 없어요.');
+    }
+  }
+
+  Future<void> _import({bool picker = false, bool drop = false, KeyboardInsertedContent? content}) async {
+    if (_importing) return;
+    final s = readApp(context);
+    final room = s.chat.roomId;
+    // Losing window focus during a cross-app drag may invalidate the selection.
+    final original = drop && _dragStart?.text == _c.text ? _dragStart! : _c.value;
+    setState(() => _importing = true);
+    try {
+      final remaining = 10 - s.chat.attachments.length;
+      List<PlatformFile> files;
+      if (picker) {
+        files = await chooseAttachments(context, remaining);
+      } else {
+        try {
+          files = await pastedFiles(remaining, content, drop: drop);
+        } on MissingPluginException {
+          if (content != null || drop) rethrow;
+          files = [];
+        }
+        if (!drop && content == null && files.isEmpty) {
+          final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+          if (mounted && room == s.chat.roomId && text != null && text.isNotEmpty) _insert(s, text);
+          return;
+        }
+      }
+      if (!mounted || room != s.chat.roomId || files.isEmpty) return;
+      if (s.chat.sending) return _notice('전송이 끝나면 다시 첨부해 주세요.');
+      if (files.length + s.chat.attachments.length > 10) return _notice('첨부는 한 번에 10개까지 가능해요.');
+      final index = _c.insertFiles(files, original.text == _c.text ? original.selection : _c.selection);
+      s.chat.setDraft(_c.plain, linked: _c.text);
+      s.chat.attach(files, at: index);
+    } on PlatformException catch (e) {
+      _notice(switch (e.code) {
+        'count' => '첨부는 한 번에 10개까지 가능해요.',
+        'camera_access_denied' || 'camera_access_denied_without_prompt' => '사진을 찍으려면 카메라 권한을 허용해 주세요.',
+        _ => '첨부 파일을 읽을 수 없어요. 권한과 파일 크기를 확인해 주세요.',
+      });
+    } catch (_) {
+      _notice('첨부 파일을 읽을 수 없어요.');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Widget _editor(AppState s) {
+    final p = context.palette;
+    final style = bubbleStyle(context);
+    final editor = Actions(
+      actions: {PasteTextIntent: CallbackAction<PasteTextIntent>(onInvoke: (_) => _import())},
+      child: TextField(
+        key: const ValueKey('draft'),
+        controller: _c,
+        focusNode: _focus,
+        onTapOutside: (down) => afterTap(down, () {
+          if (mounted && _focus.hasPrimaryFocus) _focus.unfocus();
+        }),
+        groupId: _focus,
+        inputFormatters: [if (_android) TextInputFormatter.withFunction(_filterCommit), _c],
+        onChanged: (_) {
+          _submitted = false;
+          _queryCommands();
+          final was = s.chat.draft.trim().isNotEmpty;
+          s.chat.setDraft(_c.plain, linked: _c.text);
+          if (was != s.chat.draft.trim().isNotEmpty) setState(() {});
+        },
+        contentInsertionConfiguration: ContentInsertionConfiguration(
+          allowedMimeTypes: const [
+            'image/png',
+            'image/jpeg',
+            'image/gif',
+            'image/webp',
+            'image/heic',
+            'image/heif',
+            'image/avif',
+            'image/bmp',
+            'application/pdf',
+            'video/mp4',
+            'audio/mpeg',
+            'image/*',
+            '*/*',
+          ],
+          onContentInserted: (content) => _import(content: content),
+        ),
+        contextMenuBuilder: (context, editor) => AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: editor.contextMenuAnchors,
+          buttonItems: [
+            for (final item in editor.contextMenuButtonItems)
+              if (item.type != ContextMenuButtonType.paste) item,
+            ContextMenuButtonItem(
+              type: ContextMenuButtonType.paste,
+              label: '붙여넣기',
+              onPressed: () {
+                editor.hideToolbar();
+                _import();
+              },
+            ),
+          ],
+        ),
+        keyboardType: TextInputType.multiline,
+        textInputAction: TextInputAction.newline,
+        minLines: 1,
+        maxLines: 8,
+        style: style,
+        decoration: InputDecoration(
+          hintText: widget.sendingFlight == null ? '${context.assistant.name}에게 메시지 보내기' : null,
+          hintMaxLines: 1,
+          hintStyle: isMac
+              ? style.copyWith(color: p.textMuted)
+              : Theme.of(context).textTheme.bodyLarge!.copyWith(fontSize: 17, color: p.textMuted),
+          border: InputBorder.none,
+          isCollapsed: true,
+        ),
+      ),
+    );
+    if (!isMac && !_android) return editor;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
+        if (event is KeyDownEvent) _sentToIme = null;
+        final key = event.logicalKey;
+        final enter = key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter;
+        if (enter && _imeKey) {
+          if (event is KeyDownEvent) _insert(s, '\n');
+          return KeyEventResult.handled;
+        }
+        if (_commands.currentState?.handleKey(event) == true) return KeyEventResult.handled;
+        final keys = HardwareKeyboard.instance;
+        if (key == LogicalKeyboardKey.escape) {
+          _focus.unfocus();
+        } else if (key == LogicalKeyboardKey.keyV && (isMac ? keys.isMetaPressed : keys.isControlPressed)) {
+          if (event is KeyDownEvent) _import();
+        } else if (enter) {
+          if (event is KeyRepeatEvent) return KeyEventResult.handled;
+          if (keys.isShiftPressed ||
+              keys.isControlPressed ||
+              (isMac && !s.settings.enterSends ? !keys.isMetaPressed : keys.isMetaPressed)) {
+            _insert(s, '\n');
+          } else if (isMac && _c.value.isComposingRangeValid && !_c.value.composing.isCollapsed) {
+            _c.clearComposing();
+          } else if (_ready(s)) {
+            _send(hardware: true);
+          }
+        } else {
+          return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
+      },
+      child: editor,
+    );
+  }
+
+  bool _ready(AppState s) => (s.chat.draft.trim().isNotEmpty || s.chat.attachments.isNotEmpty) && !s.chat.sending && !_importing;
+
+  Widget _controls(AppState s, Widget? chip, double chipWidth) {
+    final p = context.palette;
+    final size = isMac
+        ? 30.0
+        : widget.compact
+        ? 36.0
+        : 40.0;
+    final ready = _ready(s);
+    return Row(
+      children: [
+        IconButton(
+          tooltip: shortcutHint('파일 첨부', 'U'),
+          onPressed: s.chat.sending || _importing || s.chat.attachments.length >= 10 ? null : () => _import(picker: true),
+          icon: Icon(Symbols.add, size: isMac ? 21 : 26),
+        ),
+        if (chip != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: chipWidth),
+            child: chip,
+          ),
+        const Spacer(),
+        if (_android) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
+        const SizedBox(width: 6),
+        Tooltip(
+          message: isMac ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : '보내기',
+          child: Material(
+            color: isMac && !ready && !s.chat.sending ? p.inputFill : p.send,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: MetaData(
+              metaData: TapImpact.handled,
+              child: InkWell(
+                key: const ValueKey('send'),
+                onTap: ready ? _send : null,
+                child: SizedBox.square(
+                  dimension: size,
+                  child: Center(
+                    child: AnimatedSwitcher(
+                      duration: Motion.of(context, Motion.quick),
+                      child: s.chat.sending && widget.sendingFlight == null
+                          ? SizedBox.square(
+                              key: const ValueKey('sending'),
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
+                            )
+                          : Icon(Symbols.arrow_upward, color: isMac && !ready ? p.textMuted : p.onSend, size: isMac ? 18 : 22),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = readApp(context);
+    final p = context.palette;
+    _c.sync(s.chat.draft, s.chat.sending ? const [] : s.chat.attachments, linked: s.chat.linkedDraft);
+    final controls = isMac
+        ? 34.0
+        : widget.compact
+        ? 38.0
+        : 44.0;
+    final duration = Motion.of(context, const Duration(milliseconds: 210));
+    final style = bubbleStyle(context);
+    final oldHeight = widget.sendingFlight?.composerHeight;
+    final shell = ShapeDecoration(
+      color: isMac ? p.card : p.inputFill,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(isMac ? 14 : 24),
+        // Container adds the shape's inward stroke to its own padding.
+        // Both states reserve 1 px. The extra focus pixel paints outside.
+        side: isMac && _focus.hasFocus
+            ? BorderSide(color: p.link, width: 2, strokeAlign: BorderSide.strokeAlignCenter)
+            : BorderSide(color: p.line),
+      ),
+      shadows: isMac ? null : [BoxShadow(color: p.shadow, blurRadius: 12, offset: const Offset(0, 2))],
+    );
+    Widget card(Widget? chip) => Container(
+      key: widget.shellKey,
+      padding: EdgeInsets.fromLTRB(6, widget.compact ? 3 : 6, 8, widget.compact ? 3 : 6),
+      decoration: oldHeight == null || oldHeight <= controls + (widget.compact ? 8 : 14) || widget.clock == null
+          ? shell
+          : SendingShell(shell, widget.clock!, oldHeight),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.tray case final tray?)
+            Padding(
+              padding: EdgeInsets.only(bottom: widget.compact ? 2 : 6),
+              child: tray,
+            ),
+          LayoutBuilder(
+            builder: (context, box) => ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _c,
+              child: _editor(s),
+              builder: (context, editing, editor) {
+                final available = (box.maxWidth - (isMac ? 90 : 155)).clamp(0.0, double.infinity);
+                final chipWidth = chip == null ? 0.0 : (available * .52).clamp(0.0, 126.0);
+                final left = (isMac ? 42.0 : 48.0) + (chip == null ? 0.0 : chipWidth + 6);
+                final right = isMac ? 42.0 : 99.0;
+                // Keep drafts above the controls even when the keyboard is dismissed.
+                final expanded = _focus.hasFocus || editing.text.isNotEmpty || widget.tray != null;
+                const inset = 12.0;
+                final gap = widget.compact ? 0.0 : 6.0;
+                var target = controls;
+                if (expanded && widget.tray == null) {
+                  final painter = TextPainter(
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                    maxLines: 8,
+                    text: TextSpan(text: editing.text.length > 4096 ? '' : editing.text, style: style),
+                  );
+                  var height = (8 * painter.preferredLineHeight).ceilToDouble().clamp(0.0, widget.fieldHeight);
+                  if (editing.text.length <= 4096) {
+                    painter.layout(maxWidth: (box.maxWidth - 2 * inset).clamp(1.0, double.infinity));
+                    height = painter.height.ceilToDouble().clamp(0.0, height);
+                  }
+                  painter.dispose();
+                  target += height + gap * 2;
+                }
+                // Keep the editor mounted and anchor its controls at the keyboard.
+                // On send the flight takes over immediately, with a stable landing.
+                final time = editing.text.isEmpty && _submitted ? Duration.zero : duration;
+                return TweenAnimationBuilder<Offset>(
+                  duration: time,
+                  curve: Motion.enter,
+                  tween: Tween(end: Offset(expanded ? 1 : 0, target)),
+                  child: editor,
+                  builder: (context, frame, child) {
+                    final t = frame.dx;
+                    final top = widget.tray == null ? gap * t : 0.0;
+                    final height = frame.dy.clamp(controls, controls + widget.fieldHeight + 2 * gap);
+                    return SizedBox(
+                      height: widget.tray == null ? height : null,
+                      child: Stack(
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(left - (left - inset) * t, top, right - (right - inset) * t, (controls + gap) * t),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: widget.tray == null ? (height - top - (controls + gap) * t).clamp(0.0, height) : 0.0,
+                              ),
+                              child: Align(
+                                heightFactor: 1,
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(maxHeight: widget.tray == null ? height : widget.fieldHeight),
+                                  child: RepaintBoundary(key: widget.fieldKey, child: child),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 0,
+                            left: 3 * (1 - t),
+                            right: 2 * (1 - t),
+                            height: controls,
+                            child: _controls(s, chip, chipWidth + (available.clamp(0.0, 126.0) - chipWidth) * t),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    return TextFieldTapRegion(
+      groupId: _focus,
+      child: s.atHome && s.repository is CommandApi
+          ? CommandBar(
+              key: _commands,
+              api: s.repository as CommandApi,
+              focus: _focus,
+              latest: s.chat.messages.firstOrNull?.seq,
+              onSelect: _chooseCommand,
+              builder: card,
+            )
+          : card(null),
+    );
+  }
+}

@@ -1,0 +1,607 @@
+import 'package:modori/features/chat/presentation/character.dart';
+
+import 'profile.dart';
+
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/library/presentation/library.dart';
+
+import '../data/hub_address.dart';
+import 'server_update.dart';
+import 'extensions.dart';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/assistant.dart';
+import 'package:modori/core/product.dart';
+import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/core/ui/format.dart';
+import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/navigation/presentation/navigation_controller.dart';
+import 'package:modori/features/settings/presentation/quota_panel.dart';
+import 'package:modori/features/settings/presentation/settings_controller.dart';
+import 'package:modori/features/settings/presentation/update_banner.dart';
+
+/// Settings: a sheet from the bottom with a search field and grouped rounded cards.
+Future<void> showSettings(BuildContext context) {
+  final app = readApp(context);
+  if (!isMac) app.goHome();
+  return app.container
+      .read(outsideChannelProvider.notifier)
+      .show(
+        () => isMac
+            ? macSheet(context, (_) => const SettingsSheet())
+            : showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                showDragHandle: true,
+                builder: (_) => const FractionallySizedBox(heightFactor: 0.94, child: SettingsSheet()),
+              ),
+      );
+}
+
+typedef _Item = ({String label, Widget row});
+
+class SettingsSheet extends ConsumerStatefulWidget {
+  const SettingsSheet({super.key});
+
+  @override
+  ConsumerState<SettingsSheet> createState() => _SettingsSheetState();
+}
+
+class _SettingsSheetState extends ConsumerState<SettingsSheet> {
+  TextEditingController? _url;
+  Future<String>? _version;
+  String? _probe;
+  String _query = '';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _url ??= TextEditingController(text: readApp(context).serverUrl);
+  }
+
+  @override
+  void dispose() {
+    _url?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final s = readApp(context);
+    setState(() => _probe = '확인 중');
+    final url = hubOrigin(_url!.text);
+    if (url == null) {
+      setState(() => _probe = 'HTTPS · ts.net 주소 필요');
+      return;
+    }
+    try {
+      await s.connectServer(url);
+      if (mounted) setState(() => _probe = '연결됨');
+    } catch (e) {
+      if (mounted) setState(() => _probe = '연결 안 됨');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pref = ref.watch(settingsProvider);
+    ref.watch(overviewProvider);
+    ref.watch(updateProvider);
+
+    final s = readApp(context);
+    final p = context.palette;
+    final t = Theme.of(context).textTheme;
+
+    final muted = t.bodyLarge!.copyWith(color: p.textMuted);
+
+    final ios = Theme.of(context).platform == TargetPlatform.iOS;
+    final up = updateLine(s, context);
+    final product = productName(View.of(context).platformDispatcher.locale);
+    void page(Widget child) {
+      if (isMac) {
+        macSheet(context, (_) => child, width: 620);
+      } else {
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => child));
+      }
+    }
+
+    _Item choice<T>(
+      String label,
+      IconData icon,
+      T value,
+      Map<T, String> values,
+      ValueChanged<T> set, {
+      String? sub,
+      Widget Function(T)? leading,
+    }) => (
+      label: label,
+      row: PopupMenuButton<T>(
+        tooltip: label,
+        initialValue: value,
+        onSelected: set,
+        position: PopupMenuPosition.under,
+        itemBuilder: (_) => [
+          for (final e in values.entries)
+            CheckedPopupMenuItem(
+              value: e.key,
+              checked: value == e.key,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (leading != null) ...[leading(e.key), const SizedBox(width: 8)],
+                  Text(e.value),
+                ],
+              ),
+            ),
+        ],
+        child: _Row(
+          icon: icon,
+          label: label,
+          sub: sub,
+          trailing: Text(values[value] ?? '기본', style: muted),
+          chevron: true,
+        ),
+      ),
+    );
+    final groups = <(String, List<_Item>, String?)>[
+      if (s.repository is ProfileApi)
+        (
+          '비서',
+          [
+            (
+              label: '비서 프로필 캐릭터 사진 이름 호칭 말투 색상',
+              row: _Row(
+                icon: Symbols.face,
+                leading: Character.profile(size: isMac ? 32 : 40),
+                label: '비서 프로필',
+                sub: context.assistant.name,
+                chevron: true,
+                onTap: () => page(const ProfileEditor()),
+              ),
+            ),
+          ],
+          '모든 기기에서 함께 사용해요.',
+        ),
+      (
+        '모양',
+        [
+          (
+            label: '화면 모드 라이트 다크',
+            row: PopupMenuButton<ThemeMode>(
+              tooltip: '화면 모드',
+              position: PopupMenuPosition.under,
+              initialValue: s.settings.themeMode,
+              onSelected: s.settings.setThemeMode,
+              itemBuilder: (_) => [
+                for (final m in ThemeMode.values)
+                  CheckedPopupMenuItem(value: m, checked: m == s.settings.themeMode, child: Text(_modeName(m))),
+              ],
+              child: _Row(
+                icon: Symbols.contrast,
+                label: '화면 모드',
+                trailing: Text(_modeName(s.settings.themeMode), style: muted),
+                chevron: true,
+              ),
+            ),
+          ),
+          choice(
+            '강조색',
+            Symbols.palette,
+            pref.accent?.toARGB32() ?? 0,
+            {...accents, 0: '비서 색상'},
+            s.settings.setAccent,
+            leading: (c) => CircleAvatar(radius: 7, backgroundColor: c == 0 ? context.assistant.color ?? p.accent : Color(c)),
+          ),
+          choice('글자 크기', Symbols.format_size, pref.fontPercent, {
+            for (final v in [90, 100, 110, 120, 130]) v: '$v%',
+          }, s.settings.setFont),
+        ],
+        '이 기기에만 적용돼요.',
+      ),
+      (
+        '대화',
+        [
+          if (s.repository is ProfileApi)
+            choice(
+              '전달 표시',
+              Symbols.mark_chat_read,
+              context.assistant.receiptIcon,
+              receiptStyles,
+              (v) => setReceipt(context, v),
+              sub: '모든 기기',
+              leading: (v) => receiptGlyph(context, v),
+            ),
+          (
+            label: '캐릭터 애니메이션',
+            row: _Row(
+              icon: Symbols.pets,
+              label: '캐릭터 애니메이션',
+              trailing: ValueListenableBuilder(
+                valueListenable: CharacterRuntime.powerSaving,
+                builder: (context, saving, _) {
+                  final reduced = MediaQuery.disableAnimationsOf(context);
+                  return Switch(
+                    value: !reduced && (pref.characterMotion ?? !saving),
+                    onChanged: reduced ? null : s.settings.setCharacterMotion,
+                  );
+                },
+              ),
+            ),
+          ),
+          (
+            label: '보내기 애니메이션',
+            row: _Row(
+              icon: Symbols.animation,
+              label: '보내기 애니메이션',
+              trailing: Switch(value: pref.sendMotion, onChanged: s.settings.setMotion),
+            ),
+          ),
+          if (isMac)
+            choice(
+              'Enter 동작',
+              Symbols.keyboard_return,
+              pref.enterSends,
+              {true: '전송', false: '줄바꿈'},
+              s.settings.setEnter,
+              sub: pref.enterSends ? '⌘Enter로 줄바꿈' : '⌘Enter로 전송',
+            ),
+        ],
+        null,
+      ),
+      if (context.assistant.supports('usage'))
+        (
+          '남은 사용량',
+          [(label: '남은 사용량 잔여량 크레딧 잔액 5시간 주간 Claude 클로드 Codex 코덱스 agy Gemini 제미나이', row: QuotaPanel(key: ValueKey(s.serverUrl)))],
+          null,
+        ),
+      (
+        '알림',
+        [
+          (
+            label: '알림 푸시',
+            row: _Row(
+              icon: ios ? Symbols.notifications_off : Symbols.notifications,
+              label: '채팅과 질문 알림',
+              sub: ios
+                  ? '이 버전은 백그라운드 알림을 지원하지 않아요.'
+                  : s.settings.notifications
+                  ? '알림 피드는 조용히 받습니다.'
+                  : isMac
+                  ? '시스템 설정에서 $product 앱의 알림 권한을 확인해 주세요.'
+                  : '알림이 꺼져 있어요. 안드로이드 알림 권한을 확인해 주세요.',
+              trailing: ios ? null : Switch(value: s.settings.notifications, onChanged: s.settings.setNotifications),
+            ),
+          ),
+          if (!ios)
+            (
+              label: '알림 미리보기 내용',
+              row: _Row(
+                icon: Symbols.visibility,
+                label: '알림 미리보기',
+                sub: '새 알림에 메시지 내용을 표시해요.',
+                trailing: Switch(value: s.settings.preview, onChanged: s.settings.notifications ? s.settings.setPreview : null),
+              ),
+            ),
+        ],
+        null,
+      ),
+      (
+        '채널',
+        [
+          (label: '채널 관리', row: _Row(icon: Symbols.extension, label: '채널 관리', chevron: true, onTap: () => page(const ExtensionsScreen()))),
+          if (canOpenAutomations(context.assistant, s.repository))
+            (
+              label: '$automationTitle 시간 맞춰 계속 지켜보기 예약된 일 일정 감시',
+              row: _Row(
+                icon: Symbols.event,
+                label: automationTitle,
+                chevron: true,
+                onTap: () => page(LibraryScreen(api: s.repository as LibraryApi, memories: false)),
+              ),
+            ),
+        ],
+        null,
+      ),
+      (
+        '허브 연결',
+        [
+          if (s.repository is ServerUpdates) (label: '서버 버전 업데이트 허브', row: const ServerUpdateTile()),
+          (
+            label: '허브 서버 주소',
+            row: _Row(
+              icon: Symbols.dns,
+              label: '허브 서버 주소',
+              below: TextField(
+                key: const ValueKey('server-url'),
+                controller: _url,
+                keyboardType: TextInputType.url,
+                style: t.bodyLarge,
+                onSubmitted: (_) => _check(),
+                onChanged: (_) => setState(() => _probe = '저장 전'),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.only(top: 4),
+                  hintText: AppState.initialServer,
+                  hintStyle: t.bodyMedium!.copyWith(color: p.textMuted),
+                ),
+              ),
+            ),
+          ),
+          (
+            label: '연결 확인',
+            row: _Row(
+              icon: Symbols.wifi_tethering,
+              label: '저장하고 연결 확인',
+              sub: s.dashboard == null ? null : '마지막 갱신 ${kstTime(s.dashboard!.generatedAt)}',
+              onTap: _check,
+              trailing: Text(
+                _probe ??
+                    (s.error != null
+                        ? '연결 오류'
+                        : s.dashboard != null
+                        ? '연결됨'
+                        : '확인 전'),
+                style: muted,
+              ),
+            ),
+          ),
+        ],
+        isMac
+            ? 'Mac에서 Tailscale을 켜 주세요.'
+            : ios
+            ? '허브에 연결하려면 Tailscale 앱에서 같은 네트워크에 연결해 주세요.'
+            : 'Tailscale 안에서만 열려요. 폰의 Tailscale을 "항상 켜기"로 두면 끊김이 줄어요.',
+      ),
+      (
+        '앱 정보',
+        [
+          if (s.installer != null)
+            (
+              label: '$product 앱 정보 현재 버전 빌드',
+              row: _Row(
+                icon: Symbols.info,
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: Image.asset('assets/images/app-icon.png', width: 36, height: 36),
+                ),
+                label: product,
+                trailing: FutureBuilder<String>(
+                  future: _version ??= s.installer!.versionLabel(),
+                  builder: (_, v) => Text(v.data ?? '—', style: muted),
+                ),
+              ),
+            ),
+          (
+            label: '캐시 비우기 이미지',
+            row: _Row(
+              icon: Symbols.cleaning_services,
+              label: '이미지 캐시 비우기',
+              sub: '열어 둔 사진과 작성 중인 첨부는 유지해요.',
+              trailing: Text('${(PaintingBinding.instance.imageCache.currentSizeBytes / 1048576).toStringAsFixed(1)} MB', style: muted),
+              onTap: () {
+                PaintingBinding.instance.imageCache.clear();
+                setState(() {});
+              },
+            ),
+          ),
+          (
+            label: '앱 업데이트 버전',
+            row: _Row(
+              key: const ValueKey('settings-update'),
+              icon: Symbols.system_update,
+              label: up.title,
+              sub: up.sub,
+              onTap: up.onTap,
+              trailing: up.action == null ? null : Text(up.action!, style: muted.copyWith(color: p.link)),
+            ),
+          ),
+        ],
+        null,
+      ),
+    ];
+
+    const order = ['비서', '모양', '대화', '알림', '채널', '남은 사용량', '허브 연결', '앱 정보'];
+    groups.sort((a, b) => order.indexOf(a.$1).compareTo(order.indexOf(b.$1)));
+    final q = _query.trim().toLowerCase();
+    final shown = [
+      for (final (title, items, note) in groups)
+        if (items.any((x) => x.label.toLowerCase().contains(q)))
+          (
+            title,
+            [
+              for (final x in items)
+                if (x.label.toLowerCase().contains(q)) x.row,
+            ],
+            q.isEmpty ? note : null,
+          ),
+    ];
+
+    return Column(
+      children: [
+        if (isMac)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 16, 2),
+            child: Row(
+              children: [
+                Expanded(child: Text('설정', style: t.titleLarge)),
+                FilledButton(key: const ValueKey('settings-done'), onPressed: () => Navigator.of(context).pop(), child: const Text('완료')),
+              ],
+            ),
+          )
+        else
+          SizedBox(
+            height: 52,
+            width: double.infinity,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text('설정', style: t.titleMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w600)),
+                Positioned(
+                  right: 16,
+                  child: Material(
+                    color: p.circle,
+                    shape: StadiumBorder(side: BorderSide(color: p.tabSelectedBorder)),
+                    child: InkWell(
+                      key: const ValueKey('settings-done'),
+                      customBorder: const StadiumBorder(),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        child: Text('완료', style: t.bodyLarge!.copyWith(fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: TextField(
+            key: const ValueKey('settings-search'),
+            onChanged: (v) => setState(() => _query = v),
+            style: t.bodyLarge,
+            decoration: isMac
+                ? macSearch(context, '설정 검색')
+                : InputDecoration(
+                    isDense: true,
+                    hintText: '설정 검색',
+                    hintStyle: muted,
+                    prefixIcon: Icon(Symbols.search, color: p.textMuted),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: p.tabSelectedBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: p.text),
+                    ),
+                  ),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+            children: [
+              if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 40),
+                  child: Text("'$q'에 맞는 설정이 없어요", textAlign: TextAlign.center, style: muted),
+                ),
+              for (final (title, rows, note) in shown) ...[
+                Padding(
+                  padding: isMac ? const EdgeInsets.fromLTRB(4, 16, 4, 6) : const EdgeInsets.fromLTRB(16, 26, 16, 10),
+                  child: Text(title, style: t.bodyMedium!.copyWith(color: p.textMuted)),
+                ),
+                _Group(rows: rows),
+                if (note != null)
+                  Padding(
+                    padding: isMac ? const EdgeInsets.fromLTRB(4, 6, 4, 0) : const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Text(note, style: t.bodySmall),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _modeName(ThemeMode m) => switch (m) {
+    ThemeMode.system => '시스템',
+    ThemeMode.light => '라이트',
+    ThemeMode.dark => '다크',
+  };
+}
+
+// Grouped card: rows are separate tiles with a hairline gap, rounded only at the group's ends.
+class _Group extends StatelessWidget {
+  const _Group({required this.rows});
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final fill = Theme.of(context).brightness == Brightness.dark ? p.inputFill : p.card;
+    final big = Radius.circular(isMac ? 12 : 24), small = Radius.circular(isMac ? 0 : 4);
+    return Column(
+      children: [
+        for (var i = 0; i < rows.length; i++)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 2),
+            child: Material(
+              color: fill,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: BorderRadius.vertical(top: i == 0 ? big : small, bottom: i == rows.length - 1 ? big : small),
+              child: rows[i],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    super.key,
+    this.leading,
+    required this.icon,
+    required this.label,
+    this.sub,
+    this.trailing,
+    this.below,
+    this.onTap,
+    this.chevron = false,
+  });
+  final Widget? leading;
+  final IconData icon;
+  final String label;
+  final String? sub;
+  final Widget? trailing;
+  final Widget? below;
+  final VoidCallback? onTap;
+  final bool chevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final t = Theme.of(context).textTheme;
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: isMac ? 44 : 64),
+      child: Padding(
+        padding: isMac ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8) : const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Row(
+          children: [
+            leading ?? Icon(icon, size: isMac ? 18 : 24, color: p.text),
+            SizedBox(width: isMac ? 10 : 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: isMac ? t.bodyLarge : t.bodyLarge!.copyWith(fontSize: 17)),
+                  if (sub != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(sub!, style: t.bodySmall),
+                    ),
+                  ?below,
+                ],
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            if (chevron) Icon(Symbols.chevron_right, size: 20, color: p.textMuted),
+          ],
+        ),
+      ),
+    );
+    return onTap == null ? content : InkWell(onTap: onTap, child: content);
+  }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/remaining" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center_vertical" android:paddingHorizontal="6dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView style="@style/QuotaText" android:id="@+id/heading_name" android:text="남은 사용량" android:gravity="start" android:layout_weight="1.45"/>
+        <TextView style="@style/QuotaText" android:id="@+id/heading_five" android:text="5시간" />
+        <TextView style="@style/QuotaText" android:id="@+id/heading_week" android:text="주간" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView style="@style/QuotaText" android:id="@+id/claude_name" android:text="Claude" android:gravity="start" android:layout_weight="1.45"/>
+        <TextView style="@style/QuotaText" android:id="@+id/claude_five" android:text="—" />
+        <TextView style="@style/QuotaText" android:id="@+id/claude_week" android:text="—" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView style="@style/QuotaText" android:id="@+id/codex_name" android:text="Codex" android:gravity="start" android:layout_weight="1.45"/>
+        <TextView style="@style/QuotaText" android:id="@+id/codex_five" android:text="—" />
+        <TextView style="@style/QuotaText" android:id="@+id/codex_week" android:text="—" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+        <TextView style="@style/QuotaText" android:id="@+id/agy_name" android:text="agy · Gemini" android:gravity="start" android:layout_weight="1.45"/>
+        <TextView style="@style/QuotaText" android:id="@+id/agy_five" android:text="—" />
+        <TextView style="@style/QuotaText" android:id="@+id/agy_week" android:text="—" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,16 @@
+.DS_Store
+hub/node_modules/
+*.sqlite
+*.sqlite-*
+app/test/failures/
+*.jks
+*.keystore
+key.properties
+google-services.json
+*.apk
+.env*
+
+fcm-service-account.json
+
+/dist/
+/target/

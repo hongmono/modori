@@ -1,0 +1,12 @@
+[
+  {"type":"heading","text":"이번 주 작업"},
+  {"type":"text","text":"**3건**을 마쳤어요. 남은 항목을 확인해 주세요."},
+  {"type":"key_value","key":"남은 작업","value":"1건"},
+  {"type":"progress","label":"진행률","value":75},
+  {"type":"divider"},
+  {"type":"table","columns":["요일","완료","메모"],"align":["left","right","left"],"rows":[["월",2,"초안 검토와 표지 수정"],["화",1,"자막 정리"]]},
+  {"type":"bar_chart","title":"완료 수","labels":["월","화","수"],"values":[2,1,0],"unit":"건"},
+  {"type":"line_chart","title":"누적 진행률","labels":["월","화","수"],"values":[50,75,75],"unit":"%"},
+  {"type":"checklist","items":[{"text":"자막 정리","done":true},{"text":"최종 검토","done":false}]},
+  {"type":"buttons","key":"weekly-review","options":["검토할게","나중에"]}
+]

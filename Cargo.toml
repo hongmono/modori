@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["crates/modori-protocol", "crates/modori-hub", "crates/modori-core"]
+
+[workspace.dependencies]
+modori-protocol = { path = "crates/modori-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

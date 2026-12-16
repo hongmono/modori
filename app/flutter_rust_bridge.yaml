@@ -1,0 +1,5 @@
+rust_root: ../crates/modori-core
+rust_input: crate::api
+dart_output: lib/core/generated
+web: false
+type_64bit_int: true

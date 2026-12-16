@@ -1,0 +1,101 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:file_picker/file_picker.dart';
+part 'conversations.freezed.dart';
+part 'conversations.g.dart';
+
+typedef Json = Map<String, dynamic>;
+Object? _status(Map json, String key) => json['typing'] == true ? json[key] ?? '메시지 확인 중' : null;
+bool _forum(String? kind) => kind == 'forum';
+bool _delivered(Object? at) => at != null;
+Object _readChannels(Map json, String key) {
+  if (json[key] is List) return json[key];
+  // Older hubs only return rooms. Keep posts grouped during a server rollback.
+  final rooms = List<Json>.from(json['rooms']);
+  final forums = rooms.map((r) => r['forum']).whereType<String>().toSet();
+  final roots = {
+    for (final r in rooms)
+      if (r['forum'] == null) r['id'] as String: r['title'] as String,
+  };
+  return [
+    for (final id in {...roots.keys, ...forums}) {'id': id, 'title': roots[id] ?? id, 'kind': forums.contains(id) ? 'forum' : 'chat'},
+  ];
+}
+
+@Freezed(toJson: false)
+abstract class Room with _$Room {
+  const Room._();
+  const factory Room({
+    required String id,
+    required String title,
+    required String? forum,
+    required String? version,
+    required List<String> tags,
+    @Default(false) bool readOnly,
+    @Default(0) int activity,
+    @JsonKey(readValue: _status) required String? status,
+    @Default(0) int lastReply,
+    required int? readSeq,
+    @Default(0) int unreadCount,
+  }) = _Room;
+  factory Room.fromJson(Map<String, dynamic> json) => _$RoomFromJson(json);
+  bool get typing => status != null;
+}
+
+@Freezed(toJson: false)
+abstract class Channel with _$Channel {
+  const factory Channel(String id, String title, {@JsonKey(name: 'kind', fromJson: _forum) required bool isForum}) = _Channel;
+  factory Channel.fromJson(Map<String, dynamic> json) => _$ChannelFromJson(json);
+}
+
+@Freezed(toJson: false)
+abstract class RoomDirectory with _$RoomDirectory {
+  const factory RoomDirectory(List<Room> rooms, @JsonKey(readValue: _readChannels) List<Channel> channels) = _RoomDirectory;
+  factory RoomDirectory.fromJson(Map<String, dynamic> json) => _$RoomDirectoryFromJson(json);
+}
+
+@Freezed(toJson: false)
+abstract class ChatMessage with _$ChatMessage {
+  const ChatMessage._();
+  const factory ChatMessage({
+    required int seq,
+    required String id,
+    @JsonKey(name: 'channelId') required String room,
+    required String text,
+    required String author,
+    @JsonKey(name: 'timestamp') required DateTime at,
+    @JsonKey(name: 'deliveredAt', fromJson: _delivered) required bool delivered,
+    @Default(false) bool edited,
+    @Default(false) bool closed,
+    required Json? question,
+    required Json? login,
+    required String? answer,
+    required String? replyTo,
+    required String? replyPreview,
+    @Default([]) List<String> ownerReactions,
+    required List<String> reactions,
+    @JsonKey(name: 'attachments') required List<Json> files,
+    @Default([]) List<Json> blocks,
+    @Default([]) List<Json> htmlCards,
+  }) = _ChatMessage;
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => _$ChatMessageFromJson(json);
+  bool get mine => author == 'owner';
+  String get preview => text.isNotEmpty ? text : files.firstOrNull?['filename'] ?? '첨부 파일';
+}
+
+typedef MessagePage = ({List<ChatMessage> messages, int? more});
+
+abstract interface class Conversations {
+  Future<RoomDirectory> directory();
+  Future<MessagePage> messages(String room, {int? before});
+  Future<void> action(String room, String command, Json data, {List<PlatformFile> files = const []});
+}
+
+/// Reuse a rendered room only for a matching directory revision.
+abstract interface class RecentRooms {
+  MessagePage? cachedMessages(String room, String version);
+  Future<MessagePage> latestMessages(String room, String version);
+}
+
+abstract interface class OwnerReads {
+  Future<void> markRead(String room, int seq);
+}

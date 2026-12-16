@@ -1,0 +1,461 @@
+//! Memory and schedules are plain files in the assistant's working folder, so
+//! Claude Code, Codex and omo all read and write them the same way. An owner
+//! installation that registers its own `library` keeps using its provider.
+use super::*;
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, TimeZone, Weekday};
+use serde::Deserialize;
+
+const LIMIT: u64 = 1048576;
+const HOUR: i64 = 3_600_000;
+const SKILL: &str = "assistant-extension";
+const SKILL_FILES: [(&str, &str); 3] = [
+    (
+        "SKILL.md",
+        include_str!("../../../skills/assistant-extension/SKILL.md"),
+    ),
+    (
+        "references/extensions.md",
+        include_str!("../../../docs/extensions.md"),
+    ),
+    (
+        "examples/ledger.json",
+        include_str!("../../../hub/examples/ledger.json"),
+    ),
+];
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Repeat {
+    Daily,
+    Weekdays,
+    Weekly,
+    Monthly,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Entry {
+    id: String,
+    title: String,
+    prompt: String,
+    at: String,
+    repeat: Option<Repeat>,
+    every_minutes: Option<i64>,
+    room: Option<String>,
+    #[serde(default = "enabled")]
+    enabled: bool,
+}
+fn enabled() -> bool {
+    true
+}
+pub(super) struct Schedule {
+    entry: Entry,
+    first: NaiveDateTime,
+}
+
+/// A wall-clock time skipped by a daylight saving change runs one hour later.
+fn instant(time: NaiveDateTime) -> Option<i64> {
+    Local
+        .from_local_datetime(&time)
+        .earliest()
+        .or_else(|| {
+            Local
+                .from_local_datetime(&(time + chrono::Duration::hours(1)))
+                .earliest()
+        })
+        .map(|t| t.timestamp_millis())
+}
+fn month_end(day: NaiveDate) -> u32 {
+    (28..=31)
+        .rev()
+        .find(|d| day.with_day(*d).is_some())
+        .unwrap_or(28)
+}
+impl Schedule {
+    fn parse(value: &V) -> Result<Self, &'static str> {
+        let entry: Entry = serde_json::from_value(value.clone()).map_err(|_| "알 수 없는 형식")?;
+        if !valid_id(&entry.id) {
+            return Err("id는 영문·숫자·-·_·. 100자 이하");
+        }
+        if entry.title.trim().is_empty() || entry.prompt.trim().is_empty() {
+            return Err("title과 prompt가 필요");
+        }
+        if entry.prompt.len() > 32768 || entry.title.encode_utf16().count() > 120 {
+            return Err("title 또는 prompt가 너무 김");
+        }
+        if entry.room.as_deref().is_some_and(|r| !valid_id(r)) {
+            return Err("room이 잘못됨");
+        }
+        if entry.repeat.is_some() && entry.every_minutes.is_some() {
+            return Err("repeat와 everyMinutes는 함께 쓸 수 없음");
+        }
+        if entry
+            .every_minutes
+            .is_some_and(|m| !(1..=525600).contains(&m))
+        {
+            return Err("everyMinutes는 1~525600");
+        }
+        let first = DateTime::parse_from_rfc3339(&entry.at)
+            .map(|t| t.with_timezone(&Local).naive_local())
+            .or_else(|_| NaiveDateTime::parse_from_str(&entry.at, "%Y-%m-%dT%H:%M:%S"))
+            .or_else(|_| NaiveDateTime::parse_from_str(&entry.at, "%Y-%m-%dT%H:%M"))
+            .map_err(|_| "at은 2026-01-31T07:00 형식")?;
+        instant(first).ok_or("at이 잘못됨")?;
+        Ok(Self { entry, first })
+    }
+    fn next_after(&self, after: i64) -> Option<i64> {
+        let first = instant(self.first)?;
+        if first > after {
+            return Some(first);
+        }
+        if let Some(minutes) = self.entry.every_minutes {
+            let step = minutes * 60_000;
+            return Some(first + ((after - first) / step + 1) * step);
+        }
+        let repeat = self.entry.repeat?;
+        let start = Local
+            .timestamp_millis_opt(after)
+            .earliest()?
+            .date_naive()
+            .max(self.first.date());
+        (0..400)
+            .filter_map(|i| start.checked_add_days(Days::new(i)))
+            .filter(|day| match repeat {
+                Repeat::Daily => true,
+                Repeat::Weekdays => !matches!(day.weekday(), Weekday::Sat | Weekday::Sun),
+                Repeat::Weekly => day.weekday() == self.first.weekday(),
+                Repeat::Monthly => day.day() == self.first.day().min(month_end(*day)),
+            })
+            .filter_map(|day| instant(day.and_time(self.first.time())))
+            .find(|at| *at > after)
+    }
+    fn signature(&self) -> String {
+        let e = &self.entry;
+        format!("{}|{:?}|{:?}", e.at, e.repeat, e.every_minutes)
+    }
+    /// A new one-off reminder may already be due when a long turn finishes.
+    fn baseline(&self, now: i64) -> i64 {
+        match instant(self.first) {
+            Some(first) if first > now - HOUR => first - 1,
+            _ => now,
+        }
+    }
+    fn source(&self) -> String {
+        match (self.entry.repeat, self.entry.every_minutes) {
+            (Some(Repeat::Daily), _) => "매일".into(),
+            (Some(Repeat::Weekdays), _) => "평일마다".into(),
+            (Some(Repeat::Weekly), _) => "매주".into(),
+            (Some(Repeat::Monthly), _) => "매달".into(),
+            (None, Some(m)) if m % 60 == 0 => format!("{}시간마다", m / 60),
+            (None, Some(m)) => format!("{m}분마다"),
+            (None, None) => "한 번".into(),
+        }
+    }
+}
+
+fn read_text(path: &Path) -> Result<Option<String>> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() && meta.len() <= LIMIT => Ok(Some(fs::read_to_string(path)?)),
+        Ok(_) => Err(anyhow!("not a readable file")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+/// One bad entry must not stop the others. Problems are reported in the chat.
+pub(super) fn load(c: &Config) -> (Vec<Schedule>, Vec<String>) {
+    let broken = |text: &str| (vec![], vec![text.to_owned()]);
+    let text = match read_text(&c.workspace().join("schedules.json")) {
+        Ok(Some(text)) => text,
+        Ok(None) => return (vec![], vec![]),
+        Err(_) => return broken("파일을 읽을 수 없음"),
+    };
+    let Ok(V::Array(rows)) = serde_json::from_str::<V>(&text) else {
+        return broken("JSON 배열이 아님");
+    };
+    let (mut valid, mut problems) = (Vec::<Schedule>::new(), vec![]);
+    for (i, row) in rows.iter().enumerate() {
+        match Schedule::parse(row) {
+            Ok(e) if valid.iter().any(|v| v.entry.id == e.entry.id) => {
+                problems.push(format!("{}: id가 겹침", e.entry.id))
+            }
+            Ok(e) => valid.push(e),
+            Err(why) => {
+                let id = row["id"].as_str().filter(|v| valid_id(v));
+                problems.push(format!(
+                    "{}: {why}",
+                    id.map_or(format!("{}번째 항목", i + 1), str::to_owned)
+                ))
+            }
+        }
+    }
+    (valid, problems)
+}
+fn upcoming(list: &[Schedule]) -> Vec<V> {
+    let time = ms();
+    let mut rows: Vec<_> = list
+        .iter()
+        .filter(|e| e.entry.enabled)
+        .filter_map(|e| Some((e.next_after(time)?, e)))
+        .collect();
+    rows.sort_by_key(|(at, _)| *at);
+    rows.iter()
+        .filter_map(|(at, e)| {
+            let at = DateTime::from_timestamp_millis(*at)?.to_rfc3339_opts(SecondsFormat::Millis, true);
+            Some(json!({"kind":if e.entry.repeat.is_none() && e.entry.every_minutes.is_none() {"reminder"} else {"schedule"},
+                "id":e.entry.id,"title":e.entry.title,"at":at,"source":e.source(),
+                "note":e.entry.prompt.chars().take(240).collect::<String>()}))
+        })
+        .collect()
+}
+/// Lets an engine check a file it has just written.
+pub(super) fn cli(c: &Config) {
+    let (list, problems) = load(c);
+    println!("{}", json!({"items":upcoming(&list),"problems":problems}));
+}
+
+pub(super) fn prepare(c: &Config) -> Result<()> {
+    let root = c.workspace();
+    for dir in ["memory", "screens"] {
+        fs::create_dir_all(root.join(dir))?;
+    }
+    // Codex and omo discover .agents, Claude Code discovers .claude. This one
+    // skill folder follows the hub version. The user's other skills are not touched.
+    for dir in [".agents", ".claude"] {
+        for (name, text) in SKILL_FILES {
+            let path = root.join(dir).join("skills").join(SKILL).join(name);
+            if fs::read_to_string(&path).ok().as_deref() != Some(text) {
+                atomic(&path, text.as_bytes())?;
+            }
+        }
+    }
+    Ok(())
+}
+pub(super) fn guide(c: &Config) -> String {
+    let root = c.workspace();
+    let path = |name: &str| root.join(name).display().to_string();
+    format!(
+        "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.
+Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
+Screens and extensions: follow {}.",
+        path("memory"),
+        path("schedules.json"),
+        root.join(".agents/skills")
+            .join(SKILL)
+            .join("SKILL.md")
+            .display()
+    )
+}
+
+fn memory_name(name: &str) -> bool {
+    name.len() <= 240
+        && name.ends_with(".md")
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
+}
+impl Store {
+    pub(super) fn builtin_library(&self) -> bool {
+        !self.c.dev
+            && self.controls_provider().is_none()
+            && !self.c.extensions.iter().any(|e| e["id"] == "library")
+    }
+    pub(super) fn library(&self, route: &str, q: &V) -> Result<V> {
+        Ok(match route {
+            "schedules" => {
+                let (list, problems) = load(&self.c);
+                if list.is_empty() && !problems.is_empty() {
+                    return Err(fail(503, "invalid schedules"));
+                }
+                json!({"items":upcoming(&list)})
+            }
+            "memory" => self
+                .memory(s(&q["file"]))
+                .ok_or_else(|| fail(404, "not found"))?,
+            _ => {
+                let needle = s(&q["q"]).trim().to_lowercase();
+                let mut names: Vec<_> = fs::read_dir(self.c.workspace().join("memory"))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .collect();
+                names.sort();
+                let rows: Vec<_> = names
+                    .iter()
+                    .filter_map(|name| {
+                        let doc = self.memory(name)?;
+                        let text = s(&doc["body"])
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let found = text.to_lowercase().find(&needle);
+                        if found.is_none() && !name.to_lowercase().contains(&needle) {
+                            return None;
+                        }
+                        // Lowercasing can change byte offsets. Count characters instead.
+                        let hit = found.map_or(0, |i| text.to_lowercase()[..i].chars().count());
+                        let start = hit.saturating_sub(32);
+                        let part: String = text.chars().skip(start).take(132).collect();
+                        let lead = if start > 0 { "…" } else { "" };
+                        Some(json!({"file":name,"title":doc["title"],"snippet":format!("{lead}{part}")}))
+                    })
+                    .collect();
+                json!({"items":rows})
+            }
+        })
+    }
+    fn memory(&self, file: &str) -> Option<V> {
+        if !memory_name(file) {
+            return None;
+        }
+        let dir = self.c.workspace().join("memory");
+        if !dir.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+        let raw = read_text(&dir.join(file)).ok()??;
+        let body = regex::Regex::new(r"(?s)<!--.*?(?:-->|$)")
+            .ok()?
+            .replace_all(&raw, "")
+            .trim()
+            .to_owned();
+        let title = body
+            .lines()
+            .find_map(|l| l.strip_prefix("# "))
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(file.trim_end_matches(".md"));
+        Some(json!({"file":file,"title":title,"body":body}))
+    }
+    /// Emit each due entry once. Time missed while the computer was off is
+    /// caught up with a single run, never with one run per missed occurrence.
+    pub(super) fn run_schedules(&self, time: i64) -> Result<bool> {
+        if !self.builtin_library() {
+            return Ok(false);
+        }
+        let (list, problems) = load(&self.c);
+        let known = self.scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='schedule_runs'",
+            [],
+        )? != 0;
+        // A half-written or invalid file must not forget what already ran.
+        if list.is_empty() && (!known || !problems.is_empty()) {
+            return Ok(false);
+        }
+        let mut fired = false;
+        self.transactionally(|| {
+            self.execute_batch("CREATE TABLE IF NOT EXISTS schedule_runs(id TEXT PRIMARY KEY, signature TEXT NOT NULL, after INTEGER NOT NULL)")?;
+            let active: Vec<_> = list.iter().filter(|e| e.entry.enabled).collect();
+            for e in &active {
+                let entry = &e.entry;
+                let signature = e.signature();
+                let saved: Option<i64> = self
+                    .query_row(
+                        "SELECT after FROM schedule_runs WHERE id=? AND signature=?",
+                        [&entry.id, &signature],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let mut after = saved.unwrap_or_else(|| e.baseline(time));
+                if let Some(due) = e.next_after(after).filter(|due| *due <= time) {
+                    let room = entry.room.as_deref().unwrap_or("chat");
+                    let open = self.scalar("SELECT count(*) FROM rooms WHERE id=?", [room])? != 0
+                        && !self.c.transcript(room);
+                    self.emit(
+                        "engine",
+                        json!({"kind":"schedule","scheduleId":entry.id,"title":entry.title,
+                            "channelId":if open {room} else {"chat"},"text":entry.prompt,
+                            "scheduledFor":DateTime::from_timestamp_millis(due).map(|t| t.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                            "timestamp":now(),"wake":true}),
+                    )?;
+                    after = time;
+                    fired = true;
+                } else if saved.is_some() {
+                    continue;
+                }
+                self.execute(
+                    "INSERT OR REPLACE INTO schedule_runs VALUES(?,?,?)",
+                    params![entry.id, signature, after],
+                )?;
+            }
+            if problems.is_empty() {
+                for row in self.rows("SELECT id FROM schedule_runs", [])? {
+                    if !active.iter().any(|e| row["id"] == e.entry.id) {
+                        self.execute("DELETE FROM schedule_runs WHERE id=?", [s(&row["id"])])?;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(fired)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn at(text: &str) -> i64 {
+        instant(NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M").unwrap()).unwrap()
+    }
+    fn entry(extra: V) -> Result<Schedule, &'static str> {
+        let mut row = json!({"id":"a","title":"t","prompt":"p","at":"2026-01-31T07:00"});
+        merge(&mut row, extra);
+        Schedule::parse(&row)
+    }
+    #[test]
+    fn repeats_follow_the_local_calendar() {
+        for (extra, after, next) in [
+            (json!({}), "2026-01-01T00:00", Some("2026-01-31T07:00")),
+            (json!({}), "2026-01-31T07:00", None),
+            (
+                json!({"repeat":"daily"}),
+                "2026-03-01T07:00",
+                Some("2026-03-02T07:00"),
+            ),
+            (
+                json!({"repeat":"daily"}),
+                "2026-03-01T06:59",
+                Some("2026-03-01T07:00"),
+            ),
+            // 2026-01-31 is a Saturday.
+            (
+                json!({"repeat":"weekdays"}),
+                "2026-01-31T07:00",
+                Some("2026-02-02T07:00"),
+            ),
+            (
+                json!({"repeat":"weekly"}),
+                "2026-01-31T07:00",
+                Some("2026-02-07T07:00"),
+            ),
+            (
+                json!({"repeat":"monthly"}),
+                "2026-01-31T07:00",
+                Some("2026-02-28T07:00"),
+            ),
+            (
+                json!({"everyMinutes":45}),
+                "2026-01-31T07:00",
+                Some("2026-01-31T07:45"),
+            ),
+        ] {
+            assert_eq!(
+                entry(extra.clone()).unwrap().next_after(at(after)),
+                next.map(at),
+                "{extra} {after}"
+            );
+        }
+    }
+    #[test]
+    fn invalid_entries_are_rejected() {
+        for extra in [
+            json!({"at":"tomorrow"}),
+            json!({"id":"../x"}),
+            json!({"prompt":" "}),
+            json!({"repeat":"yearly"}),
+            json!({"everyMinutes":0}),
+            json!({"repeat":"daily","everyMinutes":5}),
+            json!({"command":"rm"}),
+        ] {
+            assert!(entry(extra.clone()).is_err(), "{extra}")
+        }
+        assert!(entry(json!({"at":"2026-01-31T07:00:00+09:00"})).is_ok());
+    }
+}

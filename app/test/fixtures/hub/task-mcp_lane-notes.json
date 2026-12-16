@@ -1,0 +1,16 @@
+{
+  "id": "mcp:lane-notes",
+  "title": "메모 정리 스크립트",
+  "state": "active",
+  "needsInput": false,
+  "link": null,
+  "lastActivityAt": null,
+  "check": {
+    "state": "none",
+    "passed": 0,
+    "total": 0
+  },
+  "runIn": null,
+  "checks": [],
+  "activity": []
+}
