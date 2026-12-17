@@ -23,6 +23,7 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/surface.dart';
@@ -70,6 +71,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   String? _probe;
   String _query = '';
 
+  EngineChoices? _engines;
+  bool _choosing = false;
+  String? _engineProblem;
+
   /// What the phone says about its registration with the relay. See PushRelay.state.
   String? _relay;
   Timer? _relayAgain;
@@ -106,6 +111,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   void initState() {
     super.initState();
     unawaited(_checkRelay());
+    unawaited(_loadEngines());
   }
 
   @override
@@ -133,9 +139,90 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       await s.connectServer(url);
       if (mounted) setState(() => _probe = '연결됨');
       unawaited(_checkRelay());
+      unawaited(_loadEngines());
     } catch (e) {
       if (mounted) setState(() => _probe = '연결 안 됨');
     }
+  }
+
+  Future<void> _loadEngines() async {
+    final api = readApp(context).repository;
+    if (api is! EnginesApi) return;
+    try {
+      final choices = await (api as EnginesApi).engines();
+      if (mounted && api == readApp(context).repository) setState(() => _engines = choices);
+    } on Object {
+      // An unreachable hub keeps what was shown.
+    }
+  }
+
+  Future<void> _chooseEngine(EngineChoice choice) async {
+    final api = readApp(context).repository as EnginesApi;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ModoriDialog(
+        title: Text('${choice.name}로 바꿀까요?'),
+        content: Text(
+          [
+            if (choice.signedIn == false) '허브 컴퓨터에서 ${choice.name}에 로그인되어 있지 않은 것 같아요. 먼저 로그인해 주세요.',
+            '최근 대화를 전해 주고 이어서 답해요. 연결한 도구와 권한은 AI마다 따로 설정되어 있어서, 되던 일이 안 될 수 있어요.',
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('바꾸기')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _choosing = true);
+    String? problem;
+    try {
+      await api.chooseEngine(choice.id);
+    } catch (_) {
+      problem = 'AI를 바꾸지 못했어요. 허브 연결을 확인해 주세요.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _choosing = false;
+      _engineProblem = problem;
+    });
+    await _loadEngines();
+  }
+
+  Widget _engineRow(EngineChoices choices, TextStyle muted) {
+    final current = choices.engines.where((e) => e.id == choices.current).firstOrNull;
+    return PopupMenuButton<EngineChoice>(
+      key: const ValueKey('settings-engine'),
+      tooltip: '대화에 쓰는 AI',
+      enabled: !_choosing,
+      position: PopupMenuPosition.under,
+      onSelected: (choice) {
+        if (choice.id != choices.current) _chooseEngine(choice);
+      },
+      itemBuilder: (_) => [
+        for (final e in choices.engines)
+          CheckedPopupMenuItem(
+            value: e,
+            enabled: e.installed,
+            checked: e.id == choices.current,
+            child: Text(
+              !e.installed
+                  ? '${e.name} · 설치 안 됨'
+                  : e.signedIn == false
+                  ? '${e.name} · 로그인 필요'
+                  : e.name,
+            ),
+          ),
+      ],
+      child: _Row(
+        icon: Symbols.smart_toy,
+        label: '대화에 쓰는 AI',
+        sub: _engineProblem ?? (current?.signedIn == false ? '허브 컴퓨터에서 로그인해 주세요.' : null),
+        trailing: Text(current?.name ?? '', style: muted),
+        chevron: true,
+      ),
+    );
   }
 
   @override
@@ -217,6 +304,12 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             ),
           ],
           '모든 기기에서 함께 사용해요.',
+        ),
+      if (_engines case final choices?)
+        (
+          '연결된 AI',
+          [(label: '대화에 쓰는 AI 엔진 Claude 클로드 Codex 코덱스 omo', row: _engineRow(choices, muted))],
+          '대화와 기억은 그대로 이어져요. 하던 일이 있으면 마친 뒤에 바뀌어요.',
         ),
       (
         '모양',

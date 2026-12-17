@@ -163,6 +163,7 @@ async fn handler(State(ep): State<Endpoint>, Query(q): Query<V>, req: Request) -
             | "/v1/extensions"
             | "/v1/commands"
             | "/v1/engine"
+            | "/v1/engines"
             | "/v1/sessions"
             | "/v1/schedules"
             | "/v1/memory"
@@ -407,9 +408,12 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
             ["sessions"] if !engine && h.direct_activity() => {
                 return Ok(Json(h.activity("sessions").await?).into_response());
             }
+            ["engines"] if !engine && !c.dev => {
+                return Ok(Json(engine::choices(c).await).into_response());
+            }
             ["service"] if engine => {
                 let mut info = json!({
-                    "version":update::VERSION,"port":c.port,"engine":setting("ENGINE").or_else(|| c.settings["engine"].as_str().map(str::to_owned))
+                    "version":update::VERSION,"port":c.port,"engine":c.engine()
                 });
                 with_push(&h, &mut info).await;
                 return Ok(Json(info).into_response());
@@ -491,6 +495,13 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         } else {
             (V::Null, vec![])
         };
+    if post && !engine && route == ["engines"] {
+        check(files.is_empty(), 400)?;
+        fields(&body, "engine")?;
+        let h = h.clone();
+        tokio::task::spawn_blocking(move || engine::choose(&h.c, s(&body["engine"]))).await??;
+        return Ok(Json(json!({"ok":true})).into_response());
+    }
     if post && !engine && route == ["character"] {
         check(!c.dev && files.is_empty(), 400)?;
         let handle = h.clone();

@@ -63,7 +63,7 @@ fn hub(engine: &str, funnel: &str) -> Hub {
         script(
             &bin.join(name),
             &format!(
-                "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' \"$@\" > '{out}/argv.tmp'\nmv '{out}/argv.tmp' '{out}/argv'\necho '{{\"result\":\"ok\",\"session_id\":\"s\"}}'\n"
+                "#!/bin/sh\nread -r line\nprintf '%s\\n' \"$@\" > '{out}/argv.tmp'\nmv '{out}/argv.tmp' '{out}/argv'\necho '{{\"type\":\"result\",\"result\":\"ok\",\"session_id\":\"s\"}}'\ncat >/dev/null\n"
             ),
         );
     }
@@ -253,7 +253,11 @@ fn planted_hooks_and_mcp_servers_do_not_run_in_claude() {
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(b"Reply OK.").unwrap();
+        let message =
+            serde_json::json!({"type":"user","message":{"role":"user","content":"Reply OK."}});
+        let mut input = child.stdin.take().unwrap();
+        writeln!(input, "{message}").unwrap();
+        drop(input);
         child.wait().unwrap();
         fs::read_dir(&mark).unwrap().count()
     };

@@ -1,0 +1,94 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
+
+const _pairs = {')': '(', ']': '[', '}': '{'};
+
+/// Web addresses in plain text. Sentence punctuation after an address and a
+/// bracket that closes one opened before it belong to the text around it.
+List<TextRange> webLinks(String text) {
+  final found = <TextRange>[];
+  for (final match in RegExp(r'https?://[^\s<>]+', caseSensitive: false).allMatches(text)) {
+    final open = <String>[];
+    var end = match.start;
+    for (; end < match.end; end++) {
+      final char = text[end];
+      if (_pairs.containsValue(char)) open.add(char);
+      if (_pairs[char] case final opener?) {
+        if (open.isEmpty || open.last != opener) break;
+        open.removeLast();
+      }
+    }
+    while (text[end - 1] == '.' || text[end - 1] == ',') {
+      end--;
+    }
+    if (Uri.tryParse(text.substring(match.start, end))?.host.isNotEmpty ?? false) found.add(TextRange(start: match.start, end: end));
+  }
+  return found;
+}
+
+/// Text exactly as written, with its web addresses underlined and tappable.
+class LinkedText extends StatefulWidget {
+  const LinkedText(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle style;
+  @override
+  State<LinkedText> createState() => _LinkedTextState();
+}
+
+class _LinkedTextState extends State<LinkedText> {
+  var _links = <(TextRange, TapGestureRecognizer)>[];
+
+  void _find() => _links = [
+    for (final range in webLinks(widget.text))
+      (range, TapGestureRecognizer()..onTap = () => openLink(range.textInside(widget.text))),
+  ];
+
+  void _release() {
+    for (final (_, tap) in _links) {
+      tap.dispose();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  @override
+  void didUpdateWidget(LinkedText old) {
+    super.didUpdateWidget(old);
+    if (old.text == widget.text) return;
+    _release();
+    _find();
+  }
+
+  @override
+  void dispose() {
+    _release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.text;
+    if (_links.isEmpty) return Text(text, style: widget.style);
+    var at = 0;
+    final spans = <TextSpan>[];
+    for (final (range, tap) in _links) {
+      if (range.start > at) spans.add(TextSpan(text: text.substring(at, range.start)));
+      spans.add(
+        TextSpan(
+          text: range.textInside(text),
+          style: TextStyle(decoration: TextDecoration.underline, decorationColor: widget.style.color),
+          recognizer: tap,
+        ),
+      );
+      at = range.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    return Text.rich(TextSpan(children: spans), style: widget.style);
+  }
+}

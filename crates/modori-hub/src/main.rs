@@ -19,6 +19,7 @@ mod files;
 mod http;
 mod input;
 mod library;
+mod live;
 mod looks;
 mod peer;
 mod plugin;
@@ -26,6 +27,7 @@ mod posts;
 mod profile;
 mod programs;
 mod push;
+mod room;
 mod screens;
 mod setup;
 mod spaces;
@@ -174,6 +176,8 @@ struct Config {
     port: u16,
     profile: AssistantProfile,
     settings: V,
+    file: PathBuf,
+    engine: Arc<Mutex<String>>,
     channels: Vec<V>,
     extensions: Vec<V>,
 }
@@ -219,6 +223,7 @@ impl Config {
                 &mut extensions,
             )?;
         }
+        let engine = setting("ENGINE").unwrap_or_else(|| s(&settings["engine"]).to_owned());
         let config = Self {
             db,
             dir,
@@ -228,6 +233,8 @@ impl Config {
             port,
             profile,
             settings,
+            file,
+            engine: Arc::new(Mutex::new(engine)),
             channels,
             extensions,
         };
@@ -500,7 +507,8 @@ struct Hub {
     c: Arc<Config>,
     wake: tokio::sync::watch::Sender<u64>,
     writes: Arc<tokio::sync::RwLock<()>>,
-    running: Arc<std::sync::atomic::AtomicBool>,
+    /// Channels with work in progress.
+    running: Arc<std::sync::atomic::AtomicUsize>,
     tailnet: Arc<tailnet::Tailnet>,
 }
 impl Hub {

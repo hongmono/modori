@@ -13,6 +13,7 @@ import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, messageGap, ownerIndent, ownerInsets;
 import 'package:modori/features/chat/presentation/files.dart';
+import 'package:modori/features/chat/presentation/linked_text.dart';
 import 'package:modori/features/chat/presentation/login_field.dart';
 import 'package:modori/features/chat/presentation/message_menu.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
@@ -279,7 +280,7 @@ class _MessageTileState extends State<MessageTile> {
               key: _anchor,
               padding: ownerInsets,
               decoration: BoxDecoration(color: p.userBubble, borderRadius: BorderRadius.circular(bubbleRadius)),
-              child: Text(m.text, style: style.copyWith(color: p.userBubbleText)),
+              child: LinkedText(m.text, style: style.copyWith(color: p.userBubbleText)),
             ),
           )
         else
@@ -290,12 +291,6 @@ class _MessageTileState extends State<MessageTile> {
             app: s,
             server: s.serverUrl,
             style: style.copyWith(color: p.text),
-          ),
-      if (m.mine)
-        for (final link in RegExp(r'https?://[^\s<>]+').allMatches(m.text))
-          TextButton(
-            onPressed: () => openLink(link[0]),
-            child: Text(link[0]!, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
       if (!native && (m.question != null || m.login != null)) Padding(padding: const EdgeInsets.only(top: 12), child: answerCard()),
       if (m.reactions.isNotEmpty) Text(m.reactions.join('  ')),

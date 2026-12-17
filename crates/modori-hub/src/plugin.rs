@@ -287,10 +287,8 @@ impl Store {
                 }
                 Ok(json!({"commands":commands}))
             }
-            ["engine"] => Ok(
-                json!({"provider":setting("ENGINE").or_else(||self.c.settings["engine"].as_str().map(String::from)),
-                "model":null,"thinking":null,"actualModel":null,"at":null}),
-            ),
+            ["engine"] => Ok(json!({"provider":self.c.engine(),
+                "model":null,"thinking":null,"actualModel":null,"at":null})),
             ["requests"] => Ok(json!({"requests":self.rpc("requests",V::Null)?})),
             ["push"] if self.c.dev => Ok(json!({"enabled":false})),
             ["push"] => self.push_info(),

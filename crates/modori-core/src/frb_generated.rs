@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 349195630;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1517875624;
 
 // Section: executor
 
@@ -433,6 +433,63 @@ fn wire__crate__api__Hub_character_impl(
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::api::Hub::character(&*api_that_guard, api_body).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__Hub_choose_engine_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Hub_choose_engine",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Hub>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::Hub::choose_engine(&*api_that_guard, api_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2383,19 +2440,20 @@ impl SseDecode for crate::api::Resource {
         return match inner {
             0 => crate::api::Resource::Commands,
             1 => crate::api::Resource::Engine,
-            2 => crate::api::Resource::Health,
-            3 => crate::api::Resource::Profile,
-            4 => crate::api::Resource::Capabilities,
-            5 => crate::api::Resource::Watchers,
-            6 => crate::api::Resource::Dashboard,
-            7 => crate::api::Resource::Requests,
-            8 => crate::api::Resource::Directory,
-            9 => crate::api::Resource::Tasks,
-            10 => crate::api::Resource::Sessions,
-            11 => crate::api::Resource::Spaces,
-            12 => crate::api::Resource::Schedules,
-            13 => crate::api::Resource::Usage,
-            14 => crate::api::Resource::Latest,
+            2 => crate::api::Resource::Engines,
+            3 => crate::api::Resource::Health,
+            4 => crate::api::Resource::Profile,
+            5 => crate::api::Resource::Capabilities,
+            6 => crate::api::Resource::Watchers,
+            7 => crate::api::Resource::Dashboard,
+            8 => crate::api::Resource::Requests,
+            9 => crate::api::Resource::Directory,
+            10 => crate::api::Resource::Tasks,
+            11 => crate::api::Resource::Sessions,
+            12 => crate::api::Resource::Spaces,
+            13 => crate::api::Resource::Schedules,
+            14 => crate::api::Resource::Usage,
+            15 => crate::api::Resource::Latest,
             _ => unreachable!("Invalid variant for Resource: {}", inner),
         };
     }
@@ -2455,35 +2513,36 @@ fn pde_ffi_dispatcher_primary_impl(
         3 => wire__crate__api__Feed_next_event_impl(port, ptr, rust_vec_len, data_len),
         5 => wire__crate__api__Hub_action_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__Hub_character_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__Hub_delete_extension_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__Hub_download_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__Hub_fetch_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__Hub_html_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__Hub_hub_update_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__Hub_library_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__Hub_mark_read_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__Hub_messages_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__Hub_order_extensions_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__Hub_save_navigation_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__Hub_screen_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__Hub_screen_action_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__Hub_send_request_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__Hub_set_extension_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__Hub_space_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__Hub_subscribe_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__Hub_task_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__Hub_update_channel_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__Hub_update_profile_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__Hub_update_watcher_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__Hub_upload_avatar_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__Hub_upload_icon_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__Store_open_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__Store_put_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__Store_snapshot_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__attachment_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__check_rive_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__open_attachment_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__verify_release_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__Hub_choose_engine_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__Hub_delete_extension_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__Hub_download_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__Hub_fetch_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__Hub_html_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__Hub_hub_update_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__Hub_library_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__Hub_mark_read_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__Hub_messages_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__Hub_order_extensions_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__Hub_save_navigation_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__Hub_screen_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__Hub_screen_action_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__Hub_send_request_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__Hub_set_extension_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__Hub_space_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__Hub_subscribe_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__Hub_task_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__Hub_update_channel_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__Hub_update_profile_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__Hub_update_watcher_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__Hub_upload_avatar_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__Hub_upload_icon_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__Store_open_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__Store_put_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__Store_snapshot_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__attachment_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__check_rive_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__open_attachment_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__verify_release_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2498,8 +2557,8 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         4 => wire__crate__api__Feed_stop_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__Hub_cached_messages_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__Hub_close_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__Store_connect_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__Hub_close_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__Store_connect_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2572,19 +2631,20 @@ impl flutter_rust_bridge::IntoDart for crate::api::Resource {
         match self {
             Self::Commands => 0.into_dart(),
             Self::Engine => 1.into_dart(),
-            Self::Health => 2.into_dart(),
-            Self::Profile => 3.into_dart(),
-            Self::Capabilities => 4.into_dart(),
-            Self::Watchers => 5.into_dart(),
-            Self::Dashboard => 6.into_dart(),
-            Self::Requests => 7.into_dart(),
-            Self::Directory => 8.into_dart(),
-            Self::Tasks => 9.into_dart(),
-            Self::Sessions => 10.into_dart(),
-            Self::Spaces => 11.into_dart(),
-            Self::Schedules => 12.into_dart(),
-            Self::Usage => 13.into_dart(),
-            Self::Latest => 14.into_dart(),
+            Self::Engines => 2.into_dart(),
+            Self::Health => 3.into_dart(),
+            Self::Profile => 4.into_dart(),
+            Self::Capabilities => 5.into_dart(),
+            Self::Watchers => 6.into_dart(),
+            Self::Dashboard => 7.into_dart(),
+            Self::Requests => 8.into_dart(),
+            Self::Directory => 9.into_dart(),
+            Self::Tasks => 10.into_dart(),
+            Self::Sessions => 11.into_dart(),
+            Self::Spaces => 12.into_dart(),
+            Self::Schedules => 13.into_dart(),
+            Self::Usage => 14.into_dart(),
+            Self::Latest => 15.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2840,19 +2900,20 @@ impl SseEncode for crate::api::Resource {
             match self {
                 crate::api::Resource::Commands => 0,
                 crate::api::Resource::Engine => 1,
-                crate::api::Resource::Health => 2,
-                crate::api::Resource::Profile => 3,
-                crate::api::Resource::Capabilities => 4,
-                crate::api::Resource::Watchers => 5,
-                crate::api::Resource::Dashboard => 6,
-                crate::api::Resource::Requests => 7,
-                crate::api::Resource::Directory => 8,
-                crate::api::Resource::Tasks => 9,
-                crate::api::Resource::Sessions => 10,
-                crate::api::Resource::Spaces => 11,
-                crate::api::Resource::Schedules => 12,
-                crate::api::Resource::Usage => 13,
-                crate::api::Resource::Latest => 14,
+                crate::api::Resource::Engines => 2,
+                crate::api::Resource::Health => 3,
+                crate::api::Resource::Profile => 4,
+                crate::api::Resource::Capabilities => 5,
+                crate::api::Resource::Watchers => 6,
+                crate::api::Resource::Dashboard => 7,
+                crate::api::Resource::Requests => 8,
+                crate::api::Resource::Directory => 9,
+                crate::api::Resource::Tasks => 10,
+                crate::api::Resource::Sessions => 11,
+                crate::api::Resource::Spaces => 12,
+                crate::api::Resource::Schedules => 13,
+                crate::api::Resource::Usage => 14,
+                crate::api::Resource::Latest => 15,
                 _ => {
                     unimplemented!("");
                 }

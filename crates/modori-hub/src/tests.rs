@@ -17,6 +17,8 @@ pub(crate) fn fixture() -> (tempfile::TempDir, Store) {
     let c = Config {
         db: dir.join("hub.sqlite"),
         socket: dir.join("engine.sock"),
+        file: dir.join("settings.json"),
+        engine: Default::default(),
         dir,
         owner: USER.into(),
         dev: false,
@@ -81,6 +83,29 @@ pub(crate) async fn req(h: &Hub, path: &str, user: &str, app: bool, body: Option
     let code = resp.status().as_u16();
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     (code, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+#[tokio::test]
+async fn only_the_owner_changes_an_engine_that_the_hub_runs() {
+    let (tmp, st) = fixture();
+    let h = hub(st);
+    let choose = || Some(json!({"engine":"claude"}));
+    for (user, app, code) in [
+        ("foreign", true, 401),
+        (USER, false, 403),
+        (USER, true, 409),
+    ] {
+        assert_eq!(req(&h, "engines", user, app, choose()).await.0, code);
+    }
+    // An engine outside this hub is never replaced from the app.
+    *h.c.engine.lock().unwrap() = "external".into();
+    assert_eq!(req(&h, "engines", USER, true, choose()).await.0, 409);
+    assert!(!tmp.path().join("settings.json").exists());
+    for body in [
+        json!({"engine":"custom"}),
+        json!({"engine":"claude","executable":"/bin/sh"}),
+    ] {
+        assert_eq!(req(&h, "engines", USER, true, Some(body)).await.0, 400);
+    }
 }
 #[tokio::test]
 async fn authentication_and_no_implicit_extensions() {

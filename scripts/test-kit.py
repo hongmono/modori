@@ -59,6 +59,9 @@ elif name in ("launchctl","systemctl"):
             cmd=[str(root/".local/bin/@SLUG@"),"serve"]
         p=subprocess.Popen(cmd,env={"PATH":os.environ["PATH"],"HOME":str(root)},stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         pid.write_text(str(p.pid))
+elif {"--input-format","app-server","rpc"}&set(args):
+    # A CLI from before this protocol. The hub has to fall back to one process per request.
+    sys.exit("unknown option")
 else:
     prompt=sys.stdin.read()
     assert "Aster" in prompt and "channelId" in prompt
@@ -332,6 +335,273 @@ def desktop():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
                 except ProcessLookupError: pass
 
+# Speaks the protocol each CLI uses while it stays running.
+fake=r'''
+import json, os, pathlib, sys
+args=sys.argv[1:]
+name=pathlib.Path(sys.argv[0]).name
+root=pathlib.Path.home()
+if args==["auth","status"]: print(json.dumps({"loggedIn":True,"email":"private@example.invalid"})); sys.exit()
+if args==["login","status"]: print("Not logged in",file=sys.stderr); sys.exit(1)
+def log(**v):
+    with (root/"runs").open("a") as f: f.write(json.dumps({"name":name,"pid":os.getpid(),"args":args,**v})+"\n")
+def out(v): print(json.dumps(v),flush=True)
+def read():
+    line=sys.stdin.readline()
+    if not line: sys.exit()
+    return json.loads(line)
+state={"session":None,"turn":0,"n":0}
+if name=="claude":
+    assert args[:2]==["-p","--input-format"] and "--tools" not in args
+    assert args[args.index("--permission-mode")+1]=="bypassPermissions"
+    if "--resume" in args and (root/"forgot").exists():
+        (root/"forgot").unlink(); read()
+        out({"type":"result","is_error":True,"errors":["No conversation found with session ID: x"]}); sys.exit(1)
+elif name=="codex": assert args==["app-server"]
+else: assert args[:5]==["--mode","rpc","--permission-preset","full-access","--session-id"] and args[5]
+def message():
+    # The next thing the user said, as text. Protocol traffic is answered on the way.
+    while True:
+        v=read()
+        if name=="claude":
+            assert v["type"]=="user"
+            out({"type":"command_lifecycle","state":"started","command_uuid":v["uuid"]})
+            out({"type":"system","subtype":"init","session_id":"claude1"})
+            return v["message"]["content"]
+        if name=="codex":
+            m=v.get("method")
+            if m=="initialize": out({"id":v["id"],"result":{}})
+            elif m in ("thread/start","thread/resume"):
+                assert v["params"]["sandbox"]=="danger-full-access" and "approvalPolicy" not in v["params"]
+                state["session"]=m; out({"id":v["id"],"result":{"thread":{"id":"codex1"}}})
+            elif m=="turn/start":
+                state["turn"]+=1
+                out({"id":v["id"],"result":{"turn":{"id":str(state["turn"])}}})
+                return v["params"]["input"][0]["text"]
+            elif m=="turn/steer":
+                assert v["params"]["expectedTurnId"]==str(state["turn"])
+                out({"id":v["id"],"result":{}}); return v["params"]["input"][0]["text"]
+            else: assert m=="initialized",v
+        if name=="omo":
+            if v["type"]=="set_client_info": out({"type":"response","id":v["id"],"success":True}); continue
+            assert v["type"]=="prompt"
+            out({"type":"response","id":v["id"],"success":True,"data":{"disposition":"started"}})
+            return v["message"]
+def permit(command):
+    state["n"]+=1; key=state["n"]
+    if name=="claude":
+        out({"type":"control_request","request_id":str(key),"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":command},"tool_use_id":str(key)}})
+        v=read()["response"]; assert v["request_id"]==str(key)
+        return v["response"]["behavior"]=="allow" and v["response"]["updatedInput"]=={"command":command}
+    if name=="codex":
+        out({"id":key,"method":"item/commandExecution/requestApproval","params":{"threadId":"codex1","itemId":"i","command":command}})
+        v=read(); assert v["id"]==key
+        return v["result"]["decision"]=="accept"
+    out({"type":"extension_ui_request","id":str(key),"method":"select","toolCallId":"c","permissionRequest":{"permission":"bash","target":{"kind":"command","values":[command]}}})
+    v=read(); assert v["uiRequestId"]==str(key)
+    return v["value"]=="Allow once"
+def reply(text,error=None):
+    if name=="claude": out({"type":"result","result":error or text,"is_error":bool(error),"session_id":"claude1"})
+    elif name=="codex":
+        out({"method":"item/completed","params":{"threadId":"codex1","item":{"type":"agentMessage","text":text}}})
+        out({"method":"turn/completed","params":{"threadId":"codex1","turn":{"id":str(state["turn"]),"status":"failed" if error else "completed","error":{"message":error}}}})
+    else:
+        out({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":text}],"stopReason":"error" if error else "stop","errorMessage":error}})
+        out({"type":"agent_settled"})
+while True:
+    prompt=message()
+    log(prompt=prompt)
+    said=prompt.split("Event: ")[1]
+    if "LIMIT" in said: reply("","usage limit")
+    elif "CRASH" in said: sys.exit(1)
+    elif "PERMIT WORDS" in said:
+        assert not permit("touch secret.txt")
+        reply("told "+json.loads(message().split("Event: ")[1])["text"])
+    elif "PERMIT" in said: reply("allowed" if permit("touch secret.txt") else "refused")
+    elif "SLOW" in said:
+        more=message(); log(prompt=more)
+        assert "while you were working" in more
+        reply("both "+json.loads(more.split("Event: ")[1])["text"])
+    else: reply(name+" answer")
+'''
+
+def switching():
+    # The owner changes the engine in the app. The conversation goes with it.
+    with tempfile.TemporaryDirectory(dir="/tmp",prefix="modori-") as name:
+        home=Path(name)
+        tools=home/".local/bin"
+        tools.mkdir(parents=True)
+        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,"claude":fake,"codex":fake}.items():
+            (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
+            (tools/tool).chmod(0o700)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1",0))
+            port=probe.getsockname()[1]
+        assert port not in (17861,17862)
+        env=dict(HOME=name,PATH=str(tools)+":/usr/bin:/bin",MODORI_PORT=str(port))
+        def call(path,body=None):
+            conn=HTTPConnection("127.0.0.1",port,timeout=15)
+            try:
+                conn.request("POST" if body else "GET","/v1/"+path,json.dumps(body) if body else None,{"Tailscale-User-Login":"owner@example.invalid","X-Modori-App":"1"})
+                r=conn.getresponse()
+                return r.status,json.loads(r.read() or "null")
+            finally: conn.close()
+        runs=lambda:[json.loads(x) for x in (home/"runs").read_text().splitlines()] if (home/"runs").exists() else []
+        def send(text,engine,answer=None):
+            count=len(runs())
+            assert call("rooms/chat/send",{"text":text})[0]==200
+            for _ in range(400):
+                last=call("rooms/chat/messages")[1]["messages"][0]
+                if len(runs())>count and last["author"]=="engine" and last["text"].endswith(answer or engine+" answer"): break
+                time.sleep(.025)
+            else: raise AssertionError("no answer")
+            # The handover is recorded just before the answer is posted.
+            run=runs()[-1]
+            assert run["name"]==engine and len(runs())==count+1
+            return run
+        record="continuing a conversation"
+        try:
+            subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
+            state=call("engines")[1]
+            assert state["current"]=="claude" and state["changeable"]
+            assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None)]
+            assert "private" not in json.dumps(state)
+            first=send("alpha","claude")
+            assert record not in first["prompt"] and "--resume" not in first["args"]
+            pid=first["pid"]
+            assert call("engines",{"engine":"omo"})[0]==409
+            assert call("engines",{"engine":"codex"})[0]==200
+            assert json.loads((home/".local/share"/slug/"settings.json").read_text())["engine"]=="codex"
+            assert call("engine")[1]["provider"]=="codex"
+            second=send("beta","codex")
+            before=second["prompt"].split("Now: ")[0]
+            assert record in before and '"text":"alpha"' in before and "claude answer" in before and "beta" not in before
+            assert record not in send("gamma","codex")["prompt"]
+            assert call("engines",{"engine":"claude"})[0]==200
+            third=send("delta","claude")
+            before=third["prompt"].split("Now: ")[0]
+            assert third["args"][-2:]==["--resume","claude1"] and third["pid"]!=pid
+            assert all(x in before for x in ("beta","gamma","codex answer")) and '"text":"alpha"' not in before and "delta" not in before
+            assert record not in send("last","claude")["prompt"]
+            # An engine at its limit answers nothing. The next one still hears it.
+            assert call("engines",{"engine":"codex"})[0]==200
+            send("LIMIT one","codex","usage limit")
+            assert call("engines",{"engine":"claude"})[0]==200
+            assert "LIMIT one" in send("after","claude")["prompt"].split("Now: ")[0]
+            assert record not in send("calm","claude")["prompt"]
+            history=home/".local/share"/slug/"workspace/history/chat.jsonl"
+            assert history.stat().st_mode&0o077==0
+            print(platform.system(),"engine choice and conversation handover passed")
+        finally:
+            if (home/"pid").exists():
+                try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
+                except ProcessLookupError: pass
+
+def living(engine):
+    # The CLI stays running: it hears messages while it works and asks for permissions in the chat.
+    with tempfile.TemporaryDirectory(dir="/tmp",prefix="modori-") as name:
+        home=Path(name)
+        tools=home/".local/bin"
+        tools.mkdir(parents=True)
+        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,engine:fake}.items():
+            (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
+            (tools/tool).chmod(0o700)
+        data=home/".local/share"/slug
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1",0))
+            port=probe.getsockname()[1]
+        assert port not in (17861,17862)
+        env=dict(HOME=name,PATH=str(tools)+":/usr/bin:/bin",MODORI_PORT=str(port))
+        def call(path,body=None):
+            conn=HTTPConnection("127.0.0.1",port,timeout=15)
+            try:
+                conn.request("POST" if body else "GET","/v1/"+path,json.dumps(body) if body else None,{"Tailscale-User-Login":"owner@example.invalid","X-Modori-App":"1"})
+                r=conn.getresponse()
+                assert r.status==200,(path,r.status)
+                return json.loads(r.read() or "null")
+            finally: conn.close()
+        def until(method,what,seconds=10):
+            for _ in range(seconds*40):
+                if value:=method(): return value
+                time.sleep(.025)
+            raise AssertionError(engine+": "+what+" "+str([m.get("text") for m in page()[:4]]))
+        runs=lambda:[json.loads(x) for x in (home/"runs").read_text().splitlines()]
+        page=lambda room="chat":call(f"rooms/{room}/messages")["messages"]
+        say=lambda text,room="chat":call(f"rooms/{room}/send",{"text":text})
+        def heard(text,room="chat"):
+            def found():
+                m=page(room)[0]
+                return m if m["author"]=="engine" and text in m["text"] else None
+            return until(found,text)
+        question=lambda:until(lambda:page()[0] if page()[0].get("question") and not page()[0].get("closed") else None,"question")
+        def restart():
+            for action in ("stop","start"): subprocess.run([binary,"hub",action,"--json"],env=env,check=True,capture_output=True,timeout=40)
+        try:
+            subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
+            say("one"); heard(engine+" answer")
+            say("two"); until(lambda:len(runs())==2,"second run"); heard(engine+" answer")
+            assert len({r["pid"] for r in runs()})==1
+            # A message sent during the work reaches it at once.
+            say("SLOW"); until(lambda:len(runs())==3,"slow run")
+            say("extra"); heard("both extra")
+            # The owner decides on a permission with a button.
+            for index,answer in ((0,"allowed"),(1,"refused")):
+                say("PERMIT")
+                q=question()
+                assert q["question"]["options"]==["허락","거절"] and not q["question"]["other"] and "touch secret.txt" in q["text"]
+                # A local program can send an event. It is no approval, and waits for its own turn.
+                subprocess.run([tools/slug,"event",json.dumps({"kind":"button","channelId":"chat","messageId":q["id"],"key":q["question"]["key"],"label":"허락"})],env=env,capture_output=True)
+                time.sleep(.3)
+                assert page()[0]["id"]==q["id"] and not page()[0].get("closed")
+                call("rooms/chat/answer",{"messageId":q["id"],"indices":[index]})
+                until(lambda:any(m["text"]==answer for m in page()[:3]),answer)
+                heard(engine+" answer")
+            assert len({r["pid"] for r in runs()})==1
+            # An answer in words refuses it and reaches the engine.
+            say("PERMIT WORDS")
+            call("rooms/chat/answer",{"messageId":question()["id"],"text":"use b.txt"})
+            heard("told use b.txt")
+            assert len({r["pid"] for r in runs()})==1
+            # A crash is reported and not repeated. The conversation goes on in a new process.
+            count=len(runs())
+            say("CRASH"); heard("끝까지 되지"); time.sleep(1)
+            assert len(runs())==count+1
+            say("after"); heard(engine+" answer")
+            assert len({r["pid"] for r in runs()})==2
+            if engine=="claude": assert runs()[-1]["args"][-2:]==["--resume","claude1"]
+            if engine=="omo": assert len({r["args"][5] for r in runs()})==1
+            # Nobody answers: the hub stops and starts in between.
+            say("PERMIT"); q=question()
+            restart()
+            heard("서버가 다시 시작됐어요")
+            call("rooms/chat/answer",{"messageId":q["id"],"indices":[0]})
+            heard("이미 끝났어요")
+            count=len(runs())
+            settings=json.loads((data/"settings.json").read_text())
+            # Without an answer it is refused, and an idle CLI is closed.
+            (data/"settings.json").write_text(json.dumps({**settings,"permissionMinutes":.02,"idleMinutes":0}))
+            restart()
+            say("PERMIT"); heard("refused")
+            asked=[m for m in page() if m.get("question")][0]
+            assert asked["closed"] and "거절로 처리" in asked["text"]
+            def gone():
+                try: os.kill(runs()[-1]["pid"],0)
+                except ProcessLookupError: return True
+            until(gone,"idle close")
+            if engine=="claude":
+                (home/"forgot").touch()
+                say("fresh"); heard("claude answer")
+                assert "--resume" not in runs()[-1]["args"] and '"text":"one"' in runs()[-1]["prompt"]
+            until(lambda:json.loads((data/"engine.work").read_text())["started"]==[],"finished work")
+            print(platform.system(),engine,"live messages, permissions, crash and restart passed")
+        finally:
+            if (home/"pid").exists():
+                try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
+                except ProcessLookupError: pass
+
 desktop()
+switching()
+for adapter in ["claude","codex","omo"]:
+    living(adapter)
 for adapter in ["claude","codex","omo","custom"]:
     check(adapter)

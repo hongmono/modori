@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart' show composerChannel;
 import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/chat/presentation/linked_text.dart';
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -739,7 +740,7 @@ void main() {
       setSize(tester, size);
       await tester.pumpAndSettle();
       final bubble = tester.getRect(
-        find.byWidgetPredicate((w) => w is Container && w.child is Text && (w.child as Text).data == owner['text']),
+        find.byWidgetPredicate((w) => w is Container && w.child is LinkedText && (w.child as LinkedText).text == owner['text']),
       );
       final badge = tester.getRect(paw);
       expect(badge.overlaps(bubble), isTrue);

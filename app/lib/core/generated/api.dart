@@ -56,6 +56,8 @@ abstract class Hub implements RustOpaqueInterface {
 
   Future<String> character({String? body});
 
+  Future<void> chooseEngine({required String id});
+
   void close();
 
   Future<void> deleteExtension({required String id, required bool deleted});
@@ -128,6 +130,7 @@ abstract class Store implements RustOpaqueInterface {
 enum Resource {
   commands,
   engine,
+  engines,
   health,
   profile,
   capabilities,

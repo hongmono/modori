@@ -405,15 +405,14 @@ impl Store {
             }
             Deliver::Assistant | Deliver::Talk => {
                 // An engine outside the hub keeps its own place in the list.
-                let done = (!engine::external(&self.c))
-                    .then(|| fs::read_to_string(self.c.dir.join("engine.cursor")).ok())
-                    .flatten()
-                    .and_then(|v| v.trim().parse::<i64>().ok());
+                let sent = self.programs.get(&plan.id).map_or(0, |p| p.sent);
+                let busy =
+                    !engine::external(&self.c) && engine::finished(&self.c, sent) == Some(false);
                 let st = self.programs.entry(plan.id.clone()).or_default();
                 while st.wakes.front().is_some_and(|t| t.elapsed() > HOUR) {
                     st.wakes.pop_front();
                 }
-                if st.wakes.len() >= p.limit.unwrap_or(WAKES) || done.is_some_and(|d| d < st.sent) {
+                if st.wakes.len() >= p.limit.unwrap_or(WAKES) || busy {
                     return Ok(false);
                 }
                 st.wakes.push_back(Instant::now());
@@ -481,7 +480,7 @@ pub(super) fn start(h: Hub) {
                 }
             }
             // New code starts after the assistant has finished writing it.
-            if !h.running.load(std::sync::atomic::Ordering::Relaxed) {
+            if h.running.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                 for plan in plans {
                     if !live.contains_key(&plan.id) {
                         let (stop, rx) = tokio::sync::watch::channel(false);

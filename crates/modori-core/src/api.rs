@@ -35,6 +35,7 @@ pub struct Hub(pub(crate) Transport);
 pub enum Resource {
     Commands,
     Engine,
+    Engines,
     Health,
     Profile,
     Capabilities,
@@ -96,6 +97,7 @@ impl Hub {
         let path = match resource {
             Commands => "commands",
             Engine => "engine",
+            Engines => "engines",
             Health => "health",
             Profile => "profile",
             Capabilities => "capabilities",
@@ -127,7 +129,10 @@ impl Hub {
                     url,
                     None,
                     200,
-                    matches!(resource, Latest | Profile | Capabilities | Commands),
+                    matches!(
+                        resource,
+                        Latest | Profile | Capabilities | Commands | Engines
+                    ),
                 )
                 .await?
             }
@@ -136,7 +141,7 @@ impl Hub {
             return Ok("null".into());
         }
         match resource {
-            Commands | Engine | Watchers => Ok(data.to_string()),
+            Commands | Engine | Engines | Watchers => Ok(data.to_string()),
             Health => Ok((data["ok"] == true).to_string()),
             Profile => model::<wire::AssistantProfile>(data),
             Capabilities => {
@@ -339,6 +344,13 @@ impl Hub {
             )
             .await?;
         ensure!(result["name"].is_string(), "프로필을 저장하지 못했어요.");
+        Ok(())
+    }
+
+    pub async fn choose_engine(&self, id: String) -> Result<()> {
+        let h = &self.0;
+        h.request(h.url(&["engines"])?, Some(json!({"engine":id})), 200, false)
+            .await?;
         Ok(())
     }
 
