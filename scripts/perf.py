@@ -313,16 +313,19 @@ def frames(app, hub, runs):
         record("답 받는 중", reply)
         record("시트 열기", sheet)
         app.close()
-    print(f"{'동작':<16}{'프레임':>6}{'간격ms':>8}{'빌드p50':>8}{'p95':>7}{'최대':>7}{'래스터p50':>9}{'p95':>7}{'최대':>7}{'>8.33ms':>9}")
+    print(f"{'동작':<16}{'프레임':>6}{'간격ms':>8}{'빌드p50':>8}{'p95':>7}{'최대':>7}{'래스터p50':>9}{'p95':>7}{'최대':>7}{'>8.33ms':>9}{'놓침':>9}")
     for name, rows in result.items():
         if not rows:
             continue
         rows.sort()
+        # A longer gap is a rest between two actions, not a late frame.
         gaps = [b[0] - a[0] for a, b in zip(rows, rows[1:]) if b[0] - a[0] < 50000] or [0]
+        usual = statistics.median(gaps)
+        missed = sum(round(g / usual) - 1 for g in gaps) if usual else 0
         q = lambda k, p: sorted(r[k] for r in rows)[min(len(rows) - 1, int(len(rows) * p))] / 1000
         late = sum(max(r[1], r[2]) > 8333 for r in rows)
         print(f"{name:<16}{len(rows):>6}{statistics.median(gaps) / 1000:>8.1f}{q(1, .5):>8.2f}{q(1, .95):>7.2f}{q(1, 1):>7.2f}"
-              f"{q(2, .5):>9.2f}{q(2, .95):>7.2f}{q(2, 1):>7.2f}{late:>5} {late / len(rows):>4.0%}")
+              f"{q(2, .5):>9.2f}{q(2, .95):>7.2f}{q(2, 1):>7.2f}{late:>5} {late / len(rows):>4.0%}{missed:>5} {missed / len(rows):>4.1%}")
 
 
 def main():

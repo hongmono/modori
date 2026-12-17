@@ -130,4 +130,5 @@ case "$target" in
     ;;
 esac
 # The app leaves out the names of its functions. `flutter symbolize` reads a stack trace with these.
+# They name local folders: keep them, do not publish them.
 tar -czf "$root/dist/modori-$target-symbols.tar.gz" -C build symbols

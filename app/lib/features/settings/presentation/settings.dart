@@ -701,7 +701,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           ),
         ),
         Expanded(
-          child: ScrollEdge(color: isMac && Theme.of(context).brightness == Brightness.dark ? p.background : p.sidebar, child: ListView(
+          child: ScrollEdge(color: isMac && Theme.of(context).brightness == Brightness.dark ? p.background : p.sidebar, child: NextFrame(child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
               if (shown.isEmpty)
@@ -722,7 +722,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   ),
               ],
             ],
-          )),
+          ))),
         ),
       ],
     );
