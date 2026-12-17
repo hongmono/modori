@@ -9,7 +9,7 @@
 | 검색과 태그, 글마다 상태가 있는 목록 | `extensions/<id>.json`의 `forum` 채널과 `posts/<채널>/<글>.json` |
 | 감시기처럼 계속 도는 프로그램 | `extensions/<id>.json`의 `program`과 `programs/<id>/` |
 | 정해진 시간에 하는 일 | `schedules.json` |
-| 작업 목록, AI 사용량 | `data/tasks.json`, `data/usage.json` |
+| 작업 목록, 맡긴 일, AI 사용량 | `data/tasks.json`, `data/handoffs.json`, `data/usage.json` |
 | 오래 기억할 내용 | `memory/<이름>.md` |
 | 자유로운 HTML 화면 | 로컬 엔진 소켓의 `POST /spaces/create-html` |
 | 허브 주인이 직접 관리하는 확장과 `provider` | `settings.json`의 `extensions` |
@@ -116,10 +116,24 @@
 
 앱에 들어 있는 화면을 파일로 채웁니다. 비서나 `"deliver":"none"` 프로그램이 파일을 갱신합니다.
 
-- 작업: `extensions/tasks.json`에 `{"name":"작업","surfaces":[{"kind":"tasks","id":"tasks"}]}`, `data/tasks.json`에 `{"tasks":[{"id":"a","title":"보고서","state":"active","needsInput":false,"link":null,"updatedAt":"2026-01-31T09:00:00+09:00","checks":[{"what":"초안","done":true}],"activity":[{"at":"2026-01-31T09:00:00+09:00","text":"초안 완료"}]}]}`. `state`는 `active`, `later`, `done`입니다. 앱은 끝난 작업을 `updatedAt`부터 24시간 동안 보여 줍니다. 다른 AI나 프로그램이 하고 있는 일은 같은 파일의 `sessions`에 `[{"id":"s1","title":"문서 정리","state":"working","progress":"초안 작성 중","steps":["자료 확인"],"startedAt":"…","updatedAt":"…"}]`로 씁니다. 이때 `state`는 `working`, `done`, `needs_input`입니다. 파일이 오래됐으면 허브는 작업 화면을 열 때 `"live":"tasks"` 프로그램이 새로 쓰기를 잠깐 기다립니다. 조회하지 못한 컴퓨터는 `"disconnected":["macbook"]`처럼 적습니다(`mini`, `macbook`).
+- 작업: `extensions/tasks.json`에 `{"name":"작업","surfaces":[{"kind":"tasks","id":"tasks"}]}`, `data/tasks.json`에 `{"tasks":[{"id":"a","title":"보고서","state":"active","needsInput":false,"link":null,"updatedAt":"2026-01-31T09:00:00+09:00","checks":[{"what":"초안","done":true}],"activity":[{"at":"2026-01-31T09:00:00+09:00","text":"초안 완료"}]}]}`. `state`는 `active`, `later`, `done`입니다. 앱은 끝난 작업을 `updatedAt`부터 24시간 동안 보여 줍니다. 다른 AI나 프로그램이 하고 있는 일은 같은 파일의 `sessions`에 `[{"id":"s1","title":"문서 정리","state":"working","progress":"초안 작성 중","steps":["자료 확인"],"startedAt":"…","updatedAt":"…"}]`로 씁니다. 아래 '맡긴 일'을 보세요.
 - AI 사용량: `extensions/usage.json`에 `{"name":"AI 사용량"}`, `data/usage.json`에 `{"providers":[{"id":"claude","at":"2026-01-31T09:00:00+09:00","week":{"remaining":62,"resetsAt":"2026-02-02T09:00:00+09:00"}},{"id":"codex","five":{"remaining":80}}]}`. `id`는 `claude`, `codex`, `agy`이고 `remaining`은 남은 퍼센트입니다. 크레딧은 항목에 `"credits":[{"kind":"balance","amount":12.5,"unit":"USD","expiresAt":null}]`을 더하고, `kind`는 `balance`, `promo`, `extra`입니다. `at`을 생략하면 파일을 고친 시각을 씁니다. 앱은 30분이 지난 값을 "알 수 없음"이나 지난 기준으로 표시하고 **설정**에 보여 줍니다.
 - 다른 곳에서 도는 예약: `data/schedules.json`에 `{"items":[{"title":"백업","at":"2026-01-31T04:00:00+09:00","kind":"agent","source":"매일","note":"success","intervalSeconds":600}]}`을 쓰면 **자동으로 하는 일**에 함께 보입니다. 보여 주기만 하고 실행하지 않습니다. `kind`는 `agent`, `post`, `reminder`입니다. 지난 항목은 빠지고 `intervalSeconds`가 있으면 다음 시각으로 넘어갑니다.
 - 비서 프로그램 자체의 명령: `data/commands.json`에 `{"commands":[{"group":"세션","command":"/compact","label":"대화 정리","action":"terminal"}]}`. `action`은 `compose`(입력 칸에 넣기)나 `terminal`입니다. `compose`에서 `group`이 `스킬`이면 `insert`와 관계없이 `/이름` 그대로 넣고, 그 밖에는 `insert` 문구를 넣습니다.
+
+### 맡긴 일
+
+비서가 다른 AI, 프로그램이나 사람에게 맡긴 일은 채팅 입력칸 위의 한 줄과 작업 화면에 보입니다. `extensions/tasks.json`이 있어야 보이고, 두 파일 중 하나만 있어도 됩니다.
+
+- `data/handoffs.json`은 비서가 적습니다. `{"handoffs":[{"id":"s1","title":"문서 정리","source":"글 도우미","state":"waiting","waitingOn":"검토","origin":"m_12","updatedAt":"…"}]}`
+- `data/tasks.json`의 `sessions`는 도구를 읽는 프로그램이 적습니다. `[{"id":"s1","title":"문서 정리","source":"글 도우미","state":"working","progress":"초안 작성 중","progressAt":"…","steps":["자료 확인"],"startedAt":"…","updatedAt":"…","link":"https://…"}]`
+- 두 파일에 같은 `id`가 있으면 한 줄로 합칩니다. 제목, 상태와 진행은 프로그램이 읽은 것을 쓰고 `source`, `waitingOn`, `origin`은 비서가 적은 것으로 채웁니다. 비서가 적지 않은 일도 프로그램이 읽었으면 보입니다.
+- `state`는 `working`(하는 중), `needs_input`(주인의 답이 필요함), `waiting`(다른 일이나 사람을 기다림), `stopped`(실패하거나 멈춤), `done`(끝남)입니다. `needs_input`과 `stopped`가 되면 사이드바에 점이 켜지고 한 번 알립니다. `done`은 알리지 않습니다.
+- `source`는 맡긴 곳 이름(40자), `waitingOn`은 기다리는 것(80자)입니다. 앱은 도구 이름을 모르니 보여 줄 말 그대로 적습니다. `link`는 `https` 주소만 열립니다.
+- `origin`은 일을 시킨 메시지의 ID입니다. 있으면 상세 화면에서 그 메시지로 갈 수 있습니다.
+- 프로그램이 읽은 일은 2분, 비서가 하는 중이라고 적은 일은 1시간, 기다리는 일은 하루 동안 새 소식이 없으면 "확인 못 함"으로 바뀝니다. 읽는 프로그램이 더 드물게 쓰면 `data/tasks.json`에 `"staleMinutes":10`처럼 적습니다(2~1440).
+- 진행을 마지막으로 확인한 시각은 `progressAt`이고, 없으면 파일의 시각을 씁니다. 읽지 못한 곳은 `"disconnected":["책상 컴퓨터"]`처럼 보여 줄 이름으로 적습니다.
+- `"live":"tasks"` 프로그램에는 작업 화면을 열 때와, 끝나지 않은 일이 있는 동안 1분마다 허브가 `{"view":"tasks"}`를 보냅니다. 받으면 파일을 새로 씁니다.
 
 ## 파일로 등록하는 화면
 

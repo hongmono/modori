@@ -870,7 +870,7 @@ pub async fn context(h: &Hub, event: &V) -> Result<String> {
     let context = h.run(move |st| st.room_context(&event)).await?;
     Ok(if context.as_object().is_some_and(|o| !o.is_empty()) {
         format!(
-            "\nThis room, set up by the user: {context}. Follow `instructions` here. `commandPrompt` is what the slash command asks for. `postFile` is the file of this post."
+            "\nThis room, set up by the user: {context}. Follow `instructions` here. `commandPrompt` is what the slash command asks for. `postFile` is the file of this post. `handoffs` is work you noted in data/handoffs.json as handed over and have not closed: check it and correct the file when something has changed."
         )
     } else {
         String::new()

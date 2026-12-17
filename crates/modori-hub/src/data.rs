@@ -1,5 +1,5 @@
 //! Values the assistant and its programs keep in the working folder.
-//! `data/tasks.json` and `data/usage.json` fill the app's own screens.
+//! `data/tasks.json`, `data/handoffs.json` and `data/usage.json` fill the app's own screens.
 //! `data/schedules.json` and `data/commands.json` add rows to lists that the hub
 //! also fills itself.
 use super::*;
@@ -110,21 +110,22 @@ fn tasks_from(doc: &V, at: &V) -> Result<Vec<V>, String> {
         })
         .collect()
 }
-/// Work that other agents have open, from `sessions` in `data/tasks.json`.
-fn sessions_from(doc: &V, at: &V) -> Result<Vec<V>, String> {
+/// Work that goes on somewhere else: `sessions` in `data/tasks.json`, or `handoffs`
+/// in `data/handoffs.json`. Both have the same form.
+fn sessions_from(doc: &V, list: &str, at: &V) -> Result<Vec<V>, String> {
     let mut ids = std::collections::HashSet::new();
-    items(&doc["sessions"])
+    items(&doc[list])
         .iter()
         .take(200)
         .enumerate()
         .map(|(i, x)| {
             let (id, title) = (s(&x["id"]), s(&x["title"]).trim());
             if !task_id(id) || title.is_empty() || !ids.insert(id.to_owned()) {
-                return Err(format!("sessions[{i}]: id와 title이 필요하고 id는 겹치면 안 됨"));
+                return Err(format!("{list}[{i}]: id와 title이 필요하고 id는 겹치면 안 됨"));
             }
             let state = x["state"].as_str().unwrap_or("working");
-            if !matches!(state, "working" | "done" | "needs_input") {
-                return Err(format!("sessions[{i}]: state는 working, done, needs_input 중 하나"));
+            if !matches!(state, "working" | "needs_input" | "waiting" | "stopped" | "done") {
+                return Err(format!("{list}[{i}]: state는 working, needs_input, waiting, stopped, done 중 하나"));
             }
             let or = |key: &str, other: &V| match date(&x[key]) {
                 V::Null => other.clone(),
@@ -142,7 +143,13 @@ fn sessions_from(doc: &V, at: &V) -> Result<Vec<V>, String> {
                 })
                 .collect();
             let mut row = json!({"id":id,"title":title,"state":state,"progress":s(&x["progress"]),"sessionTitle":x["sessionTitle"].as_str(),
-                "steps":steps,"requests":requests,"startedAt":or("startedAt", &updated),"updatedAt":updated,"link":x["link"].as_str()});
+                "steps":steps,"requests":requests,"progressAt":or("progressAt", if list == "sessions" { at } else { &updated }),
+                "startedAt":or("startedAt", &updated),"updatedAt":updated,"link":x["link"].as_str()});
+            for (key, max) in [("source", 40), ("waitingOn", 80), ("origin", 100)] {
+                if let Some(text) = x[key].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+                    row[key] = json!(text.chars().take(max).collect::<String>())
+                }
+            }
             if x["model"].is_string() {
                 row["model"] = x["model"].clone()
             }
@@ -203,13 +210,33 @@ fn usage_from(doc: &V, at: &V) -> Result<V, String> {
         "five":window("five"),"week":window("week"),"providers":rows}),
     )
 }
-/// Computers whose work cannot be read now. The app knows these two.
+/// Names of the tools or computers whose work cannot be read now, as the app shows them.
 fn disconnected(doc: &V) -> Result<Vec<&V>, String> {
     let list = items(&doc["disconnected"]);
-    if list.iter().any(|v| !matches!(s(v), "mini" | "macbook")) {
-        return Err("disconnected에는 mini, macbook만 쓸 수 있음".into());
+    if list
+        .iter()
+        .any(|v| s(v).trim().is_empty() || s(v).chars().count() > 40)
+    {
+        return Err("disconnected에는 40자까지의 이름만 쓸 수 있음".into());
     }
     Ok(list.iter().collect())
+}
+/// How long a program may be silent, for one that reads less often.
+fn stale_minutes(doc: &V) -> Result<Option<i64>, String> {
+    match &doc["staleMinutes"] {
+        V::Null => Ok(None),
+        v => v
+            .as_i64()
+            .filter(|n| (2..=1440).contains(n))
+            .map(Some)
+            .ok_or("staleMinutes는 2~1440".into()),
+    }
+}
+fn notes_from(doc: &V, at: &V) -> Result<Vec<V>, String> {
+    if !doc["handoffs"].is_array() {
+        return Err("`handoffs` 배열이 없음".into());
+    }
+    sessions_from(doc, "handoffs", at)
 }
 fn schedules_from(doc: &V) -> Result<Vec<V>, String> {
     let list = doc["items"].as_array().ok_or("`items` 배열이 없음")?;
@@ -260,14 +287,16 @@ fn commands_from(doc: &V) -> Result<Vec<V>, String> {
 }
 pub(super) fn problems(c: &Config) -> Vec<String> {
     let mut out = vec![];
-    for name in ["tasks", "usage", "schedules", "commands"] {
+    for name in ["tasks", "handoffs", "usage", "schedules", "commands"] {
         let why = match read(c, name) {
             None => continue,
             Some(Err(why)) => Some(why),
             Some(Ok(doc)) if name == "tasks" => tasks_from(&doc, &V::Null)
-                .and_then(|_| sessions_from(&doc, &V::Null))
+                .and_then(|_| sessions_from(&doc, "sessions", &V::Null))
                 .and_then(|_| disconnected(&doc).map(drop))
+                .and_then(|_| stale_minutes(&doc).map(drop))
                 .err(),
+            Some(Ok(doc)) if name == "handoffs" => notes_from(&doc, &V::Null).err(),
             Some(Ok(doc)) if name == "schedules" => schedules_from(&doc).err(),
             Some(Ok(doc)) if name == "commands" => commands_from(&doc).err(),
             Some(Ok(doc)) => usage_from(&doc, &V::Null).err(),
@@ -285,17 +314,39 @@ impl Store {
             _ => json!([]),
         }
     }
-    pub(super) fn file_sessions(&self) -> V {
-        let doc = match read(&self.c, "tasks") {
+    fn tasks_doc(&self) -> V {
+        match read(&self.c, "tasks") {
             Some(Ok(doc)) => doc,
             _ => V::Null,
-        };
-        let rows = sessions_from(&doc, &modified(&self.c, "tasks")).unwrap_or_default();
-        let gone: Vec<_> = items(&doc["archivedIds"])
+        }
+    }
+    /// What programs read, the ids that are closed, and how long the program may be silent.
+    pub(super) fn read_sessions(&self) -> (Vec<V>, Vec<V>, Option<i64>) {
+        let doc = self.tasks_doc();
+        let rows = sessions_from(&doc, "sessions", &modified(&self.c, "tasks")).unwrap_or_default();
+        let gone = items(&doc["archivedIds"])
             .iter()
             .filter(|v| v.is_string())
+            .cloned()
             .collect();
-        json!({"sessions":rows,"archivedIds":gone,"disconnected":disconnected(&doc).unwrap_or_default()})
+        (rows, gone, stale_minutes(&doc).unwrap_or_default())
+    }
+    /// What the assistant wrote down itself.
+    pub(super) fn noted_sessions(&self) -> Vec<V> {
+        match read(&self.c, "handoffs") {
+            Some(Ok(doc)) => notes_from(&doc, &modified(&self.c, "handoffs")).unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+    pub(super) fn work_unreadable(&self) -> bool {
+        match read(&self.c, "tasks") {
+            None => false,
+            Some(Err(_)) => true,
+            Some(Ok(doc)) => sessions_from(&doc, "sessions", &V::Null).is_err(),
+        }
+    }
+    pub(super) fn disconnected_tools(&self) -> V {
+        json!(disconnected(&self.tasks_doc()).unwrap_or_default())
     }
     /// How much is going on, for the character. Null without `work` in the file.
     pub(super) fn file_work(&self) -> V {

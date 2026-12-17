@@ -99,25 +99,31 @@ pub async fn serve(hub: Hub) -> Result<()> {
                 Ok(false) => (),
                 Err(_) => eprintln!("schedule check failed"),
             }
-            if h.run(|st| {
-                if !st.c.dev {
-                    st.poll_files()?;
-                    st.poll_screens()?;
-                    st.widget_expire()?;
-                    st.tick()?
-                }
-                if st.plugin.is_some() || !st.c.dev && data::file(&st.c, "tasks").is_file() {
-                    st.refresh()?
-                }
-                if !st.c.dev {
-                    st.widget_signal()?
-                }
-                Ok(())
-            })
-            .await
-            .is_err()
+            match h
+                .run(|st| {
+                    let mut told = false;
+                    if !st.c.dev {
+                        st.poll_files()?;
+                        st.poll_screens()?;
+                        st.widget_expire()?;
+                        st.tick()?
+                    }
+                    if st.plugin.is_some()
+                        || !st.c.dev && data::file(&st.c, "tasks").is_file()
+                        || st.lists_work()
+                    {
+                        told = st.refresh()?
+                    }
+                    if !st.c.dev {
+                        st.widget_signal()?
+                    }
+                    Ok(told)
+                })
+                .await
             {
-                eprintln!("extension refresh failed")
+                Ok(true) => h.notify(),
+                Ok(false) => (),
+                Err(_) => eprintln!("extension refresh failed"),
             }
             // A file someone has just finished writing does not wait for the next round.
             let next = tokio::time::Instant::now() + delay;
@@ -393,8 +399,13 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         match route.as_slice() {
             ["character"] if !engine && !c.dev => {
                 let mut state = h.run(|st| st.character()).await?;
-                state["work"] = if fresh_tasks(&h).await? {
-                    h.run(|st| Ok(st.file_work())).await?
+                state["work"] = if let Some(fresh) = fresh_tasks(&h).await? {
+                    // A program that has stopped writing must not look like news.
+                    if fresh {
+                        h.run(|st| Ok(st.file_work())).await?
+                    } else {
+                        V::Null
+                    }
                 } else if h.direct_activity() {
                     h.activity("work").await.unwrap_or_default()
                 } else {
@@ -402,7 +413,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 };
                 return Ok(Json(state).into_response());
             }
-            ["sessions"] if !engine && !c.dev && fresh_tasks(&h).await? => {
+            ["sessions"] if !engine && !c.dev && fresh_tasks(&h).await?.is_some() => {
                 return Ok(Json(h.run(|st| st.rpc("sessions", V::Null)).await?).into_response());
             }
             ["sessions"] if !engine && h.direct_activity() => {
@@ -651,9 +662,9 @@ async fn with_push(h: &Hub, info: &mut V) {
         info["phoneAlerts"] = state;
     }
 }
-/// True when files fill the tasks screen. A program that declares `live` gets a
-/// moment to write what is going on right now.
-async fn fresh_tasks(h: &Hub) -> Result<bool> {
+/// Some when files fill the tasks screen. A program that declares `live` gets a
+/// moment to write what is going on right now, and false means that it did not.
+async fn fresh_tasks(h: &Hub) -> Result<Option<bool>> {
     let (own, live) = h
         .run(|st| {
             let own = st.has_file("tasks") && !st.provided("sessions");
@@ -675,10 +686,10 @@ async fn fresh_tasks(h: &Hub) -> Result<bool> {
             tokio::time::sleep(Duration::from_millis(100)).await;
             left -= 1;
         }
-        // A program that has stopped writing must not look like news.
-        check(!old(60_000), 503)?;
+        // Each row says itself when it was last checked.
+        return Ok(Some(!old(60_000)));
     }
-    Ok(own)
+    Ok(own.then_some(true))
 }
 async fn deliver(
     h: &Hub,

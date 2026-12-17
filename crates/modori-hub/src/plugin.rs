@@ -122,7 +122,7 @@ impl Store {
             "usage" => {
                 json!({"at":null,"stale":true,"five":{"pct":null,"resetsAt":null},"week":{"pct":null,"resetsAt":null}})
             }
-            "sessions" => self.file_sessions(),
+            "sessions" => self.file_sessions()?,
             "push" => json!({"enabled":false}),
             "devices" | "enqueue" => return Err(fail(403, "bridge disabled")),
             _ => return Err(fail(404, "not found")),
@@ -171,7 +171,8 @@ impl Store {
         }
         self.rpc("updateWatcher", body)
     }
-    pub fn refresh(&mut self) -> Result<()> {
+    /// Returns whether it wrote a message.
+    pub fn refresh(&mut self) -> Result<bool> {
         self.services = self.rpc("refresh", V::Null)?;
         let mut next = vec![];
         for t in items(&self.rpc("tasks", V::Null)?) {
@@ -191,7 +192,8 @@ impl Store {
                 json!({"ok":v["ok"],"name":v["name"]}),
             ))
         }
-        self.record(next)
+        self.record(next)?;
+        self.watch_work()
     }
     pub fn record(&self, next: Vec<(&str, V, V)>) -> Result<()> {
         self.transactionally(|| {
@@ -263,8 +265,13 @@ impl Store {
                     .filter(|r| r["state"] == "queued")
                     .count();
                 let usage = self.rpc("usage", V::Null)?;
+                let attention = if self.lists_work() {
+                    self.attention(&tasks)?
+                } else {
+                    needs.len()
+                };
                 Ok(
-                    json!({"generatedAt":now(),"needsInput":needs,"active":active,"counts":{"active":count("active"),"later":count("later"),"done":count("done"),"needsInput":needs.len(),"queuedRequests":queued},"usage":usage,"services":self.services}),
+                    json!({"generatedAt":now(),"needsInput":needs,"active":active,"counts":{"active":count("active"),"later":count("later"),"done":count("done"),"needsInput":attention,"queuedRequests":queued},"usage":usage,"services":self.services}),
                 )
             }
             ["commands" | "engine"] if self.c.dev => Err(fail(404, "not found")),
