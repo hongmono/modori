@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:modori/core/assistant.dart';
+import 'package:modori/core/free_memory.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
@@ -77,12 +78,21 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
       _trim();
       // In hidden/paused Flutter stops requesting ordinary frames. Flush
       // disposal even when no animation will request the next frame.
-      final binding = WidgetsBinding.instance;
-      binding.addPostFrameCallback((_) {
-        if (mounted && _resting) _trim();
-      });
-      binding.scheduleForcedFrame();
+      _flush(_bufferLife);
     }
+  }
+
+  // The renderer keeps an unused buffer for four more frames.
+  static const _bufferLife = 6;
+
+  void _flush(int frames) {
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      if (!mounted || !_resting) return;
+      _trim();
+      frames > 1 ? _flush(frames - 1) : releaseUnusedMemory();
+    });
+    binding.scheduleForcedFrame();
   }
 
   void _updateActivity() {
@@ -99,6 +109,7 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
       ..maximumSizeBytes = 16 << 20
       ..maximumSize = 64;
     WidgetsBinding.instance.addObserver(this);
+    releaseUnusedMemory(const Duration(seconds: 4));
     watchTransparency();
     if (isMac) {
       // A window launched behind another app can have no lifecycle event
@@ -164,6 +175,7 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
             darkTheme: _theme(Brightness.dark, ref.watch(settingsProvider.select((p) => p.accent)) ?? assistant.color),
             themeMode: ref.watch(settingsProvider.select((s) => s.themeMode)),
             builder: (context, child) => SurfaceSettings(
+              resting: _resting,
               child: Consumer(
               builder: (context, ref, wrapped) {
                 final scale = ref.watch(settingsProvider.select((p) => p.fontPercent)) / 100;

@@ -97,7 +97,7 @@ case "$target" in
       export MODORI_PUBLIC_GOOGLE_SERVICES_JSON=$firebase
       "$python" -B "$root/scripts/public-firebase.py" "$(brand androidApplicationId)" android/app/google-services.json
     fi
-    flutter build apk --release --dart-define=MODORI_DEFAULT_SERVER=
+    flutter build apk --release --split-debug-info=build/symbols --dart-define=MODORI_DEFAULT_SERVER=
     apk=build/app/outputs/flutter-apk/app-release.apk
     signer=$(find "${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools" -name apksigner | sort | tail -1)
     if "$signer" verify "$apk" >/dev/null 2>&1; then echo 'A public build must not be signed here' >&2; exit 1; fi
@@ -109,6 +109,7 @@ case "$target" in
     # Ad-hoc signed. Sign and notarize separately before giving it to others.
     # One package for Apple Silicon and Intel.
     MODORI_UNIVERSAL=${MODORI_UNIVERSAL:-1} "$python" ../scripts/build-macos.py
+    mv build/mac-symbols build/symbols
     same_id bundleId "$(plutil -extract CFBundleIdentifier raw build/mac-out/*.app/Contents/Info.plist)"
     check build/mac-out/*.app
     ditto -c -k --keepParent build/mac-out/*.app "$root/dist/modori-macos-unsigned.zip"
@@ -116,15 +117,17 @@ case "$target" in
   linux)
     # Rive has no Linux arm64 library.
     test "$(uname -m)" = x86_64
-    flutter build linux --verbose --release --dart-define=MODORI_DEFAULT_SERVER=
+    flutter build linux --verbose --release --split-debug-info=build/symbols --dart-define=MODORI_DEFAULT_SERVER=
     bundle=$(echo build/linux/*/release/bundle)
     check "$bundle"
     tar -czf "$root/dist/modori-linux-x64.tar.gz" -C "$bundle" .
     ;;
   windows)
-    flutter build windows --release --dart-define=MODORI_DEFAULT_SERVER=
+    flutter build windows --release --split-debug-info=build/symbols --dart-define=MODORI_DEFAULT_SERVER=
     check build/windows/x64/runner/Release
     "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1],"zip",sys.argv[2])' \
       "$root/dist/modori-windows-x64" build/windows/x64/runner/Release
     ;;
 esac
+# The app leaves out the names of its functions. `flutter symbolize` reads a stack trace with these.
+tar -czf "$root/dist/modori-$target-symbols.tar.gz" -C build symbols

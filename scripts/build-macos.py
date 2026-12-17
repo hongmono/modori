@@ -11,6 +11,8 @@ from pathlib import Path
 os.environ["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"
 os.chdir(Path(__file__).resolve().parents[1] / "app")
 out = Path("build/mac-out")
+# Kept beside the app: `flutter symbolize` needs them to read a stack trace of this build.
+symbols = Path("build/mac-symbols")
 archs = ["arm64", "x86_64"] if os.environ.get("MODORI_UNIVERSAL", os.environ.get("MOCHI_UNIVERSAL")) == "1" else ["arm64"]
 run_branding = Path("../scripts/branding.py")
 subprocess.run(["python3", run_branding], check=True)
@@ -40,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="modori-macos-tools-") as tools:
     xcrun.chmod(0o700)
     subprocess.run(["flutter", "assemble", "--output=" + str(out), "-dTargetPlatform=darwin",
                     "-dTargetFile=lib/main.dart", "-dBuildMode=release", "-dDarwinArchs=" + " ".join(archs),
-                    "-dTreeShakeIcons=false", "release_macos_bundle_flutter_assets"],
+                    "-dTreeShakeIcons=true", "-dSplitDebugInfo=" + str(symbols), "release_macos_bundle_flutter_assets"],
                    check=True, env={**os.environ, "PATH": tools + os.pathsep + os.environ["PATH"]})
 if app.exists():
     shutil.rmtree(app)
