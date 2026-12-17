@@ -731,7 +731,7 @@ fn command(h: &Hub, plan: &Plan) -> Result<Command> {
             p.env(k, v);
         }
     }
-    p.env("PATH", engine::search_path())
+    p.env("PATH", engine::tool_path(&h.c))
         .env("PYTHONUNBUFFERED", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("MODORI_WORKSPACE", h.c.workspace())

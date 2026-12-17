@@ -289,6 +289,43 @@ pub fn search_path() -> std::ffi::OsString {
     }
     env::join_paths(dirs).unwrap_or(original)
 }
+// An in-app update leaves the installed command at its first version. This folder holds the running one.
+fn command_dir(c: &Config) -> PathBuf {
+    c.dir.join("bin")
+}
+pub fn command(c: &Config) -> PathBuf {
+    command_dir(c).join(format!("{}{}", crate::SLUG, env::consts::EXE_SUFFIX))
+}
+pub fn link_command(c: &Config) {
+    let link = || -> Result<()> {
+        let dir = command_dir(c);
+        fs::create_dir_all(&dir)?;
+        let target = env::current_exe()?.canonicalize()?;
+        let temp = dir.join(format!(".{}", uid()));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &temp)?;
+        #[cfg(not(unix))]
+        {
+            // Windows renames a program in use but does not replace or delete it.
+            fs::copy(&target, &temp)?;
+            for old in fs::read_dir(&dir)?.flatten().map(|f| f.path()) {
+                if old != temp && fs::remove_file(&old).is_err() {
+                    let _ = fs::rename(&old, dir.join(format!(".{}", uid())));
+                }
+            }
+        }
+        fs::rename(&temp, command(c)).inspect_err(|_| drop(fs::remove_file(&temp)))?;
+        Ok(())
+    };
+    if let Err(e) = link() {
+        eprintln!("cannot link the running command: {e}");
+    }
+}
+pub fn tool_path(c: &Config) -> std::ffi::OsString {
+    let path = search_path();
+    let dirs = std::iter::once(command_dir(c)).chain(env::split_paths(&path));
+    env::join_paths(dirs).unwrap_or(path)
+}
 pub fn executable(name: &str) -> Option<PathBuf> {
     let path = search_path();
     for dir in env::split_paths(&path) {
@@ -648,7 +685,7 @@ fn launch(
     Ok(adapter
         .command(session.as_deref(), attached.then_some(files.as_path()))
         .current_dir(h.c.workspace())
-        .env("PATH", search_path())
+        .env("PATH", tool_path(&h.c))
         .env("MODORI_ROOM", room)
         .env("MODORI_DB", &h.c.db)
         .env("MODORI_SOCKET", &h.c.socket)

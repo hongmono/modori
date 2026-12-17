@@ -61,6 +61,8 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
         data=signer["manifest"]("v"+v,release)
         (release/"hub-update.json").write_bytes(signer["sign"](data,private,public))
     publish("1.1.0")
+    digest=lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+    asset_hash=digest(release/asset)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
@@ -92,6 +94,9 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
             except (OSError,ConnectionError): pass
             time.sleep(.1)
         raise AssertionError(phase)
+    # What the assistant runs must be the version that is running, not the one first installed.
+    def command(expected):
+        assert digest(state/"bin"/brand["slug"])==expected
     def start():
         return subprocess.Popen([binary,"serve"],env=env)
     msg={"text":"before restart","clientId":"22a17c5d-df5c-40f2-9129-7cd3dc9b0ca1"}
@@ -99,6 +104,7 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
     try:
         first=wait("idle")
         assert first["version"]=="1.0.0" and first["latest"]=="1.1.0"
+        command(digest(binary))
         for _ in range(60):
             if (base/"mock-watch.pid").exists():break
             time.sleep(.1)
@@ -112,6 +118,7 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
         call({"version":"1.1.0"},code=409)
         sent=call(msg,"rooms/chat/send")
         assert wait("completed")["version"]=="1.1.0"
+        command(asset_hash)
         assert sent==call(msg,"rooms/chat/send")
         assert (base/"mock-watch.pid").read_text()==watcher
         assert call(entry,"session-requests")["duplicate"]
@@ -126,6 +133,7 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
         assert wait("completed")["latest"]=="1.2.0"
         call({"version":"1.2.0"})
         assert wait("rolledBack")["version"]=="1.1.0"
+        command(asset_hash)
         assert sent==call(msg,"rooms/chat/send")
         with sqlite3.connect(state/"hub.sqlite") as db:
             for table in ("messages","deliveries"):

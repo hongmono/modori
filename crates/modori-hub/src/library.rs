@@ -270,13 +270,16 @@ pub(super) fn guide(c: &Config) -> String {
     format!(
         "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.
 Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
-Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.",
+Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.
+Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in PATH can be an older version.",
         path("memory"),
         path("schedules.json"),
         root.join(".agents/skills")
             .join(SKILL)
             .join("SKILL.md")
-            .display()
+            .display(),
+        super::engine::command(c).display(),
+        slug = super::SLUG,
     )
 }
 

@@ -42,7 +42,7 @@ Read `references/extensions.md` next to this file for every field before writing
 
 ## Check
 
-Run `modori extensions`. `problems` must be empty. For schedules, also run `modori schedules` and check that `at` is the time the user meant. If you cannot run commands, read the files again against the reference. The hub also adds a note to your reply when a file cannot be used.
+Run `modori extensions`, by the full path of the command when your instructions give one. `problems` must be empty. For schedules, also run `modori schedules` and check that `at` is the time the user meant. If you cannot run commands, read the files again against the reference. The hub also adds a note to your reply when a file cannot be used.
 
 Then tell the user where it appears: channels and screens in the channel list, schedules and programs in "자동으로 하는 일", commands when typing `/`.
 

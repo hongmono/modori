@@ -8,6 +8,7 @@ database and the programs are real. Only three things are stand-ins: the downloa
 FOLDER, tailscale answers without an account, and claude answers without an AI.
 It stops when a hub is already here. Afterwards nothing it made is left.
 """
+import hashlib
 import json
 import os
 import platform
@@ -26,7 +27,7 @@ TOOLS = HOME / ".local/bin"
 HUB = TOOLS / (SLUG + (".exe" if WINDOWS else ""))
 MARK = HOME / f".{SLUG}-install-test"
 STAND_IN = r'''
-import json, os, pathlib, re, sys
+import hashlib, json, os, pathlib, re, shutil, subprocess, sys
 args = sys.argv[2:]
 mark = pathlib.Path.home() / ".@SLUG@-install-test"
 route = mark / "route"
@@ -49,6 +50,13 @@ else:
     prompt = sys.stdin.buffer.read().decode("utf8", "replace")
     with (mark / "prompts").open("a", encoding="utf8") as log:
         log.write(prompt + "\n=====\n")
+    if "which-command" in prompt:
+        # The command the assistant finds, and whether it can check an extension with it.
+        path = shutil.which("@SLUG@")
+        done = subprocess.run([path, "extensions"], capture_output=True)
+        (mark / "command.new").write_text(json.dumps({"sha256": hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest(),
+            "code": done.returncode, "out": done.stdout.decode("utf8", "replace")}))
+        os.replace(mark / "command.new", mark / "command")
     said = [word for word in ("from-schedule", "from-program") if word in prompt]
     print(json.dumps({"result": "answer " + (said[-1] if said else "plain"), "session_id": "session1"}))
 '''.replace("@SLUG@", SLUG)
@@ -101,6 +109,21 @@ def status():
     return json.loads(hub("hub", "status", "--json"))
 
 
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def same_command(binary):
+    """The assistant must find the version that is running, with the command that checks its files."""
+    (MARK / "command").unlink(missing_ok=True)
+    hub("event", json.dumps({"name": "which-command"}))
+    wait("the assistant runs its command", (MARK / "command").exists, 60)
+    found = json.loads((MARK / "command").read_text())
+    assert found["sha256"] == sha256(binary), "The assistant found another version"
+    assert found["code"] == 0 and json.loads(found["out"])["problems"] == [], found
+    print("ok the assistant has the running version", flush=True)
+
+
 def check(folder):
     (MARK / "folder").write_text(str(folder))
     made = install(folder)
@@ -136,10 +159,28 @@ def check(folder):
     wait("a schedule wakes the AI", lambda: "from-schedule" in prompts(), 90)
     (work / "extensions/test.json").unlink()
 
-    for action, running in (("stop", False), ("start", True)):
-        hub("hub", action, "--json")
-        assert status()["running"] is running, action
-    print("ok stopped and started", flush=True)
+    same_command(HUB)
+    hub("hub", "stop", "--json")
+    assert status()["running"] is False
+    # An earlier version is left there, and Windows keeps a program in use from being replaced.
+    linked = DATA / "bin" / HUB.name
+    linked.unlink()
+    linked.write_bytes(HUB.read_bytes() + b"earlier")
+    linked.chmod(0o700)
+    other = MARK / "other"
+    env = {**os.environ, "MODORI_HOME": str(other), "MODORI_PORT": "17963", "MODORI_OWNER": "owner@example.invalid",
+           "MODORI_ENGINE": "external", "MODORI_UPDATES": "0"}
+    busy = subprocess.Popen([linked, "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait("an earlier version is in use", (other / "hub.sqlite").exists, 30)
+        assert busy.poll() is None
+        hub("hub", "start", "--json")
+        assert status()["running"]
+        print("ok stopped and started", flush=True)
+        same_command(HUB)
+    finally:
+        busy.kill()
+        busy.wait()
     hub("uninstall")
     assert not HUB.exists() and not (MARK / "route").exists() and (DATA / "hub.sqlite").exists()
     print("ok removed, conversations kept", flush=True)

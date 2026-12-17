@@ -565,6 +565,7 @@ async fn main() -> Result<()> {
                 running: Default::default(),
                 tailnet: Arc::new(tailnet::Tailnet::new(setup::tailscale)),
             };
+            engine::link_command(&hub.c);
             http::serve(hub).await
         }
         Some("program-guard") => programs::guard(&args[1..]).await,
