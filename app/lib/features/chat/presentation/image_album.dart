@@ -8,7 +8,8 @@ class ImageAlbum extends StatefulWidget {
   final List<Json> files;
   final String server;
 
-  void _open(BuildContext context, int index) {
+  /// [shown] is what the album has on the screen, so that the photo does not turn soft on its way up.
+  void _open(BuildContext context, int index, {ImageProvider? shown}) {
     if (files[index]['id'] == null) return;
     final origin = AttachmentOrigin(context);
     // The selected card is live in the image cache. Read its aspect ratio
@@ -27,7 +28,11 @@ class ImageAlbum extends StatefulWidget {
       barrierColor: Colors.transparent,
       transitionDuration: Motion.of(context, Motion.page),
       transitionBuilder: (_, _, _, child) => child,
-      pageBuilder: (_, animation, _) => VisibleSurface(child: _Gallery(album: this, initial: index, origin: origin, intrinsic: intrinsic, animation: animation)),
+      pageBuilder: (_, animation, _) => VisibleSurface(
+        child: EscapeCloses(
+          child: _Gallery(album: this, initial: index, origin: origin, intrinsic: intrinsic, shown: shown, animation: animation),
+        ),
+      ),
     );
   }
 
@@ -104,6 +109,8 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
   final _pages = PageController(keepPage: false);
   int _index = 0;
   double _ratio = 1.5;
+  // The page in view and its large picture, once it is decoded.
+  (int, ImageProvider)? _sharp;
   ImageStream? _stream;
   late final _listener = ImageStreamListener((info, _) {
     final ratio = info.image.width / info.image.height;
@@ -112,6 +119,65 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
   }, onError: (_, _) {});
 
   ImageProvider _preview(int i) => widget.files[i]['id'] == null ? widget.localPhotos[i] : _image(widget.files[i], widget.server, 584);
+
+  static const _rail = 32.0;
+  // What the spread grows to and what it last measured, to hold the lines being read while it folds.
+  double _open = 0, _height = 0;
+  bool _hold = false;
+  ScrollPosition? _scroll;
+  bool _halted = false;
+
+  double _heightAt(double spread) => 217 + (_open + _rail - 217) * Motion.move.transform(spread);
+
+  @override
+  void initState() {
+    super.initState();
+    _spread.addListener(_keepPlace);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll == _scroll) return;
+    _scroll?.isScrollingNotifier.removeListener(_scrolled);
+    _scroll = scroll?..isScrollingNotifier.addListener(_scrolled);
+  }
+
+  // A finger that only stops a moving list is still scrolling. The list hears of it first.
+  void _scrolled() {
+    if (_scroll!.isScrollingNotifier.value) return;
+    _halted = true;
+    scheduleMicrotask(() => _halted = false);
+  }
+
+  // The list lays out from its first edge. What lies behind the album would move by all it loses.
+  void _keepPlace() {
+    final before = _height;
+    _height = _heightAt(_spread.value);
+    final scroll = _scroll;
+    if (!_hold || scroll == null) return;
+    scroll.correctBy(math.max(_height - before, math.min(0, scroll.minScrollExtent - scroll.pixels)));
+  }
+
+  /// Whether the lines being read are the ones behind the album in its list.
+  bool _readsBehind(Offset tap) {
+    final scroll = _scroll;
+    final box = context.findRenderObject(), view = scroll == null ? null : Scrollable.of(context).context.findRenderObject();
+    if (box is! RenderBox || view is! RenderBox) return false;
+    final album = box.localToGlobal(Offset.zero) & box.size, list = view.localToGlobal(Offset.zero) & view.size;
+    return scroll!.axisDirection == AxisDirection.up
+        ? (list.contains(tap) && tap.dy < album.top) || album.bottom > list.bottom
+        : (list.contains(tap) && tap.dy > album.bottom) || album.top < list.top;
+  }
+
+  // Watches without taking the tap, so a link or a button under it works as well.
+  void _outside(PointerDownEvent down) {
+    if (_halted || down.buttons != kPrimaryButton || !_spread.isForwardOrCompleted || ModalRoute.isCurrentOf(context) == false) return;
+    afterTap(down, () {
+      if (mounted && _spread.isForwardOrCompleted) toggle(hold: _readsBehind(down.position));
+    });
+  }
 
   // Measure only the current page, using the same bounded decode as its Image.
   void _select(int index) {
@@ -123,14 +189,17 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
   @override
   void dispose() {
     _stream?.removeListener(_listener);
+    _scroll?.isScrollingNotifier.removeListener(_scrolled);
     _spread.dispose();
     _pages.dispose();
     super.dispose();
   }
 
-  void toggle() {
+  void toggle({bool? hold}) {
     _spread.duration = Motion.of(context, Motion.page);
-    if (_spread.isCompleted || _spread.status == AnimationStatus.forward) {
+    _height = _heightAt(_spread.value);
+    _hold = _spread.isForwardOrCompleted && (hold ?? _readsBehind(Offset.infinite));
+    if (_spread.isForwardOrCompleted) {
       _spread.reverse().then((_) {
         _stream?.removeListener(_listener);
         _stream = null;
@@ -141,18 +210,26 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
     }
   }
 
-  Widget _page(BuildContext context, int i) => Semantics(
+  Widget _page(BuildContext context, int i, Size frame) => Semantics(
     label: '${i + 1}번째 사진 크게 보기',
     button: true,
     child: GestureDetector(
       key: ValueKey('album-photo-$i'),
-      onTap: () => widget._open(context, i),
-      child: Image(
-        image: _preview(i),
+      onTap: () => widget._open(context, i, shown: _sharp?.$1 == i ? _sharp!.$2 : null),
+      child: SharpPhoto(
+        widget.files[i]['id'] == null ? widget.localPhotos[i] : _original(widget.files[i], widget.server),
+        thumbnail: _preview(i),
+        frame: frame,
+        active: i == _index,
         fit: BoxFit.cover,
         alignment: Alignment.topCenter,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) => Icon(Icons.broken_image_outlined, color: context.palette.textMuted),
+        onImage: (image) {
+          if (image != null) {
+            _sharp = (i, image);
+          } else if (_sharp?.$1 == i) {
+            _sharp = null;
+          }
+        },
       ),
     ),
   );
@@ -177,7 +254,7 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
     );
   }
 
-  Widget _carousel(BuildContext context) {
+  Widget _carousel(BuildContext context, Size frame) {
     final p = context.palette;
     final count = widget.files.length;
     final scroll = ScrollConfiguration.of(context);
@@ -185,59 +262,76 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
       key: const ValueKey('expanded-album'),
       children: [
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: ColoredBox(
-              color: p.botBubble,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ScrollConfiguration(
-                    behavior: scroll.copyWith(dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse}, scrollbars: false),
-                    child: PageView.builder(
-                      key: const ValueKey('album-pages'),
-                      controller: _pages,
-                      itemCount: count,
-                      onPageChanged: _select,
-                      itemBuilder: (_, i) => Builder(builder: (context) => _page(context, i)),
+          child: TapRegion(
+            onTapOutside: _outside,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: ColoredBox(
+                color: p.botBubble,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ScrollConfiguration(
+                      behavior: scroll.copyWith(dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse}, scrollbars: false),
+                      child: PageView.builder(
+                        key: const ValueKey('album-pages'),
+                        controller: _pages,
+                        itemCount: count,
+                        onPageChanged: _select,
+                        itemBuilder: (_, i) => Builder(builder: (context) => _page(context, i, frame)),
+                      ),
                     ),
-                  ),
-                  if (Theme.of(context).platform == TargetPlatform.macOS) ...[_arrow(-1), _arrow(1)],
-                ],
+                    if (Theme.of(context).platform == TargetPlatform.macOS) ...[_arrow(-1), _arrow(1)],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        SizedBox(
-          height: 48,
-          child: Row(
-            children: [
-              const SizedBox(width: 10),
-              Text('${_index + 1}/$count', style: Theme.of(context).textTheme.labelMedium),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < count; i++)
-                        AnimatedContainer(
-                          duration: Motion.of(context, Motion.quick),
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          height: 6,
-                          width: i == _index ? 16 : 6,
-                          decoration: ShapeDecoration(
-                            color: i == _index ? p.text : p.textMuted.withValues(alpha: .34),
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                    ],
+        // A screen reader does not tap beside things.
+        Semantics(
+          container: true,
+          button: true,
+          label: '사진 묶음 접기',
+          value: '$count장 중 ${_index + 1}번째',
+          onTap: toggle,
+          excludeSemantics: true,
+          child: SizedBox(
+            height: _rail,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: Text('${_index + 1}/$count', style: Theme.of(context).textTheme.labelMedium),
                   ),
                 ),
-              ),
-              TextButton.icon(onPressed: toggle, icon: const Icon(Icons.expand_less), label: const Text('접기')),
-            ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 64),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          AnimatedContainer(
+                            duration: Motion.of(context, Motion.quick),
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            height: 6,
+                            width: i == _index ? 16 : 6,
+                            decoration: ShapeDecoration(
+                              color: i == _index ? p.text : p.textMuted.withValues(alpha: .34),
+                              shape: const StadiumBorder(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -265,10 +359,10 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
       // Only geometry and opacity vary during the spread. Keep the image
       // providers and page subtree stable until selection or constraints change.
       final deck = widget._deck(context);
-      late final carousel = _carousel(context);
       final compact = math.min(width, 276.0);
       final cap = math.min(520.0, MediaQuery.heightOf(context) * .48);
       final height = math.min(width / _ratio, cap);
+      late final carousel = _carousel(context, Size(width, height));
       return TweenAnimationBuilder<double>(
         tween: Tween(end: height),
         duration: Motion.of(context, Motion.standard),
@@ -276,11 +370,12 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
         builder: (context, h, _) => AnimatedBuilder(
           animation: _spread,
           builder: (context, _) {
+            _open = h;
             if (_spread.isDismissed) return SizedBox(width: compact, height: 217, child: _cover(deck));
             final t = Motion.move.transform(_spread.value);
             return SizedBox(
               width: compact + (width - compact) * t,
-              height: 217 + (h + 48 - 217) * t,
+              height: _heightAt(_spread.value),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -292,7 +387,7 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
                     IgnorePointer(
                       child: Opacity(
                         opacity: 1 - const Interval(.38, .94).transform(t),
-                        child: Padding(padding: EdgeInsets.fromLTRB(8 * (1 - t), 24 * (1 - t), 10 * (1 - t), 9 + 39 * t), child: deck),
+                        child: Padding(padding: EdgeInsets.fromLTRB(8 * (1 - t), 24 * (1 - t), 10 * (1 - t), 9 + (_rail - 9) * t), child: deck),
                       ),
                     ),
                 ],
@@ -306,11 +401,12 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
 }
 
 class _Gallery extends StatefulWidget {
-  const _Gallery({required this.initial, required this.album, required this.origin, required this.intrinsic, required this.animation});
+  const _Gallery({required this.initial, required this.album, required this.origin, required this.intrinsic, required this.shown, required this.animation});
   final int initial;
   final ImageAlbum album;
   final AttachmentOrigin origin;
   final Size? intrinsic;
+  final ImageProvider? shown;
   final Animation<double> animation;
 
   @override
@@ -460,7 +556,7 @@ class _GalleryState extends State<_Gallery> {
                         }),
                         itemBuilder: (_, i) => _ZoomPage(
                           key: ValueKey(i),
-                          thumbnail: 584,
+                          thumbnail: i == widget.initial ? widget.shown : null,
                           file: files[i],
                           server: widget.album.server,
                           active: _index == i,
@@ -517,7 +613,7 @@ class _GalleryState extends State<_Gallery> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14 * (1 - t)),
                 child: Image(
-                  image: _image(files[_index], widget.album.server, 584),
+                  image: widget.shown ?? _image(files[_index], widget.album.server, 584),
                   fit: BoxFit.cover,
                   alignment: Alignment.topCenter,
                   errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -545,7 +641,7 @@ class _ZoomPage extends StatefulWidget {
   });
   final Json file;
   final String server;
-  final int? thumbnail;
+  final ImageProvider? thumbnail;
   final bool active;
   final ValueChanged<bool> onZoom;
   @override
@@ -599,26 +695,15 @@ class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) => GestureDetector(
     onDoubleTapDown: (d) => _tap = d.localPosition,
     onDoubleTap: _toggle,
-    child: InteractiveViewer(
-      transformationController: _matrix,
-      onInteractionStart: (_) => _clock.stop(),
+    child: ZoomPhoto(
+      _original(widget.file, widget.server),
+      thumbnail: widget.thumbnail ?? _image(widget.file, widget.server, 584),
+      controller: _matrix,
+      onStart: _clock.stop,
       maxScale: 6,
-      child: Image(
-        image: _image(widget.file, widget.server, 3072),
-        fit: BoxFit.contain,
-        frameBuilder: (_, child, frame, _) {
-          if (frame != null) return child;
-          final limit = widget.thumbnail;
-          if (limit == null) return const Center(child: CircularProgressIndicator(color: Colors.white60));
-          return Image(
-            image: _image(widget.file, widget.server, limit),
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          );
-        },
-        errorBuilder: (_, _, _) => const Center(
-          child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white70)),
-        ),
+      active: widget.active,
+      error: const Center(
+        child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white70)),
       ),
     ),
   );

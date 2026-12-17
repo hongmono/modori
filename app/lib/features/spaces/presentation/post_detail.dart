@@ -17,10 +17,10 @@ import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/widgets.dart' show FloatCircle;
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
-import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/files.dart';
 import 'package:modori/features/chat/presentation/room_read.dart';
+import 'package:modori/features/chat/presentation/sharp_photo.dart';
 import 'package:modori/features/spaces/presentation/summary.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 
@@ -195,28 +195,7 @@ class PostDetail extends StatelessWidget {
     Widget picture(String id, {bool small = false}) {
       final url = fileUri(s.serverUrl,id).toString();
       return GestureDetector(
-        onTap: () => showAttachment(
-          context,
-          Stack(
-            alignment: Alignment.topRight,
-            children: [
-              InteractiveViewer(
-                child: hubPicture(
-                  url,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Center(child: Text('사진을 열 수 없어요.')),
-                ),
-              ),
-              if (isMac)
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Material(color: context.palette.card, shape: const CircleBorder(), child: const CloseButton()),
-                )
-              else
-                const CloseButton(),
-            ],
-          ),
-        ),
+        onTap: () => showPhoto(context, HubImage(url), thumbnail: hubPicture(url, cacheWidth: 1200).image),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(

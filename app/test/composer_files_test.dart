@@ -87,6 +87,13 @@ void main() {
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: draft, matching: find.text('홈.png')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(s.chat.attachments, hasLength(1));
     await tester.tap(find.byTooltip('홈.png 빼기'));
     await tester.pumpAndSettle();
     expect(s.chat.attachments, isEmpty);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:modori/core/ui/visible_surface.dart';
 import 'package:modori/core/ui/attachment_motion.dart';
 import 'package:modori/core/ui/mac_controls.dart';
@@ -18,15 +19,17 @@ Future<void> showAttachment(BuildContext context, Widget child, {bool fullscreen
     transitionDuration: duration,
     transitionBuilder: (_, _, _, page) => page,
     pageBuilder: (context, animation, _) {
-      final surface = AttachmentMotion(
-        origin: origin,
-        animation: animation,
-        child: Material(
-          color: fullscreen ? Colors.black : DialogTheme.of(context).backgroundColor ?? Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(fullscreen ? 0 : isMac ? 14 : 28),
-          clipBehavior: Clip.antiAlias,
-          child: VisibleSurface(
-            child: RepaintBoundary(child: fullscreen && chrome ? MacWindowPage(color: Colors.black, child: child) : child),
+      final surface = EscapeCloses(
+        child: AttachmentMotion(
+          origin: origin,
+          animation: animation,
+          child: Material(
+            color: fullscreen ? Colors.black : DialogTheme.of(context).backgroundColor ?? Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(fullscreen ? 0 : isMac ? 14 : 28),
+            clipBehavior: Clip.antiAlias,
+            child: VisibleSurface(
+              child: RepaintBoundary(child: fullscreen && chrome ? MacWindowPage(color: Colors.black, child: child) : child),
+            ),
           ),
         ),
       );
@@ -49,6 +52,26 @@ Future<void> showAttachment(BuildContext context, Widget child, {bool fullscreen
         child: surface,
       );
     },
+  );
+}
+
+/// Escape closes the route this is in, and only that one.
+///
+/// The keys of the page are heard here, also when nothing in it has the focus.
+class EscapeCloses extends StatelessWidget {
+  const EscapeCloses({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FocusScope(
+    autofocus: true,
+    onKeyEvent: (_, event) {
+      if (event.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+      // Holding the key must not go on to what is below.
+      if (event is KeyDownEvent && ModalRoute.isCurrentOf(context) == true) Navigator.pop(context);
+      return KeyEventResult.handled;
+    },
+    child: child,
   );
 }
 

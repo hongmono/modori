@@ -99,7 +99,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('2/6'), findsOneWidget);
-    await tester.tap(find.text('접기'));
+    await tester.tap(find.text('2/6'));
     await tester.pumpAndSettle();
     expect(inline, findsNothing);
     await tester.tap(find.byType(ImageAlbum));
@@ -205,7 +205,7 @@ void main() {
     await setup(tester, size: const Size(880, 920));
     await tester.tap(find.byType(ImageAlbum));
     await tester.pump();
-    expect(find.text('접기'), findsOneWidget);
+    expect(inline, findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('album-photo-0')));
     await tester.pump();
     expect(find.text('1 / 6'), findsOneWidget);
@@ -237,7 +237,7 @@ void main() {
     await tester.tap(album);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('album-pages')), findsOneWidget);
-    expect(find.text('접기'), findsOneWidget);
+    expect(find.text('접기'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('album-photo-0')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
@@ -256,9 +256,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('album-pages')), findsOneWidget);
     expect(album, findsOneWidget);
-    await tester.tap(find.text('접기'));
+    await tester.tap(find.text('1/6'));
     await tester.pumpAndSettle();
-    expect(find.text('접기'), findsNothing);
+    expect(inline, findsNothing);
     expect(find.text('6'), findsOneWidget);
   });
 

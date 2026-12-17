@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.*
 import io.flutter.plugin.common.BinaryMessenger
@@ -81,6 +82,12 @@ internal class HtmlSpace(context: Context, private val channel: MethodChannel) :
     init {
         channel.setMethodCallHandler { call, result ->
             if (call.method == "start" && !disposed) {
+                // A document over the conversation closes with Escape. A space keeps the key for its page.
+                if (call.argument<Boolean>("escape") == true) view.setOnKeyListener { _, code, event ->
+                    if (code != KeyEvent.KEYCODE_ESCAPE) return@setOnKeyListener false
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) channel.invokeMethod("escape", null)
+                    true
+                }
                 val html = context.assets.open("space-host.html").bufferedReader().use { it.readText() }
                 view.loadDataWithBaseURL("$origin/", html, "text/html", "UTF-8", null)
                 result.success(null)

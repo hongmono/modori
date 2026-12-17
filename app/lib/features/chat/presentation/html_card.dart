@@ -65,16 +65,18 @@ class HtmlCard extends StatelessWidget {
     final route = PageRouteBuilder<void>(
       transitionDuration: duration,
       reverseTransitionDuration: duration,
-      pageBuilder: (_, animation, _) => AttachmentMotion(
-        origin: origin,
-        animation: animation,
-        child: MacWindowPage(
-          child: Scaffold(
-            appBar: AppBar(
-              leading: const CloseButton(),
-              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      pageBuilder: (_, animation, _) => EscapeCloses(
+        child: AttachmentMotion(
+          origin: origin,
+          animation: animation,
+          child: MacWindowPage(
+            child: Scaffold(
+              appBar: AppBar(
+                leading: const CloseButton(),
+                title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              body: SafeArea(child: VisibleSurface(child: source != null ? _Document(source!) : _Download(url!))),
             ),
-            body: SafeArea(child: VisibleSurface(child: source != null ? _Document(source!) : _Download(url!))),
           ),
         ),
       ),
@@ -226,6 +228,11 @@ class _DocumentState extends State<_Document> {
         setState(() => failed = true);
         return;
       }
+      // The page has the keyboard once it was clicked.
+      if (call.method == 'escape') {
+        if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+        return;
+      }
       if (call.method == 'ready' && !ready) {
         ready = true;
         await _update(current, initial: true);
@@ -248,7 +255,7 @@ class _DocumentState extends State<_Document> {
       }
     });
     try {
-      await current.invokeMethod<void>('start');
+      await current.invokeMethod<void>('start', {'escape': true});
     } on PlatformException {
       if (mounted && current == channel) setState(() => failed = true);
     }

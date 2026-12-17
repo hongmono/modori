@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:modori/core/ui/visible_surface.dart';
 import 'package:flutter/services.dart';
@@ -13,12 +14,14 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/audio_clip.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
 import 'package:modori/features/chat/presentation/html_card.dart';
+import 'package:modori/features/chat/presentation/sharp_photo.dart';
 import 'package:modori/features/chat/presentation/video_preview.dart';
 
 export 'package:modori/features/chat/presentation/video_preview.dart' show VideoFrame, VideoPreview;
@@ -27,9 +30,12 @@ part 'package:modori/features/chat/presentation/image_album.dart';
 
 Uri _url(Json file, String server) => fileUri(server, file['id']);
 
+ImageProvider _original(Json file, String server) =>
+    HubImage(_url(file, server).toString(), streamToDisk: (file['size'] as int? ?? 0) >= 4 << 20);
+
 ImageProvider _image(Json file, String server, int limit) =>
     ResizeImage(
-      HubImage(_url(file, server).toString(), streamToDisk: (file['size'] as int? ?? 0) >= 4 << 20),
+      _original(file, server),
       width: limit,
       height: limit,
       policy: ResizeImagePolicy.fit,
@@ -146,31 +152,7 @@ class Attachment extends StatelessWidget {
         : size < 1048576
         ? '${(size / 1024).ceil()} KB'
         : '${(size / 1048576).toStringAsFixed(1)} MB';
-    void open() => showAttachment(
-      context,
-      Stack(
-        alignment: Alignment.topRight,
-        children: [
-          InteractiveViewer(
-            child: Image(
-              image: _image(file, server, 2600),
-              fit: BoxFit.contain,
-              frameBuilder: (_, child, frame, _) => frame != null
-                  ? child
-                  : Image(image: _image(file, server, 584), fit: BoxFit.contain, errorBuilder: (_, _, _) => const SizedBox.shrink()),
-              errorBuilder: (_, _, _) => const Text('이미지를 열 수 없어요.'),
-            ),
-          ),
-          if (isMac)
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Material(color: context.palette.card, shape: const CircleBorder(), child: const CloseButton()),
-            )
-          else
-            const CloseButton(),
-        ],
-      ),
-    );
+    void open() => showPhoto(context, _original(file, server), thumbnail: _image(file, server, 584));
     final p = context.palette;
     if (image) {
       return InkWell(

@@ -207,6 +207,10 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 **Skills.** A slash that begins a word opens the list of skills above the composer, also within a sentence. It rises from the composer in 260ms and falls back in 150ms, and its upper edge follows the number of rows. A chosen skill stays `/name` in the text. A soft rounded shape is drawn behind it in the composer and in the bubble, only when the name is exactly in the list. The shape is painted and never replaces the text, so the caret, selection, composing and copying stay those of text.
 
+**Photos.** Several photos are a small deck that opens in place to the width of the message. A press beside it folds it again, and whatever was pressed still does its own work. Scrolling, dragging and holding do not fold it, and the lines being read stay where they are. There is no button for it; screen readers get an action on the row of dots. The deck uses small thumbnails. An opened photo is decoded for the pixels it covers on the screen, never above the file, replaces its thumbnail without a flicker, and leaves memory when it folds (SharpPhoto).
+
+**Opened files.** A photo, video, document or draft attachment that is open large closes with Escape, one layer at a time (EscapeCloses).
+
 **Notices.** A short result appears in an opaque floating capsule 8px above the composer, or above the bottom edge where there is none (showNotice). It lies over sheets, never over the composer, and leaves after four seconds or when pulled down.
 
 **Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.

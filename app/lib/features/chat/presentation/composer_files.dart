@@ -13,6 +13,7 @@ import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
+import 'package:modori/features/chat/presentation/sharp_photo.dart';
 import 'package:modori/features/chat/presentation/video_preview.dart';
 
 const composerChannel = MethodChannel('modori/composer');
@@ -117,14 +118,10 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
             trailing: const [CloseButton(color: Colors.white)],
           ),
           Expanded(
-            child: InteractiveViewer(
-              maxScale: 5,
-              child: Center(
-                child: Image(
-                  image: ResizeImage(FileImage(File(file.path!)), width: 3072, height: 3072, policy: ResizeImagePolicy.fit),
-                  errorBuilder: (_, _, _) => const Text('이미지를 열 수 없어요.', style: TextStyle(color: Colors.white)),
-                ),
-              ),
+            child: ZoomPhoto(
+              FileImage(File(file.path!)),
+              thumbnail: draftPhoto(file),
+              error: const Center(child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white))),
             ),
           ),
         ],

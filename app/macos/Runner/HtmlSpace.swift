@@ -22,6 +22,8 @@ private final class Port: NSObject, WKScriptMessageHandler {
 
 private final class HtmlSpace: WKWebView, WKNavigationDelegate, WKUIDelegate {
   let channel: FlutterMethodChannel
+  // A document over the conversation closes with Escape. A space keeps the key for its page.
+  private var escapes = false
 
   init(channel: FlutterMethodChannel) {
     self.channel = channel
@@ -44,7 +46,9 @@ private final class HtmlSpace: WKWebView, WKNavigationDelegate, WKUIDelegate {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(FlutterMethodNotImplemented) }
       switch call.method {
-      case "start": self.start(result)
+      case "start":
+        self.escapes = (call.arguments as? [String: Any])?["escape"] as? Bool ?? false
+        self.start(result)
       case "update":
         guard let text = call.arguments as? String else { return result(FlutterMethodNotImplemented) }
         self.callAsyncJavaScript("window.modoriPort.postMessage(text)", arguments: ["text": text], in: nil, in: .page) { outcome in
@@ -63,6 +67,11 @@ private final class HtmlSpace: WKWebView, WKNavigationDelegate, WKUIDelegate {
     configuration.userContentController.removeAllUserScripts()
   }
   private static var failure: FlutterError { FlutterError(code: "html", message: "HTML을 열 수 없어요.", details: nil) }
+
+  override func keyDown(with event: NSEvent) {
+    guard escapes, event.keyCode == 53 else { return super.keyDown(with: event) }
+    if !event.isARepeat { channel.invokeMethod("escape", arguments: nil) }
+  }
 
   private func start(_ result: @escaping FlutterResult) {
     guard let file = Bundle.main.url(forResource: "space-host", withExtension: "html"),
