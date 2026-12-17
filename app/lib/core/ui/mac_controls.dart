@@ -1,7 +1,7 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
@@ -36,7 +36,7 @@ Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, I
   );
 }
 
-Future<void> macSheet(BuildContext context, WidgetBuilder builder, {double width = 550}) => showDialog<void>(
+Future<void> macSheet(BuildContext context, WidgetBuilder builder, {double width = 550}) => openDialog<void>(
   context: context,
   builder: (context) => ValueListenableBuilder<bool>(
     valueListenable: MacWindow.fullScreen,
@@ -237,7 +237,10 @@ class MacWindowPage extends StatelessWidget {
 
 class MacPageTransitionsBuilder extends PageTransitionsBuilder {
   const MacPageTransitionsBuilder();
-  static const _fallback = CupertinoPageTransitionsBuilder();
+  static const _axis = AxisPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => _axis.transitionDuration;
 
   @override
   Widget buildTransitions<T>(
@@ -248,7 +251,7 @@ class MacPageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     final page = route.isFirst ? child : MacWindowPage(child: child);
-    return _fallback.buildTransitions(route, context, animation, secondaryAnimation, page);
+    return _axis.buildTransitions(route, context, animation, secondaryAnimation, page);
   }
 }
 

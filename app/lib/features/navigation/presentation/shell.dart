@@ -17,6 +17,7 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
@@ -129,7 +130,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         s.settings.toggleProfilePanel();
       case 'rooms':
         _reveal();
-        showDialog<void>(
+        openDialog<void>(
           context: context,
           builder: (_) => ValueListenableBuilder<bool>(
             valueListenable: MacWindow.fullScreen,
@@ -209,7 +210,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         _inbox.start(readApp(context), (error) {
           if (!mounted) return;
           if (error != null) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+            showNotice(context, error);
             return;
           }
           Navigator.of(context).popUntil((route) => route.isFirst);
@@ -255,23 +256,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       bucket: _bucket,
       child: AnimatedSwitcher(
         key: const ValueKey('channel-content'),
-        duration: Motion.of(context, const Duration(milliseconds: 180)),
-        switchInCurve: Curves.easeInOut,
-        switchOutCurve: Curves.easeInOut,
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.expand,
-          children: [
-            for (final pane in [...previous, ?current])
-              ExcludeSemantics(
-                key: pane.key,
-                excluding: pane != current,
-                child: IgnorePointer(
-                  ignoring: pane != current,
-                  child: ExcludeFocus(excluding: pane != current, child: pane),
-                ),
-              ),
-          ],
-        ),
+        duration: Motion.of(context, Motion.quick),
+        switchInCurve: Motion.move,
+        switchOutCurve: Motion.move,
+        layoutBuilder: paneStack,
         child: KeyedSubtree(key: ValueKey(s.tab), child: _content(s, layout, isMac ? null : openMenu)),
       ),
     );
@@ -352,59 +340,65 @@ class _AppShellState extends ConsumerState<AppShell> {
     switch (s.tab) {
       case AppTab.chat:
         final id = s.chat.roomId;
-        final title = s.assistant.value.screenTitle(id);
-        if (title != null && s.repository is ScreensApi) {
-          if (resting) return const SizedBox.shrink();
-          return ChannelScreen(
-            key: ValueKey(id),
-            id: id,
-            title: title,
-            api: s.repository as ScreensApi,
-            server: s.serverUrl,
-            revision: s.screenRevision,
-            onMenu: openMenu,
-          );
-        }
-        final space = s.boards.currentSpace;
-        if (space != null && !s.chat.showingForum) {
-          if (resting) return const SizedBox.shrink();
-          return SpacePane(space, key: ValueKey(space.id), layout: layout, onMenu: openMenu);
-        }
-        final channel = s.chat.activeChannel;
-        final split = layout.splitDetail && s.chat.room?.forum != null;
-        final parent = s.chat.room?.forum;
-        final doc = parent == null ? null : s.boards.detail(parent);
-        final post = doc == null ? null : s.boards.postFor(doc, s.chat.roomId);
-        final hasDetail = doc?.screen?['detail'] != null && post?['detail'] != null;
-        if (resting && (s.chat.showingForum || hasDetail && !s.boards.spaceChat)) return const SizedBox.shrink();
-        Widget pane = hasDetail && !s.boards.spaceChat
-            ? PostDetail(doc!, post!, key: ValueKey(s.chat.roomId), layout: layout)
-            : ChatScreen(
-                key: ValueKey(s.chat.roomId),
-                layout: layout,
-                onMenu: split ? null : openMenu,
-                onBoard: hasDetail ? () => s.boards.showSpaceChat(false) : null,
-              );
-        if (channel != null && channel.isForum) {
-          final list = ForumList(channel: channel, onMenu: openMenu);
-          if (s.chat.showingForum) {
-            pane = list;
-          } else if (split) {
-            pane = Row(
-              children: [
-                SizedBox(width: 300, child: RepaintBoundary(child: list)),
-                Expanded(key: const ValueKey('workspace'), child: pane),
-              ],
-            );
-          }
-        }
-        return pane;
+        final forum = s.chat.room?.forum;
+        return PlaceSwitcher(id: id, group: forum ?? id, detail: forum != null, child: _place(s, layout, openMenu, resting));
       default:
         return Padding(
           padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
           child: _pane(s, layout, openMenu),
         );
     }
+  }
+
+  Widget _place(AppState s, WindowLayout layout, VoidCallback? openMenu, bool resting) {
+    final id = s.chat.roomId;
+    final title = s.assistant.value.screenTitle(id);
+    if (title != null && s.repository is ScreensApi) {
+      if (resting) return const SizedBox.shrink();
+      return ChannelScreen(
+        key: ValueKey(id),
+        id: id,
+        title: title,
+        api: s.repository as ScreensApi,
+        server: s.serverUrl,
+        revision: s.screenRevision,
+        onMenu: openMenu,
+      );
+    }
+    final space = s.boards.currentSpace;
+    if (space != null && !s.chat.showingForum) {
+      if (resting) return const SizedBox.shrink();
+      return SpacePane(space, key: ValueKey(space.id), layout: layout, onMenu: openMenu);
+    }
+    final channel = s.chat.activeChannel;
+    final split = layout.splitDetail && s.chat.room?.forum != null;
+    final parent = s.chat.room?.forum;
+    final doc = parent == null ? null : s.boards.detail(parent);
+    final post = doc == null ? null : s.boards.postFor(doc, s.chat.roomId);
+    final hasDetail = doc?.screen?['detail'] != null && post?['detail'] != null;
+    if (resting && (s.chat.showingForum || hasDetail && !s.boards.spaceChat)) return const SizedBox.shrink();
+    Widget pane = hasDetail && !s.boards.spaceChat
+        ? PostDetail(doc!, post!, key: ValueKey(s.chat.roomId), layout: layout)
+        : ChatScreen(
+            key: ValueKey(s.chat.roomId),
+            layout: layout,
+            onMenu: split ? null : openMenu,
+            onBoard: hasDetail ? () => s.boards.showSpaceChat(false) : null,
+          );
+    if (channel != null && channel.isForum) {
+      final list = ForumList(channel: channel, onMenu: openMenu);
+      if (s.chat.showingForum) {
+        pane = list;
+      } else if (split) {
+        pane = Row(
+          children: [
+            SizedBox(width: 300, child: RepaintBoundary(child: list)),
+            Expanded(key: const ValueKey('workspace'), child: pane),
+          ],
+        );
+      }
+    }
+    return pane;
   }
 
   Widget _pane(AppState s, WindowLayout layout, VoidCallback? openMenu) {

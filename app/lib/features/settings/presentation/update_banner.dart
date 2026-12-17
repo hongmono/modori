@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/settings/data/updater.dart';
@@ -17,7 +18,7 @@ import 'package:modori/features/settings/presentation/settings_controller.dart';
   final mac = defaultTargetPlatform == TargetPlatform.macOS;
   Future<void> install() async {
     if (!await s.updates.installUpdate() && !mac && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('"이 출처의 앱 설치 허용"을 켠 뒤 설치를 다시 눌러 주세요.')));
+      showNotice(context, '"이 출처의 앱 설치 허용"을 켠 뒤 설치를 다시 눌러 주세요.');
     }
   }
 

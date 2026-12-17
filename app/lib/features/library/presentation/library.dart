@@ -9,6 +9,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -122,17 +123,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   child: FutureBuilder<List<Json>>(
                     future: _items,
                     builder: (context, snapshot) {
-                      if (snapshot.hasError) return _retry(_refresh);
-                      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-                      final items = snapshot.requireData;
-                      if (isMac && items.isEmpty) {
-                        return MacEmpty(
-                          icon: widget.memories ? Icons.search_off : Icons.calendar_today_outlined,
-                          title: widget.memories ? '일치하는 기억이 없어요.' : '시간을 정해 둔 일이 없어요.',
+                      if (snapshot.hasError) return PhaseSwitcher(phase: LoadPhase.error, child: _retry(_refresh));
+                      final items = snapshot.data;
+                      if (items == null) return const PhaseSwitcher(phase: LoadPhase.loading, child: null);
+                      if (items.isEmpty) {
+                        final none = widget.memories ? '일치하는 기억이 없어요.' : '시간을 정해 둔 일이 없어요.';
+                        return PhaseSwitcher(
+                          phase: LoadPhase.empty,
+                          child: isMac
+                              ? MacEmpty(icon: widget.memories ? Icons.search_off : Icons.calendar_today_outlined, title: none)
+                              : Center(child: Text(none)),
                         );
                       }
-                      if (items.isEmpty) return Center(child: Text(widget.memories ? '일치하는 기억이 없어요.' : '시간을 정해 둔 일이 없어요.'));
-                      return ScrollEdge(child: ListView.separated(
+                      return PhaseSwitcher(phase: LoadPhase.content, child: ScrollEdge(child: ListView.separated(
                         key: ValueKey(_items),
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                         itemCount: items.length,
@@ -162,7 +165,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ],
                           );
                         },
-                      ));
+                      )));
                     },
                   ),
                 ),
@@ -268,20 +271,28 @@ class _MemoryDetailState extends State<_MemoryDetail> {
             future: _body,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return _retry(
-                  () => setState(() {
-                    _body = _load();
-                  }),
+                return PhaseSwitcher(
+                  phase: LoadPhase.error,
+                  child: _retry(
+                    () => setState(() {
+                      _body = _load();
+                    }),
+                  ),
                 );
               }
-              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-              return ListView.builder(
-                padding: const EdgeInsets.all(20),
-                itemCount: snapshot.requireData.length,
-                itemBuilder: (_, i) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: MarkdownBody(data: snapshot.requireData[i], selectable: true, imageBuilder: (_, _, alt) => Text(alt ?? '이미지')),
-                ),
+              final parts = snapshot.data;
+              return PhaseSwitcher(
+                phase: parts == null ? LoadPhase.loading : LoadPhase.content,
+                child: parts == null
+                    ? null
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(20),
+                        itemCount: parts.length,
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: MarkdownBody(data: parts[i], selectable: true, imageBuilder: (_, _, alt) => Text(alt ?? '이미지')),
+                        ),
+                      ),
               );
             },
           ),

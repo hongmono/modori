@@ -155,13 +155,19 @@ class _DownloadState extends State<_Download> {
   Widget build(BuildContext context) => FutureBuilder(
     future: source,
     builder: (context, result) {
-      if (result.hasData) return _Document(result.data!);
       if (result.hasError) {
-        return Center(
-          child: TextButton(onPressed: () => setState(() => source = fileText(widget.url)), child: const Text('다시 불러오기')),
+        return PhaseSwitcher(
+          phase: LoadPhase.error,
+          child: Center(
+            child: TextButton(onPressed: () => setState(() => source = fileText(widget.url)), child: const Text('다시 불러오기')),
+          ),
         );
       }
-      return const Center(child: CircularProgressIndicator());
+      final text = result.data;
+      return PhaseSwitcher(
+        phase: text == null ? LoadPhase.loading : LoadPhase.content,
+        child: text == null ? null : _Document(text),
+      );
     },
   );
 }
@@ -256,7 +262,14 @@ class _DocumentState extends State<_Document> {
 
   @override
   Widget build(BuildContext context) => failed || !const {TargetPlatform.android, TargetPlatform.macOS}.contains(defaultTargetPlatform)
-      ? const Center(child: Text('미리보기를 열 수 없어요.'))
+      ? TweenAnimationBuilder<double>(
+          // The page itself goes at once: its view may already be gone.
+          duration: Motion.of(context, Motion.standard),
+          curve: Motion.enter,
+          tween: Tween(begin: 0, end: 1),
+          builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+          child: const Center(child: Text('미리보기를 열 수 없어요.')),
+        )
       : defaultTargetPlatform == TargetPlatform.macOS
       ? AppKitView(viewType: 'modori/html', onPlatformViewCreated: _created)
       : AndroidView(

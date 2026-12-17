@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
@@ -99,7 +100,7 @@ class ServerUpdateTile extends ConsumerWidget {
     final server = app.serverUrl;
     final controller = ref.read(serverUpdateProvider.notifier);
     Future<void> confirm() async {
-      final ok = await showDialog<bool>(
+      final ok = await openDialog<bool>(
         context: context,
         builder: (ctx) => ModoriDialog(
           title: Text('서버를 ${info.latest} 버전으로 업데이트할까요?'),

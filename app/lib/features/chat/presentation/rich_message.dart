@@ -16,6 +16,7 @@ import 'package:html/parser.dart' as parser;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:modori/core/network/attachments.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/blocks.dart';
@@ -163,7 +164,7 @@ Future<bool> copyChatText(BuildContext context, String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     return true;
   } on PlatformException {
-    if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사하지 못했어요. 다시 시도해 주세요.')));
+    if (context.mounted) showNotice(context, '복사하지 못했어요. 다시 시도해 주세요.');
     return false;
   }
 }

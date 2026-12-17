@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
@@ -41,6 +43,7 @@ Future<List<PlatformFile>> chooseAttachments(BuildContext context, int remaining
   }
   final choice = await showModalBottomSheet<_Source>(
     context: context,
+    sheetAnimationStyle: Motion.sheet(context),
     useSafeArea: true,
     showDragHandle: true,
     builder: (context) => SafeArea(
@@ -91,7 +94,7 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
     try {
       await openExternalFile(context, file.name, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
     } catch (_) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('이 파일을 열 수 없어요.')));
+      if (context.mounted) showNotice(context, '이 파일을 열 수 없어요.');
     }
     return;
   }

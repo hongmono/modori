@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/ui/format.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 
@@ -12,7 +13,7 @@ Future<void> openThread(BuildContext context, Uri link) async {
   try {
     if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
   } catch (_) {}
-  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('T3 세션을 열 수 없어요.')));
+  if (context.mounted) showNotice(context, 'T3 세션을 열 수 없어요.');
 }
 
 (String, IconData, Color) _status(BuildContext context, SessionState state) {

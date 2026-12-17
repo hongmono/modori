@@ -11,6 +11,7 @@ import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -60,19 +61,15 @@ Future<void> _export(BuildContext context, Json file, String server, [_Action ac
         mimeType: type,
         data: bytes,
       );
-      if (context.mounted && result != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('파일을 저장했어요.')));
+      if (context.mounted && result != null) showNotice(context, '파일을 저장했어요.');
     }
   } catch (_) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(switch (action) {
+      showNotice(context, switch (action) {
             _Action.share => '이미지를 공유하지 못했어요.',
             _Action.open => '이 파일을 열 수 없어요.',
             _Action.save => '파일 저장에 실패했어요. 연결을 확인해 주세요.',
-          }),
-        ),
-      );
+          });
     }
   } finally {
     if (temporary != null && await temporary.exists()) await temporary.delete();

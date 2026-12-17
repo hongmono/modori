@@ -9,6 +9,7 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/tasks/domain/board.dart';
@@ -229,10 +230,10 @@ class _Card extends StatelessWidget {
     if (!context.mounted || api != app.repository) return;
     if (result == 'open' && link != null) return openThread(context, link);
     if (result == 'archive') {
-      final messenger = ScaffoldMessenger.of(context);
+      final notices = Notices.of(context);
       final assistant = context.assistant;
       final sent = await app.work.requestArchive(item.id);
-      if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(sent ? '${assistant.name}에게 보관을 요청했어요.' : '보관 요청을 보내지 못했어요.')));
+      notices.show(sent ? '${assistant.name}에게 보관을 요청했어요.' : '보관 요청을 보내지 못했어요.');
     }
   }
 

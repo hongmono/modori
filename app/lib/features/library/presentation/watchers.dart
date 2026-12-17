@@ -5,6 +5,8 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 
 // Earlier versions let the owner hide this list in channel management.
 class HiddenWatchers extends StatefulWidget {
@@ -22,7 +24,7 @@ class _HiddenWatchersState extends State<HiddenWatchers> {
     try {
       await readApp(context).toggleExtension('watchers', true);
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('목록을 표시하지 못했어요. 다시 시도해 주세요.')));
+      if (mounted) showNotice(context, '목록을 표시하지 못했어요. 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -80,7 +82,7 @@ class WatchersState extends State<Watchers> {
 
   Future<void> update(String id, {bool? enabled}) async {
     if (enabled == false) {
-      final ok = await showDialog<bool>(
+      final ok = await openDialog<bool>(
         context: context,
         builder: (c) => ModoriDialog(
           title: Text('‘$id’ 지켜보기를 끌까요?'),
@@ -98,7 +100,7 @@ class WatchersState extends State<Watchers> {
       await widget.api.updateWatcher(id, enabled: enabled);
       if (mounted) await load();
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('변경하지 못했어요. 다시 시도해 주세요.')));
+      if (mounted) showNotice(context, '변경하지 못했어요. 다시 시도해 주세요.');
     } finally {
       if (mounted) setState(() => saving = null);
     }
@@ -111,9 +113,13 @@ class WatchersState extends State<Watchers> {
 
   @override
   Widget build(BuildContext context) {
-    if (rows == null && !failed) return const Center(child: CircularProgressIndicator());
     final items = rows?.where((row) => context.assistant.supports(row['extensionId'] ?? 'watchers')).toList() ?? [];
-    return ListView(
+    final phase = rows == null
+        ? (failed ? LoadPhase.error : LoadPhase.loading)
+        : items.isEmpty
+        ? (failed ? LoadPhase.error : LoadPhase.empty)
+        : LoadPhase.content;
+    return PhaseSwitcher(phase: phase, child: ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       children: [
         if (failed) TextButton(onPressed: load, child: const Text('상태를 확인하지 못했어요. 다시 시도')),
@@ -145,6 +151,6 @@ class WatchersState extends State<Watchers> {
             ),
           ),
       ],
-    );
+    ));
   }
 }

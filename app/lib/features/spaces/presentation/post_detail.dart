@@ -11,6 +11,8 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/widgets.dart' show FloatCircle;
 import 'package:modori/core/ui/theme.dart';
@@ -58,6 +60,7 @@ class PostDetail extends StatelessWidget {
       }
       showModalBottomSheet<void>(
         context: context,
+        sheetAnimationStyle: Motion.sheet(context),
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
@@ -426,7 +429,7 @@ class PostDetail extends StatelessWidget {
                   ? null
                   : () async {
                       var draft = value as String;
-                      final saved = await showDialog<bool>(
+                      final saved = await openDialog<bool>(
                         context: context,
                         builder: (context) => ModoriDialog(
                           title: Text(label),
@@ -467,7 +470,7 @@ Uri? _uri(dynamic value) {
   return u != null && u.scheme == 'https' && u.host.isNotEmpty && u.userInfo.isEmpty ? u : null;
 }
 
-void _notice(BuildContext context, String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void _notice(BuildContext context, String text) => showNotice(context, text);
 Future<void> _visit(BuildContext context, Uri url) async {
   try {
     if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
@@ -487,7 +490,7 @@ class _ReviewState extends State<_Review> {
   bool busy = false;
   Future<void> answer(int index) async {
     final s = readApp(context), review = widget.review;
-    final yes = await showDialog<bool>(
+    final yes = await openDialog<bool>(
       context: context,
       builder: (context) => ModoriDialog(
         title: const Text('검수 응답 보내기'),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 
 /// Holding a row lifts it. Releasing in place opens its menu. Dragging saves the new order.
@@ -29,7 +30,7 @@ class _ArrangeListState extends State<ArrangeList> {
     final error = await widget.save(ids);
     if (!mounted) return;
     setState(() => saving = null);
-    if (error != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    if (error != null) showNotice(context, error);
   }
 
   @override

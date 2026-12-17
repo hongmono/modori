@@ -1,0 +1,171 @@
+// Renders every frame of the app's larger movements with sample data, to look at them one by one or as a film.
+// No hub is contacted. Not part of `flutter test`. Run:
+// flutter test tool/motion_review_test.dart --dart-define=OUT_DIR=<output> [--dart-define=ONLY=<part of a name>]
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:modori/core/network/attachments.dart';
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
+import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/chat.dart';
+import 'package:modori/features/chat/presentation/composer_files.dart';
+import 'package:modori/features/library/presentation/library.dart';
+
+import '../test/support/fake_hub.dart';
+import 'style_review_test.dart' show SampleHub, devices, only, output, sampleAssistant, sampleFile;
+
+class _Hub extends SampleHub implements LibraryApi {
+  bool unreachable = false;
+  Completer<List<Json>> answer = Completer();
+
+  _Hub() {
+    final page = contract['pages']['chat'] as Map;
+    contract['pages']['notes'] = jsonDecode(jsonEncode({
+      ...page,
+      'messages': [
+        for (final (i, text) in ['이번 달에 읽은 책은 세 권이에요.', '두 번째 책의 메모를 정리했어요.\n\n- 천천히 읽기\n- 한 장에 한 줄 남기기'].indexed)
+          {...(page['messages'] as List).last as Map, 'id': 'n${2 - i}', 'seq': 2 - i, 'channelId': 'notes', 'author': 'engine', 'text': text},
+      ],
+    }));
+  }
+
+  @override
+  Future<RoomDirectory> directory() async => unreachable ? throw const HubUnreachable('허브에 연결할 수 없어요.') : super.directory();
+  @override
+  Future<List<Json>> schedules() => answer.future;
+  @override
+  Future<List<Json>> memories(String query) => answer.future;
+  @override
+  Future<String> memory(String file) async => '본문';
+}
+
+class Film {
+  Film(this.t, this.size, this.name);
+  final WidgetTester t;
+  final Size size;
+  final String name;
+  var _n = 0;
+
+  Future<void> load([int times = 6]) async {
+    for (var i = 0; i < times; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await t.pump(const Duration(milliseconds: 120));
+    }
+  }
+
+  Future<void> frame() async {
+    final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+    await t.runAsync(() async {
+      final image = await layer.toImage(Offset.zero & size, pixelRatio: size.width > 1000 ? 1 : 1.5);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final dir = Directory('$output/$name')..createSync(recursive: true);
+      File('${dir.path}/${'${_n++}'.padLeft(3, '0')}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  /// One picture each 20 ms: the first is what was there before [change].
+  Future<void> roll(FutureOr<void> Function() change, {int ms = 360}) async {
+    await frame();
+    await change();
+    await t.pump();
+    for (var at = 0; at <= ms; at += 20) {
+      await frame();
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    await load(4);
+  }
+}
+
+void main() {
+  final scenes = <String, Future<void> Function(Film, AppState, _Hub)>{
+    '1-채널': (f, s, hub) => f.roll(() => s.chat.openRoom('notes')),
+    '1-목록과글': (f, s, hub) async {
+      s.chat.openRoom('recipe');
+      await f.load();
+      await f.roll(() => s.chat.openRoom('pasta'));
+      await f.roll(() => s.chat.backToParent());
+    },
+    '2-인용과첨부': (f, s, hub) async {
+      await f.roll(() => s.chat.replyTo(s.chat.messages.first));
+      await f.roll(() => s.chat.attach([LocalAttachment(XFile('/cache/장보기 목록.pdf'))]));
+      await f.roll(() => s.chat.removeAttachment(0));
+      await f.roll(() => s.chat.replyTo(null));
+    },
+    '2-연결안됨': (f, s, hub) async {
+      hub.unreachable = true;
+      await f.roll(() => s.chat.syncChat(force: true));
+      hub.unreachable = false;
+      await f.roll(() => s.chat.syncChat(force: true));
+    },
+    '3-기억': (f, s, hub) async {
+      Navigator.of(f.t.element(find.byType(Composer)))
+          .push<void>(MaterialPageRoute(builder: (_) => LibraryScreen(api: hub, memories: true)))
+          .ignore();
+      await f.load();
+      await f.roll(() => hub.answer.complete([
+        for (final (i, title) in ['좋아하는 음식', '여행 준비물', '운동 습관'].indexed) {'file': '$i.md', 'title': title, 'snippet': '짧게 적어 둔 내용이에요.'},
+      ]));
+    },
+    '4-알림말': (f, s, hub) async {
+      final at = f.t.element(find.byType(Composer));
+      await f.roll(() => showNotice(at, '파일을 저장했어요.'));
+      await f.t.pump(const Duration(milliseconds: 3240));
+      await f.roll(() {}, ms: 280);
+    },
+    '4-시트위알림말': (f, s, hub) async {
+      final at = f.t.element(find.byType(Composer));
+      if (isMac) {
+        openDialog<void>(
+          context: at,
+          builder: (c) => const ModoriDialog(title: Text('이름 바꾸기'), actions: [], content: SizedBox(height: 260)),
+        ).ignore();
+      } else {
+        showModalBottomSheet<void>(
+          context: at,
+          sheetAnimationStyle: Motion.sheet(at),
+          builder: (_) => const SizedBox(height: 320, child: Center(child: Text('시트'))),
+        ).ignore();
+      }
+      await f.load();
+      await f.roll(() => showNotice(at, '주소를 복사했어요.'));
+    },
+  };
+  for (final MapEntry(key: device, value: (size, platform)) in devices.entries) {
+    for (final MapEntry(key: scene, value: play) in scenes.entries) {
+      for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+        final name = '$scene-$device-${theme == ThemeMode.light ? '라이트' : '다크'}';
+        if (!name.contains(only)) continue;
+        testWidgets(name, (t) async {
+          await runZoned(() async {
+            if (platform == TargetPlatform.android) {
+              t.view.padding = t.view.viewPadding = const FakeViewPadding(top: 28, bottom: 16);
+            }
+            debugDisableShadows = false;
+            final hub = _Hub();
+            final s = await pumpApp(t, size, theme: theme, hub: hub);
+            s.assistant.value = sampleAssistant(alerts: true);
+            await s.boards.syncSpaces();
+            final film = Film(t, size, name);
+            await film.load();
+            await play(film, s, hub);
+            await t.pumpWidget(const SizedBox());
+            await t.pump(const Duration(seconds: 5));
+            debugDisableShadows = true;
+          }, zoneValues: {AttachmentReader: sampleFile});
+        }, variant: TargetPlatformVariant.only(platform));
+      }
+    }
+  }
+}

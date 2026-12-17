@@ -14,6 +14,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -239,7 +240,7 @@ class _TaskListState extends ConsumerState<TaskList> {
         if (!isMac)
           Padding(
             padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
-            child: const ReplyField(hint: '작업 추가…', micFilled: true),
+            child: const NoticeAnchor(child: ReplyField(hint: '작업 추가…', micFilled: true)),
           ),
       ],
     );
@@ -416,7 +417,7 @@ class TaskDetailView extends ConsumerWidget {
                   tooltip: 't3 스레드 주소 복사',
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: link));
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('t3 스레드 주소를 복사했어요')));
+                    showNotice(context, 't3 스레드 주소를 복사했어요');
                   },
                   icon: const Icon(Symbols.link),
                 ),
@@ -449,8 +450,10 @@ class TaskDetailView extends ConsumerWidget {
           ),
         ),
         Expanded(
-          child: summary == null
-              ? const Center(child: CircularProgressIndicator())
+          child: PhaseSwitcher(
+            phase: summary == null ? LoadPhase.loading : LoadPhase.content,
+            child: summary == null
+              ? null
               : ScrollEdge(bottom: true, child: ListView(
                   key: PageStorageKey('task-detail-$id'),
                   padding: EdgeInsets.fromLTRB(edge, 4, edge, 16),
@@ -480,68 +483,71 @@ class TaskDetailView extends ConsumerWidget {
                             ),
                             style: t.bodyMedium!.copyWith(fontSize: 15, color: p.textMuted),
                           ),
-                          if (detail == null)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 24),
-                              child: Center(child: CircularProgressIndicator()),
-                            )
-                          else ...[
-                            _CardSection('완료 검사'),
-                            if (detail.checks.isEmpty)
-                              Text('이 작업의 브리프에는 완료 검사가 없어요.', style: t.bodyMedium!.copyWith(color: p.textMuted))
-                            else
-                              _CheckTable(checks: detail.checks),
-                            if (detail.runIn != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text('실행 위치 ${detail.runIn}', style: t.bodySmall),
-                              ),
-                            _CardSection('실행 기록'),
-                            if (detail.activity.isEmpty) Text('기록된 실행이 없어요.', style: t.bodyMedium!.copyWith(color: p.textMuted)),
-                            for (final a in detail.activity)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: a.needsInput
-                                            ? p.needsInput
-                                            : a.outcome == 'completed' || a.outcome == null
-                                            ? p.done
-                                            : p.danger,
-                                      ),
+                          PhaseSwitcher(
+                            fill: false,
+                            phase: detail == null ? LoadPhase.loading : LoadPhase.content,
+                            child: detail == null ? null : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _CardSection('완료 검사'),
+                                if (detail.checks.isEmpty)
+                                  Text('이 작업의 브리프에는 완료 검사가 없어요.', style: t.bodyMedium!.copyWith(color: p.textMuted))
+                                else
+                                  _CheckTable(checks: detail.checks),
+                                if (detail.runIn != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    child: Text('실행 위치 ${detail.runIn}', style: t.bodySmall),
+                                  ),
+                                _CardSection('실행 기록'),
+                                if (detail.activity.isEmpty) Text('기록된 실행이 없어요.', style: t.bodyMedium!.copyWith(color: p.textMuted)),
+                                for (final a in detail.activity)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: a.needsInput
+                                                ? p.needsInput
+                                                : a.outcome == 'completed' || a.outcome == null
+                                                ? p.done
+                                                : p.danger,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(child: Text(a.needsInput ? '입력 요청' : _outcome(a.outcome), style: t.bodyMedium)),
+                                        Text('${kstStamp(a.at)} · ${relative(a.at, now)}', style: t.bodySmall),
+                                      ],
                                     ),
-                                    const SizedBox(width: 12),
-                                    Expanded(child: Text(a.needsInput ? '입력 요청' : _outcome(a.outcome), style: t.bodyMedium)),
-                                    Text('${kstStamp(a.at)} · ${relative(a.at, now)}', style: t.bodySmall),
-                                  ],
-                                ),
-                              ),
-                            if (thread != null)
-                              IconButton(
-                                tooltip: 'T3에서 열기',
-                                icon: const Icon(Symbols.open_in_new),
-                                onPressed: () => openThread(context, thread),
-                              ),
-                            if (link != null) ...[
-                              _CardSection('t3 스레드'),
-                              SelectableText(link, style: t.bodySmall!.copyWith(color: p.link)),
-                            ],
-                          ],
+                                  ),
+                                if (thread != null)
+                                  IconButton(
+                                    tooltip: 'T3에서 열기',
+                                    icon: const Icon(Symbols.open_in_new),
+                                    onPressed: () => openThread(context, thread),
+                                  ),
+                                if (link != null) ...[
+                                  _CardSection('t3 스레드'),
+                                  SelectableText(link, style: t.bodySmall!.copyWith(color: p.link)),
+                                ],
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ],
                 )),
+          ),
         ),
         if (!isMac)
           Padding(
             padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
-            child: const ReplyField(hint: '작업에 답하기', leadingPlus: true),
+            child: const NoticeAnchor(child: ReplyField(hint: '작업에 답하기', leadingPlus: true)),
           ),
       ],
     );

@@ -7,6 +7,8 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
@@ -58,7 +60,7 @@ class _MessageTileState extends State<MessageTile> {
     try {
       await readApp(context).chat.act(m, command, data);
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('반영하지 못했어요. 연결과 답변 상태를 확인해 주세요.')));
+      if (mounted) showNotice(context, '반영하지 못했어요. 연결과 답변 상태를 확인해 주세요.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -71,7 +73,7 @@ class _MessageTileState extends State<MessageTile> {
         : <Json>[
             {'name': 'text', 'label': edit ? '메시지' : '답변', 'long': true},
           ];
-    final data = await showDialog<Json>(
+    final data = await openDialog<Json>(
       context: context,
       builder: (_) => _Entry(
         title: secret
@@ -115,6 +117,7 @@ class _MessageTileState extends State<MessageTile> {
         }
         await showModalBottomSheet<void>(
           context: context,
+          sheetAnimationStyle: Motion.sheet(context),
           useSafeArea: true,
           isScrollControlled: true,
           showDragHandle: true,

@@ -7,6 +7,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
@@ -22,7 +23,7 @@ Future<void> editChannelLook(BuildContext context, String id) {
   Widget builder(BuildContext context) => ChannelLookEditor(id, title: title, kind: kind);
   return isMac
       ? macSheet(context, builder, width: 420)
-      : showModalBottomSheet<void>(context: context, useSafeArea: true, isScrollControlled: true, builder: builder);
+      : showModalBottomSheet<void>(context: context, sheetAnimationStyle: Motion.sheet(context), useSafeArea: true, isScrollControlled: true, builder: builder);
 }
 
 class PictureRejected implements Exception {

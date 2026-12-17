@@ -6,6 +6,8 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -41,10 +43,10 @@ class _ChannelsScreenState extends ConsumerState<ChannelsScreen> {
     if (order != null || from == to) return;
     owners.insert(to, owners.removeAt(from));
     setState(() => order = owners);
-    final messenger = ScaffoldMessenger.of(context);
+    final notices = Notices.of(context);
     final error = await saveChannelOrder(readApp(context), owners);
     if (mounted) setState(() => order = null);
-    if (error != null && messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(error)));
+    if (error != null) notices.show(error);
   }
 
   @override
@@ -365,7 +367,7 @@ Future<void> _requestChannel(BuildContext context, AppState s) async {
   var description = '';
   var sending = false;
   String? error;
-  await showDialog<void>(
+  await openDialog<void>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, redraw) => ModoriDialog(

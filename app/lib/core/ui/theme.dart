@@ -1,5 +1,6 @@
 import 'package:modori/core/product.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
@@ -183,6 +184,8 @@ ThemeData buildTheme(Brightness brightness,{Color? accent}) {
     // Material tints the bar once something scrolls under it.
     appBarTheme: const AppBarThemeData(surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0),
     dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
+    // iOS keeps its own transition and its edge swipe.
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: AxisPageTransitionsBuilder()}),
     iconTheme: IconThemeData(color: p.text, size: 22, weight: 300),
     dialogTheme: DialogThemeData(
       backgroundColor: p.card,

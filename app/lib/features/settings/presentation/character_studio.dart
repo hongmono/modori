@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/character/character_session.dart';
@@ -112,7 +113,7 @@ class _CharacterStudioState extends State<CharacterStudio> {
 
   Future<void> generate({bool local = false}) async {
     if (busy || !valid || (local ? photo == null : !enabled)) return;
-    final accepted = await showDialog<bool>(
+    final accepted = await openDialog<bool>(
       context: context,
       builder: (c) => ModoriDialog(
         title: Text(local ? '그림에 동작을 입힐까요?' : '캐릭터를 만들까요?'),

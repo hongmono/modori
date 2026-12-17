@@ -4,6 +4,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/navigation/presentation/channel_glyph.dart';
@@ -24,6 +26,7 @@ Future<void> rowMenu(BuildContext context, String title, List<MenuAction> action
         ], danger: {for (final (i, (_, icon, _)) in actions.indexed) if (icon == deleteIcon) '$i'})
       : await showModalBottomSheet<String>(
           context: context,
+          sheetAnimationStyle: Motion.sheet(context),
           useSafeArea: true,
           showDragHandle: true,
           isScrollControlled: true,
@@ -77,11 +80,11 @@ Future<void> channelMenu(BuildContext context, String id, {Offset? at, VoidCallb
 
 /// Runs a change to a channel and says so when it did not go through.
 Future<void> setChannel(BuildContext context, Future<void> Function() change) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final notices = Notices.of(context);
   try {
     await change();
   } catch (_) {
-    if (messenger.mounted) messenger.showSnackBar(const SnackBar(content: Text('변경 내용을 확인하지 못했어요. 다시 시도해 주세요.')));
+    notices.show('변경 내용을 확인하지 못했어요. 다시 시도해 주세요.');
   }
 }
 
@@ -92,7 +95,7 @@ Future<void> _delete(BuildContext context, ChannelEntry entry) async {
     if (entry.links.any((l) => l.kind == 'tasks')) '진행 중인 작업은 멈추지 않아요.',
     '채널 관리의 ‘삭제한 채널’에서 되돌릴 수 있어요.',
   ];
-  final confirmed = await showDialog<bool>(
+  final confirmed = await openDialog<bool>(
     context: context,
     builder: (context) => ModoriDialog(
       title: Text('‘${entry.title}’ 채널을 삭제할까요?'),
@@ -134,11 +137,11 @@ Offset? menuPosition(BuildContext context) {
 
 Future<void> _rename(BuildContext context, String id, String title, {required bool space, int? revision}) async {
   final state = readApp(context);
-  final name = await showDialog<String>(context: context, builder: (_) => _RenameDialog(title));
+  final name = await openDialog<String>(context: context, builder: (_) => _RenameDialog(title));
   if (name == null || !context.mounted) return;
-  final messenger = ScaffoldMessenger.of(context);
+  final notices = Notices.of(context);
   final error = await state.chat.saveNavigation({'kind': space ? 'space' : 'chat', 'id': id, 'title': name, 'revision': ?revision});
-  if (error != null && messenger.mounted) messenger.showSnackBar(SnackBar(content: Text(error)));
+  if (error != null) notices.show(error);
 }
 
 class _RenameDialog extends StatefulWidget {

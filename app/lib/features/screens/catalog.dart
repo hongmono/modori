@@ -8,6 +8,7 @@ import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
@@ -74,7 +75,7 @@ class _ModoriSurfaceState extends State<ModoriSurface> {
       try {
         await send(a.name, a.context);
       } catch (_) {
-        if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('처리하지 못했어요. 다시 시도해 주세요.')));
+        if (mounted) showNotice(context, '처리하지 못했어요. 다시 시도해 주세요.');
       } finally {
         if (mounted) setState(() => sending = false);
       }
@@ -214,7 +215,7 @@ CatalogImplementation _catalog(String server) {
               try {
                 await act();
               } on A2uiDataError {
-                if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('입력 값을 확인해 주세요.')));
+                if (context.mounted) showNotice(context, '입력 값을 확인해 주세요.');
               }
             }
 
@@ -223,7 +224,7 @@ CatalogImplementation _catalog(String server) {
                 binding?.set(v);
                 if (submit) fire();
               } on A2uiDataError {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('저장할 수 없는 항목이에요.')));
+                showNotice(context, '저장할 수 없는 항목이에요.');
               }
             }
 

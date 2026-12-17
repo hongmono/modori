@@ -19,6 +19,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/reveal.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
@@ -77,8 +78,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final error = await s.chat.sendDraft();
     if (!mounted || error == null) return;
     setState(_discardOutgoing);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(error.startsWith('전송 대기 중') ? error : '보내지 못했어요. 쓴 글은 그대로 있어요. $error')));
+    showNotice(context, error.startsWith('전송 대기 중') ? error : '보내지 못했어요. 쓴 글은 그대로 있어요. $error');
   }
 
   void _discardOutgoing() {
@@ -246,7 +246,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   // so opening the tab, scrolling back and fold/unfold stay still.
   Set<String>? _seen;
   final _scroll = _NewestController();
-  static const _nearBottom = 80.0;
+  static const _nearBottom = _NewestPosition.nearBottom;
   bool _away = false, _alertsList = false, _showArrow = false;
   int _pending = 0;
   ChatMessage? _edge;
@@ -619,6 +619,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                   final underlay = _underlay = s.chat.alerts
                       ? 0.0
                       : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight);
+                  _scroll.covered = underlay;
                   final children = _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList();
                   return OverflowBox(
                     alignment: Alignment.topCenter,
@@ -636,12 +637,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                           animation: motion,
                           builder: (_, _) => CoveredEdges(
                             covered: _covered,
-                            child: ListView(
-                              key: PageStorageKey(s.chat.roomId),
-                              controller: _scroll,
-                              reverse: !s.chat.alerts,
-                              padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
-                              children: children,
+                            child: FadeWhenReady(
+                              ready: !s.chat.loadingRoom,
+                              child: ListView(
+                                key: PageStorageKey(s.chat.roomId),
+                                controller: _scroll,
+                                reverse: !s.chat.alerts,
+                                padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
+                                children: children,
+                              ),
                             ),
                           ),
                         ),
@@ -656,7 +660,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                 child: IgnorePointer(
                   ignoring: !showJump,
                   child: AnimatedScale(
-                    scale: showJump ? 1 : 0.6,
+                    scale: showJump ? 1 : 0.9,
                     duration: Motion.of(context, Motion.quick),
                     curve: Motion.move,
                     child: AnimatedOpacity(
@@ -749,6 +753,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final normalTray = hasPhoto ? (compact ? 52.0 : 82.0) : 44.0;
     final trayHeight = attached ? (cramped ? 38.0 : normalTray) : 0.0;
     final quoteHeight = s.chat.quote == null ? 0.0 : (cramped ? 28.0 : 48.0);
+    // The flight aims at the layout without them, so sending clears them at once.
+    final launching = s.chat.sending || _flight?.mine == true;
     // Reserve room for the fixed controls and the newest message even above a landscape IME.
     final space = height - trayHeight - quoteHeight - (cramped ? 106 : 174);
     final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
@@ -776,56 +782,67 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             ),
           ),
         ),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null) _Footer(state: s),
-            if (s.chat.quote case final parent? when !s.chat.sending)
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: edge),
-                    child: SizedBox(
-                      height: quoteHeight,
-                      child: Row(
-                        children: [
-                          Icon(Symbols.reply, color: p.accent),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(parent.preview, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                          IconButton(
-                            constraints: cramped ? const BoxConstraints.tightFor(width: 36, height: 28) : null,
-                            padding: EdgeInsets.zero,
-                            tooltip: '답장 취소',
-                            onPressed: () => s.chat.replyTo(null),
-                            icon: const Icon(Symbols.close),
+        NoticeAnchor(
+          covered: DrawerCover.of(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Unfold(
+                child: s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null ? _Footer(state: s) : null,
+              ),
+              Unfold(
+                instant: launching,
+                child: switch (s.chat.quote) {
+                  final parent? when !s.chat.sending => Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: edge),
+                        child: SizedBox(
+                          height: quoteHeight,
+                          child: Row(
+                            children: [
+                              Icon(Symbols.reply, color: p.accent),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(parent.preview, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              IconButton(
+                                constraints: cramped ? const BoxConstraints.tightFor(width: 36, height: 28) : null,
+                                padding: EdgeInsets.zero,
+                                tooltip: '답장 취소',
+                                onPressed: () => s.chat.replyTo(null),
+                                icon: const Icon(Symbols.close),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  _ => null,
+                },
+              ),
+              if (!s.chat.alerts)
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(edge, 4, edge, cramped ? 2 : bottomSpace),
+                      child: Composer(
+                        shellKey: _composer,
+                        sendingFlight: _flight?.mine == true ? _flight : null,
+                        clock: _clock,
+                        compact: compact,
+                        fieldKey: _field,
+                        onSend: _send,
+                        fieldHeight: fieldHeight,
+                        tray: attached ? _attachmentTray(s, trayHeight) : null,
                       ),
                     ),
                   ),
                 ),
-              ),
-            if (!s.chat.alerts)
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 760),
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(edge, 4, edge, cramped ? 2 : bottomSpace),
-                    child: Composer(
-                      shellKey: _composer,
-                      sendingFlight: _flight?.mine == true ? _flight : null,
-                      clock: _clock,
-                      compact: compact,
-                      fieldKey: _field,
-                      onSend: _send,
-                      fieldHeight: fieldHeight,
-                      tray: attached ? _attachmentTray(s, trayHeight) : null,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -967,14 +984,20 @@ String requestBody(AssistantRequest r) {
 /// move on by the height it had not measured yet. At the newest message the
 /// list has to stay there, or the sent message lands off the end.
 class _NewestController extends ScrollController {
+  /// Height at the newest end that the composer lies over. It is part of the list's padding.
+  double covered = 0;
+
   @override
   ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
-      _NewestPosition(physics: physics, context: context, oldPosition: oldPosition, initialPixels: initialScrollOffset, keepScrollOffset: keepScrollOffset);
+      _NewestPosition(() => covered, physics: physics, context: context, oldPosition: oldPosition, initialPixels: initialScrollOffset, keepScrollOffset: keepScrollOffset);
 }
 
 class _NewestPosition extends ScrollPositionWithSingleContext {
-  _NewestPosition({required super.physics, required super.context, super.oldPosition, super.initialPixels, super.keepScrollOffset});
+  _NewestPosition(this.covered, {required super.physics, required super.context, super.oldPosition, super.initialPixels, super.keepScrollOffset});
 
+  static const nearBottom = 80.0;
+  final double Function() covered;
+  late double _covered = covered();
   bool _drifted = false;
 
   @override
@@ -987,6 +1010,15 @@ class _NewestPosition extends ScrollPositionWithSingleContext {
   // Only then can the view go back to the end it was resting on.
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // A quote, files or more lines make the composer taller. At the newest
+    // message the list moves with it. Further back the lines being read stay.
+    final grown = covered() - _covered;
+    _covered += grown;
+    if (grown != 0 && pixels > nearBottom) {
+      correctPixels(pixels + grown);
+      super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+      return false;
+    }
     final settled = super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     if (!_drifted) return settled;
     _drifted = false;
@@ -1430,7 +1462,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   bool _importing = false;
 
   void _notice(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted) showNotice(context, message);
   }
 
   void _insert(AppState s, String text) {
@@ -1707,11 +1739,16 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.tray case final tray?)
-            Padding(
-              padding: EdgeInsets.only(bottom: widget.compact ? 2 : 6),
-              child: tray,
-            ),
+          Unfold(
+            instant: s.chat.sending || widget.sendingFlight != null,
+            child: switch (widget.tray) {
+              final tray? => Padding(
+                padding: EdgeInsets.only(bottom: widget.compact ? 2 : 0),
+                child: tray,
+              ),
+              null => null,
+            },
+          ),
           LayoutBuilder(
             builder: (context, box) => ValueListenableBuilder<TextEditingValue>(
               valueListenable: _c,
@@ -1726,15 +1763,16 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                 const inset = 12.0;
                 final gap = widget.compact ? 0.0 : 6.0;
                 var target = controls;
-                if (expanded && widget.tray == null) {
+                if (expanded) {
+                  final words = editing.text.replaceAll(LinkedDraft.marker, '');
                   final painter = TextPainter(
                     textDirection: Directionality.of(context),
                     textScaler: MediaQuery.textScalerOf(context),
                     maxLines: 8,
-                    text: TextSpan(text: editing.text.length > 4096 ? '' : editing.text, style: style),
+                    text: TextSpan(text: words.length > 4096 ? '' : words, style: style),
                   );
                   var height = (8 * painter.preferredLineHeight).ceilToDouble().clamp(0.0, widget.fieldHeight);
-                  if (editing.text.length <= 4096) {
+                  if (words.length <= 4096) {
                     painter.layout(maxWidth: (box.maxWidth - 2 * inset).clamp(1.0, double.infinity));
                     height = painter.height.ceilToDouble().clamp(0.0, height);
                   }
@@ -1751,10 +1789,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                   child: editor,
                   builder: (context, frame, child) {
                     final t = frame.dx;
-                    final top = widget.tray == null ? gap * t : 0.0;
+                    final top = gap * t;
                     final height = frame.dy.clamp(controls, controls + widget.fieldHeight + 2 * gap);
-                    return SizedBox(
-                      height: widget.tray == null ? height : null,
+                    return ConstrainedBox(
+                      // The names of files in the text can need more lines than its words.
+                      constraints: BoxConstraints(minHeight: height, maxHeight: widget.tray == null ? height : double.infinity),
                       child: Stack(
                         alignment: Alignment.bottomCenter,
                         children: [
@@ -1762,7 +1801,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                             padding: EdgeInsets.fromLTRB(left - (left - inset) * t, top, right - (right - inset) * t, (controls + gap) * t),
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
-                                minHeight: widget.tray == null ? (height - top - (controls + gap) * t).clamp(0.0, height) : 0.0,
+                                minHeight: (height - top - (controls + gap) * t).clamp(0.0, height),
                               ),
                               child: Align(
                                 heightFactor: 1,

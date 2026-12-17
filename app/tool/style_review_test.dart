@@ -284,7 +284,7 @@ Future<Uint8List> _dish(String id) async {
   return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
 }
 
-Future<Uint8List> _file(Uri url, bool excerpt, int limit) async => url.path.contains('file-')
+Future<Uint8List> sampleFile(Uri url, bool excerpt, int limit) async => url.path.contains('file-')
     ? Uint8List.fromList(utf8.encode('- 우유\n- 달걀\n- 두부\n- 대파\n'))
     : _dish(url.pathSegments.last);
 
@@ -313,7 +313,7 @@ void main() {
           if (screen == '읽는중') {
             hub.contract['rooms'].firstWhere((r) => r['id'] == 'chat').addAll({'typing': true, 'status': '장보기 알림 준비 중'});
           }
-          await runZoned(() => _capture(t, hub, device, size, theme, screen, name), zoneValues: {AttachmentReader: _file});
+          await runZoned(() => _capture(t, hub, device, size, theme, screen, name), zoneValues: {AttachmentReader: sampleFile});
         }, variant: TargetPlatformVariant.only(platform));
       }
     }

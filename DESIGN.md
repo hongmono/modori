@@ -191,9 +191,21 @@ Dialogs and menus use a dim backdrop and one soft shadow in light mode, and only
 
 Buttons are full pills on the phone and 8px rounded on the Mac. Code blocks and phone inputs use 12px corners. Mac inputs use 8px. Cards use 18px on the phone and 14px on the Mac, the Mac sidebar 18px, phone dialogs and sheets 28px, and Mac dialogs 14px.
 
+## Motion
+
+Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fade in place, 260ms for something that opens or grows, 320ms for a change of page. Use the shared widgets there and never write a duration in a screen. With reduced motion everything changes in one frame.
+
+- **Places.** Another channel crossfades in 150ms. A list and one of its items share a horizontal axis for 320ms, the same for tasks, posts and pages on Android and the Mac. Folding never replays it.
+- **Rows** above the composer open in 260ms (Unfold), and what is in them fades in the last 150ms. The lines being read stay where they are. Sending clears them at once, because the flying bubble aims at the final layout.
+- **Loading.** PhaseSwitcher moves between loading, empty, error and content in 260ms. The spinner waits 300ms.
+- **Sheets and dialogs** come in slower than they go. Android's back preview follows the finger.
+- List items, haptics and hover have no motion of their own, and nothing moves as decoration.
+
 ## Components
 
 **Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
+
+**Notices.** A short result appears in an opaque floating capsule 8px above the composer, or above the bottom edge where there is none (showNotice). It lies over sheets, never over the composer, and leaves after four seconds or when pulled down.
 
 **Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.
 

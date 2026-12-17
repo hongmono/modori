@@ -7,6 +7,8 @@ import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -152,7 +154,7 @@ class _Block extends StatelessWidget {
       final error = await s.boards.writeSpace(space, 'actions', {'widgetId': w['id'], 'value': ?value});
       if (!context.mounted) return;
       if (error != null || w['type'] == 'button' || w['type'] == 'form') {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? '${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.')));
+        showNotice(context, error ?? '${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.');
       }
     }
 
@@ -253,7 +255,7 @@ class _Block extends StatelessWidget {
     var saving = false;
     var base = space;
     final form = GlobalKey<FormState>();
-    await showDialog<void>(
+    await openDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, redraw) {
@@ -308,8 +310,7 @@ class _Block extends StatelessWidget {
                           });
                         } else {
                           if (!note) {
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(SnackBar(content: Text('${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.')));
+                            showNotice(context, '${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.');
                           }
                           Navigator.pop(context);
                         }

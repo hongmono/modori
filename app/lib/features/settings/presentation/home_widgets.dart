@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
@@ -56,7 +58,7 @@ class _HomeWidgetsScreenState extends State<HomeWidgetsScreen> with WidgetsBindi
     });
   }
 
-  void say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void say(String text) => showNotice(context, text);
 
   Future<void> add(Object? id) async {
     final asked = await homeWidgets.invokeMethod<bool>('pin', id) == true;
@@ -77,8 +79,16 @@ class _HomeWidgetsScreenState extends State<HomeWidgetsScreen> with WidgetsBindi
     const hint = '새 위젯은 채팅에서 만들어 달라고 말해 주세요.';
     return Scaffold(
       appBar: AppBar(title: const Text('위젯')),
-      body: list == null
-          ? const Center(child: CircularProgressIndicator())
+      body: PhaseSwitcher(
+        phase: list == null
+            ? LoadPhase.loading
+            : list.isNotEmpty
+            ? LoadPhase.content
+            : online
+            ? LoadPhase.empty
+            : LoadPhase.error,
+        child: list == null
+          ? null
           : RefreshIndicator(
               onRefresh: load,
               child: LayoutBuilder(
@@ -109,6 +119,7 @@ class _HomeWidgetsScreenState extends State<HomeWidgetsScreen> with WidgetsBindi
                 ),
               ),
             ),
+      ),
     );
   }
 }

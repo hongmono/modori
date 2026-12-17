@@ -26,6 +26,7 @@ import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/settings/presentation/quota_panel.dart';
@@ -40,6 +41,7 @@ Future<void> showSettings(BuildContext context) {
       ? macSheet(context, (_) => const SettingsSheet())
       : showModalBottomSheet<void>(
           context: context,
+          sheetAnimationStyle: Motion.sheet(context),
           isScrollControlled: true,
           useSafeArea: true,
           showDragHandle: true,
@@ -158,7 +160,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   Future<void> _chooseEngine(EngineChoice choice) async {
     final api = readApp(context).repository as EnginesApi;
-    final ok = await showDialog<bool>(
+    final ok = await openDialog<bool>(
       context: context,
       builder: (ctx) => ModoriDialog(
         title: Text('${choice.name}로 바꿀까요?'),

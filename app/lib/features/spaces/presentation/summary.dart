@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:modori/core/ui/extension_icon.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -66,6 +67,7 @@ class PinnedSummary extends StatelessWidget {
       }
       showModalBottomSheet<void>(
         context: context,
+        sheetAnimationStyle: Motion.sheet(context),
         showDragHandle: true,
         isScrollControlled: true,
         useSafeArea: true,
