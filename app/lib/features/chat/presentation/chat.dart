@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
@@ -34,6 +35,7 @@ import 'package:modori/features/chat/presentation/composer_files.dart';
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings.dart' show showSettings;
 import 'package:modori/features/settings/presentation/settings_controller.dart';
@@ -1083,7 +1085,11 @@ class _Bubble extends StatelessWidget {
             Container(
               padding: ownerInsets,
               decoration: BoxDecoration(color: p.userBubble, borderRadius: BorderRadius.circular(bubbleRadius)),
-              child: Text(text, style: bubbleStyle(context).copyWith(color: p.userBubbleText)),
+              child: SkillTags(
+                text: text,
+                color: p.userBubbleText.withValues(alpha: .1),
+                child: Text(text, style: bubbleStyle(context).copyWith(color: p.userBubbleText)),
+              ),
             )
           else
             RichMessage(
@@ -1177,8 +1183,12 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   final _focus = FocusNode();
   final _commands = GlobalKey<CommandBarState>();
 
-  void _queryCommands() {
-    _commands.currentState?.updateQuery(_c.text.contains(LinkedDraft.marker) ? '' : _c.text);
+  void _queryCommands() => _commands.currentState?.updateQuery(_c.value);
+
+  // Outside edits arrive while building. The list never opens on those or on a moved caret.
+  void _caretMoved() {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) return;
+    _commands.currentState?.updateQuery(_c.value, typed: false);
   }
 
   Future<void> _chooseCommand(ChatCommand command, bool fromChip) async {
@@ -1186,7 +1196,6 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     if (!s.atHome || s.chat.sending || _importing || DrawerCover.of(context)) return;
     // Changing a setting from the chip must never send or replace an unrelated
     // draft, a quoted reply, or its attachments.
-    if (s.chat.attachments.isNotEmpty && !fromChip) return;
     if (fromChip) {
       try {
         await s.chat.sendSetting(command.command);
@@ -1196,17 +1205,23 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       }
       return;
     }
-    final text = command.insert ?? command.command;
+    final old = _c.value;
+    final at = slashWord(old.text, old.selection.extentOffset);
+    // What is sent at once may only take the place of a draft that is nothing else.
+    if (at == null || command.terminal && (!at.alone || s.chat.attachments.isNotEmpty)) return;
+    final (text, caret) = command.terminal ? (command.command, command.command.length) : enterCommand(old.text, at, command);
     _c.value = TextEditingValue(
       text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+      selection: TextSelection.collapsed(offset: caret),
     );
-    s.chat.setDraft(text);
+    s.chat.setDraft(_c.plain, linked: _c.text);
     _focus.requestFocus();
     if (command.terminal) {
       _send(hardware: true);
     } else {
+      s.chat.commands.used(command);
       setState(() => _submitted = false);
+      if (_android && old.isComposingRangeValid && !old.composing.isCollapsed) unawaited(_resetIme(old));
     }
   }
 
@@ -1221,6 +1236,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_focusChanged);
+    _c.addListener(_caretMoved);
     if (_android) {
       // ignore: deprecated_member_use
       RawKeyboard.instance.addListener(_readAndroidKeySource);
@@ -1276,7 +1292,15 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     }
   }
 
-  final _c = LinkedDraft();
+  late final _c = LinkedDraft()..skills = _skills;
+  final _fieldScroll = ScrollController();
+  late final _tagged = Listenable.merge([_c, _fieldScroll]);
+
+  Set<String> _skills() {
+    final s = readApp(context);
+    return s.chat.commands.skills.difference(s.assistant.value.hiddenCommands);
+  }
+
   static _ComposerState? _dropTarget;
   ValueNotifier<int>? _compose;
   AppState? _desktopApp;
@@ -1411,6 +1435,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     _compose?.removeListener(_focusComposer);
     _focus.dispose();
     _c.dispose();
+    _fieldScroll.dispose();
     super.dispose();
   }
 
@@ -1422,9 +1447,10 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   TextEditingValue _filterCommit(TextEditingValue old, TextEditingValue next) {
     final sent = _sentToIme;
     if (sent == null) return next;
-    if (old.text.isEmpty &&
-        next.text.isNotEmpty &&
-        (next.text == sent.text || (sent.isComposingRangeValid && next.text == sent.composing.textInside(sent.text)))) {
+    final echo = sent.isComposingRangeValid ? sent.composing.textInside(sent.text) : '';
+    final at = old.selection;
+    if (next.text.isNotEmpty &&
+        (next.text == sent.text || (echo.isNotEmpty && at.isValid && next.text == old.text.replaceRange(at.start, at.end, echo)))) {
       return old;
     }
     _sentToIme = null;
@@ -1545,6 +1571,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       child: TextField(
         key: const ValueKey('draft'),
         controller: _c,
+        scrollController: _fieldScroll,
         focusNode: _focus,
         onTapOutside: (down) => afterTap(down, () {
           if (mounted && _focus.hasPrimaryFocus) _focus.unfocus();
@@ -1808,7 +1835,10 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                                 alignment: Alignment.centerLeft,
                                 child: ConstrainedBox(
                                   constraints: BoxConstraints(maxHeight: widget.tray == null ? height : widget.fieldHeight),
-                                  child: RepaintBoundary(key: widget.fieldKey, child: child),
+                                  child: RepaintBoundary(
+                                    key: widget.fieldKey,
+                                    child: SkillTags(text: editing.text, color: p.text.withValues(alpha: .1), repaint: _tagged, child: child!),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1843,6 +1873,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           ? CommandBar(
               key: _commands,
               api: s.repository as CommandApi,
+              commands: s.chat.commands,
               focus: _focus,
               latest: s.chat.messages.firstOrNull?.seq,
               onSelect: _chooseCommand,

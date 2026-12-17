@@ -141,7 +141,8 @@ void main() {
       expect(hub.reads, 0);
       await tester.enterText(field, '일반 /');
       await tester.pumpAndSettle();
-      expect(popup, findsNothing);
+      expect(popup, findsOneWidget);
+      expect(find.text('생각 수준'), findsNothing);
       await tester.enterText(field, '/');
       await tester.pumpAndSettle();
       expect(find.text('생각 수준'), findsOneWidget);
@@ -158,7 +159,7 @@ void main() {
       expect(hub.reads, 2);
       await tester.tap(find.text('그리기'));
       await tester.pumpAndSettle();
-      expect(s.chat.draft, '그리기 스킬 써서 ');
+      expect(s.chat.draft, '/paint ');
       expect(input.controller!.selection.extentOffset, s.chat.draft.length);
       expect(input.focusNode!.hasPrimaryFocus, isTrue);
       expect(hub.actions, isEmpty);
@@ -167,6 +168,8 @@ void main() {
       expect(find.text('대화 압축'), findsOneWidget);
       await tester.enterText(field, '/');
       await tester.pumpAndSettle();
+      // The skill chosen a moment ago is above them.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -216,7 +219,7 @@ void main() {
     expect(find.text('항목 78').hitTestable(), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).controller!.text, '도구 78 ');
+    expect(tester.widget<TextField>(field).controller!.text, '/skill78 ');
     expect(hub.actions, isEmpty);
   });
 }

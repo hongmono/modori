@@ -8,6 +8,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/command_list.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 
 part 'chat_controller.freezed.dart';
@@ -35,6 +36,7 @@ final chatProvider = NotifierProvider<ChatController, ChatState>(ChatController.
 class ChatController extends Notifier<ChatState> {
   late final app = ref.read(appProvider);
   late final _prefs = app.prefs;
+  late final commands = CommandList(_prefs);
   static const _alerts = MethodChannel('modori/alerts');
   HubRepository get repository => app.repository;
   String get serverUrl => app.serverUrl;
@@ -69,6 +71,7 @@ class ChatController extends Notifier<ChatState> {
 
   void reset() {
     _generation++;
+    commands.reset();
     _quotes.clear();
     _attachments.clear();
     _linkedDrafts.clear();

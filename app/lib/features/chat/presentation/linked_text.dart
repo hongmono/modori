@@ -1,7 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
+import 'package:modori/features/chat/presentation/skill_tags.dart';
 
 const _pairs = {')': '(', ']': '[', '}': '{'};
 
@@ -28,7 +30,7 @@ List<TextRange> webLinks(String text) {
   return found;
 }
 
-/// Text exactly as written, with its web addresses underlined and tappable.
+/// Text exactly as written, with its web addresses underlined and tappable and its skills marked.
 class LinkedText extends StatefulWidget {
   const LinkedText(this.text, {super.key, required this.style});
   final String text;
@@ -72,7 +74,11 @@ class _LinkedTextState extends State<LinkedText> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => mayNameSkill(widget.text)
+      ? SkillTags(text: widget.text, color: widget.style.color!.withValues(alpha: .1), child: _text())
+      : _text();
+
+  Widget _text() {
     final text = widget.text;
     if (_links.isEmpty) return Text(text, style: widget.style);
     var at = 0;

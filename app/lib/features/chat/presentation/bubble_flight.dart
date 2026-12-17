@@ -9,6 +9,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/chat/presentation/skill_tags.dart';
 
 part 'package:modori/features/chat/presentation/photo_transfer.dart';
 
@@ -201,7 +202,10 @@ class _LiftText extends SingleChildRenderObjectWidget {
     : super(
         key: const ValueKey('send-flight'),
         child: RepaintBoundary(
-          child: Text(flight.label, style: style.copyWith(color: palette.userBubbleText)),
+          child: SkillTags(
+            color: palette.userBubbleText.withValues(alpha: .1),
+            child: Text(flight.label, style: style.copyWith(color: palette.userBubbleText)),
+          ),
         ),
       );
 

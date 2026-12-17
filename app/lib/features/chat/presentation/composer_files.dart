@@ -10,6 +10,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/presentation/video_preview.dart';
@@ -137,8 +138,11 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
 // Each WidgetSpan occupies exactly one UTF-16 position in EditableText.
 // Keep those positions out of saved drafts, IME composition and the wire text.
 class LinkedDraft extends TextEditingController implements TextInputFormatter {
-  static const marker = '\uFFFC';
+  static const marker = fileMarker;
   List<PlatformFile> _files = const [];
+
+  /// Names that are removed as a whole from behind.
+  Set<String> Function() skills = () => const {};
   String get plain => text.replaceAll(marker, '');
 
   // The tray and the markers use the same order, even when a second
@@ -177,6 +181,7 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    newValue = _deleteName(oldValue, newValue);
     final count = marker.allMatches(newValue.text).length;
     if (count == _files.length) return newValue;
     // IMEs can replace the entire buffer, omitting object placeholders.
@@ -188,6 +193,21 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
     for (final match in marker.allMatches(oldValue.text)) {
       final index = match.start.clamp(0, next.text.length);
       next = next.replaced(TextRange.collapsed(index), marker);
+    }
+    return next;
+  }
+
+  // Compares the texts, because a keyboard on the phone sends no key.
+  TextEditingValue _deleteName(TextEditingValue old, TextEditingValue next) {
+    final caret = old.selection.extentOffset, left = next.selection.extentOffset;
+    if (!old.selection.isValid || !old.selection.isCollapsed || left < 0 || left >= caret) return next;
+    if (next.text != old.text.replaceRange(left, caret, '')) return next;
+    for (final (start, end) in skillNames(old.text, skills())) {
+      if (end != caret || left < start) continue;
+      return TextEditingValue(
+        text: old.text.replaceRange(start, end, ''),
+        selection: TextSelection.collapsed(offset: start),
+      );
     }
     return next;
   }

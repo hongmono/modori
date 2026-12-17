@@ -205,6 +205,8 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 **Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
 
+**Skills.** A slash that begins a word opens the list of skills above the composer, also within a sentence. It rises from the composer in 260ms and falls back in 150ms, and its upper edge follows the number of rows. A chosen skill stays `/name` in the text. A soft rounded shape is drawn behind it in the composer and in the bubble, only when the name is exactly in the list. The shape is painted and never replaces the text, so the caret, selection, composing and copying stay those of text.
+
 **Notices.** A short result appears in an opaque floating capsule 8px above the composer, or above the bottom edge where there is none (showNotice). It lies over sheets, never over the composer, and leaves after four seconds or when pulled down.
 
 **Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.

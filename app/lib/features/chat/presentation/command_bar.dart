@@ -3,22 +3,26 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/features/chat/domain/commands.dart';
+import 'package:modori/features/chat/presentation/command_list.dart';
 
 class CommandBar extends StatefulWidget {
   const CommandBar({
     super.key,
     required this.builder,
     required this.api,
+    required this.commands,
     required this.focus,
     required this.latest,
     required this.onSelect,
   });
   final Widget Function(Widget? chip) builder;
   final CommandApi api;
+  final CommandList commands;
   final FocusNode focus;
   final int? latest;
   final void Function(ChatCommand, bool fromChip) onSelect;
@@ -27,21 +31,33 @@ class CommandBar extends StatefulWidget {
   State<CommandBar> createState() => CommandBarState();
 }
 
-class CommandBarState extends State<CommandBar> {
+class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMixin {
   final _overlay = OverlayPortalController();
   final _scroll = ScrollController();
   EngineStatus? _engine;
   Timer? _retry;
   int _generation = 0, _request = 0;
-  List<ChatCommand> _all = const [], _items = const [];
+  List<(String?, ChatCommand)> _items = const [];
   bool _settings = false, _loading = false, _failed = false;
   int _index = 0;
-  String _query = '';
+  SlashWord? _query;
+
+  /// The word whose list could not be read. Every further letter would ask again.
+  int? _unread;
+
+  // It leaves the way it came and keeps what it shows until it is gone.
+  late final AnimationController _motion;
+  late final _shown = CurvedAnimation(parent: _motion, curve: Motion.enter, reverseCurve: Motion.enter.flipped);
+  bool _open = false;
   double _row = 54, _heading = 26;
 
   @override
   void initState() {
     super.initState();
+    _motion = AnimationController(vsync: this, duration: Motion.standard, reverseDuration: Motion.quick)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && !_open && _overlay.isShowing) _overlay.hide();
+      });
     widget.focus.addListener(_focusChanged);
     _refresh();
   }
@@ -81,72 +97,136 @@ class CommandBarState extends State<CommandBar> {
     _retry?.cancel();
     widget.focus.removeListener(_focusChanged);
     _scroll.dispose();
+    _shown.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
   void close() {
     _generation++;
-    if (_overlay.isShowing) _overlay.hide();
+    if (!_open) return;
+    _open = false;
+    if (Motion.of(context, Motion.quick) == Duration.zero) {
+      _motion.value = 0;
+      if (_overlay.isShowing) _overlay.hide();
+    } else {
+      _motion.reverse();
+      setState(() {});
+    }
   }
 
-  void updateQuery(String text) {
-    if (!text.startsWith('/') || text.contains('\n') || !widget.focus.hasPrimaryFocus) {
-      close();
-      return;
+  /// Follows the text and the caret. Only [typed] text opens the list.
+  void updateQuery(TextEditingValue value, {bool typed = true}) {
+    if (!typed && (!_open || _settings)) return;
+    final selection = value.selection;
+    final next = widget.focus.hasPrimaryFocus && (!selection.isValid || selection.isCollapsed)
+        ? slashWord(value.text, selection.extentOffset)
+        : null;
+    if (next?.start != _unread) _unread = null;
+    if (next == null) return close();
+    final known = _known;
+    // Within a sentence a word that names nothing is just a word.
+    if (!next.alone || next.spaced) {
+      if (_unread != null || known != null && _find(known, next).isEmpty) return close();
     }
-    _query = text.substring(1).trim().toLowerCase();
-    if (!_overlay.isShowing || _settings) {
-      _open(false);
-    } else {
+    final same = next == _query;
+    _query = next;
+    if (!_open || _settings) {
+      _show(false);
+    } else if (!same) {
       setState(_filter);
     }
   }
 
-  Future<void> _open(bool settings) async {
+  List<ChatCommand>? get _known {
+    final hidden = context.assistant.hiddenCommands;
+    return widget.commands.all?.where((item) => !hidden.contains(item.command)).toList();
+  }
+
+  Future<void> _show(bool settings) async {
     final id = ++_generation;
     _settings = settings;
-    if (settings) _query = '';
+    _open = true;
     _failed = false;
-    _loading = true;
-    _items = _all = const [];
+    // What was read before is shown at once and replaced when it has changed.
+    _loading = widget.commands.all == null;
     _overlay.show();
-    setState(() {});
+    if (Motion.of(context, Motion.standard) == Duration.zero) {
+      _motion.value = 1;
+    } else {
+      _motion.forward();
+    }
+    setState(_filter);
     try {
-      final result = await widget.api.commands();
+      final result = await widget.commands.load(widget.api);
       if (!mounted || id != _generation) return;
-      if (result.isEmpty) {
-        close();
-        return;
-      }
-      final hidden = context.assistant.hiddenCommands;
-      _all = result.where((item) => !hidden.contains(item.command)).toList();
+      if (result.isEmpty) return close();
     } catch (_) {
       if (!mounted || id != _generation) return;
-      _failed = true;
+      _failed = widget.commands.all == null;
+      if (_failed) _unread = _query?.start;
     }
     _loading = false;
+    final chosen = _items.elementAtOrNull(_index)?.$2.command;
     setState(_filter);
+    final query = _query;
+    if (!settings && _items.isEmpty && query != null && (!query.alone || query.spaced)) return close();
+    final index = _items.indexWhere((item) => item.$2.command == chosen);
+    if (index > 0) _index = index;
+  }
+
+  /// With the heading of their group, when there is nothing to search for.
+  List<(String?, ChatCommand)> _find(List<ChatCommand> all, SlashWord query) {
+    // Only a draft that is nothing but a command may offer one that is sent at once.
+    if (query.spaced) {
+      return [
+        for (final c in all)
+          if (c.terminal && c.command.substring(1).toLowerCase().startsWith(query.query)) (null, c),
+      ];
+    }
+    final offered = all.where((c) => query.alone || !c.terminal);
+    if (query.query.isEmpty) {
+      final recent = widget.commands.recent(offered);
+      return [
+        for (final c in recent) ('최근', c),
+        ..._grouped(offered.where((c) => !recent.contains(c))),
+      ];
+    }
+    final ranks = <List<ChatCommand>>[[], [], []];
+    for (final c in offered) {
+      if (c.rank(query.query) case final rank?) ranks[rank].add(c);
+    }
+    return [for (final c in ranks.expand((r) => r)) (null, c)];
+  }
+
+  static List<(String?, ChatCommand)> _grouped(Iterable<ChatCommand> commands) {
+    final groups = <String, List<(String?, ChatCommand)>>{};
+    for (final c in commands) {
+      (groups[c.group] ??= []).add((c.group, c));
+    }
+    return [for (final group in groups.values) ...group];
   }
 
   void _filter() {
-    final groups = <String, List<ChatCommand>>{};
-    for (final command in _all) {
-      if (_settings ? command.setting : command.matches(_query)) {
-        (groups[command.group] ??= []).add(command);
-      }
-    }
-    _items = groups.values.expand((g) => g).toList();
+    final all = _known, query = _query;
+    _items = all == null
+        ? const []
+        : _settings
+        ? _grouped(all.where((c) => c.setting))
+        : query == null
+        ? const []
+        : _find(all, query);
     _index = 0;
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _select(int index) {
-    if (!_overlay.isShowing || index >= _items.length) return;
+    if (!_open || index >= _items.length) return;
     close();
-    widget.onSelect(_items[index], _settings);
+    widget.onSelect(_items[index].$2, _settings);
   }
 
-  bool _startsGroup(int i) => i == 0 || _items[i - 1].group != _items[i].group;
+  bool _startsGroup(int i) => _items[i].$1 != null && (i == 0 || _items[i - 1].$1 != _items[i].$1);
   double _start(int index) {
     double y = 0;
     for (int i = 0; i < index; i++) {
@@ -156,7 +236,7 @@ class CommandBarState extends State<CommandBar> {
   }
 
   bool handleKey(KeyEvent event) {
-    if (!_overlay.isShowing) return false;
+    if (!_open) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       close();
@@ -191,54 +271,77 @@ class CommandBarState extends State<CommandBar> {
     final room = anchor.dy - MediaQuery.viewPaddingOf(context).top - (anchor.dy > 320 ? 68 : 16);
     if (room <= 0 || !room.isFinite) return const SizedBox.shrink();
     final height = math.min(math.min(room, 364.0), _items.isEmpty ? 54.0 : _start(_items.length) + 10);
-    return Align(
-      alignment: Alignment.topLeft,
-      child: Transform.translate(
-        offset: Offset(anchor.dx, anchor.dy - height - 7),
-        child: TextFieldTapRegion(
-          groupId: widget.focus,
-          onTapOutside: (_) => close(),
-          child: Focus(
-            autofocus: _settings && !widget.focus.hasFocus,
-            descendantsAreFocusable: false,
-            onKeyEvent: (_, event) => event is! KeyUpEvent && handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
-            child: SizedBox(
-              width: info.childSize.width,
-              height: height,
-              child: Material(
-                key: const ValueKey('command-popup'),
-                elevation: p.floatShadow.isEmpty ? 0 : 12,
-                shadowColor: p.shadow,
-                color: p.raised,
-                clipBehavior: Clip.antiAlias,
-                borderRadius: BorderRadius.circular(18),
-                child: _items.isEmpty
-                    ? Center(
-                        child: Text(
-                          _loading
-                              ? '명령 불러오는 중…'
-                              : _failed
-                              ? '명령을 불러오지 못했어요'
-                              : '일치하는 명령이 없어요',
-                          style: TextStyle(color: p.textMuted),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        itemCount: _items.length,
-                        itemBuilder: (context, i) => _tile(context, i),
-                      ),
+    final list = Material(
+      key: const ValueKey('command-popup'),
+      elevation: p.floatShadow.isEmpty ? 0 : 12,
+      shadowColor: p.shadow,
+      color: p.raised,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(18),
+      // The rows are in their final place at once, next to the composer. Only the edge above them moves.
+      child: OverflowBox(
+        alignment: Alignment.bottomCenter,
+        minHeight: height,
+        maxHeight: height,
+        child: _items.isEmpty
+            ? Center(
+                child: Text(
+                  _loading
+                      ? '명령 불러오는 중…'
+                      : _failed
+                      ? '명령을 불러오지 못했어요'
+                      : '일치하는 명령이 없어요',
+                  style: TextStyle(color: p.textMuted),
+                ),
+              )
+            : ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                itemCount: _items.length,
+                itemBuilder: (context, i) => _tile(context, i),
+              ),
+      ),
+    );
+    return Stack(
+      children: [
+        Positioned(
+          left: anchor.dx,
+          bottom: info.overlaySize.height - anchor.dy + 7,
+          width: info.childSize.width,
+          child: IgnorePointer(
+            ignoring: !_open,
+            child: TextFieldTapRegion(
+              groupId: widget.focus,
+              onTapOutside: (_) => close(),
+              child: Focus(
+                autofocus: _settings && !widget.focus.hasFocus,
+                canRequestFocus: _open,
+                descendantsAreFocusable: false,
+                onKeyEvent: (_, event) => event is! KeyUpEvent && handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
+                child: AnimatedBuilder(
+                  animation: _shown,
+                  builder: (_, child) => Transform.translate(offset: Offset(0, 12 * (1 - _shown.value)), child: child),
+                  child: FadeTransition(
+                    opacity: _shown,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: height),
+                      duration: Motion.of(context, Motion.quick),
+                      curve: Motion.enter,
+                      builder: (_, height, child) => SizedBox(height: math.min(height, room), child: child),
+                      child: list,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 
   Widget _tile(BuildContext context, int i) {
-    final c = _items[i];
+    final (group, c) = _items[i];
     final p = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,7 +354,7 @@ class CommandBarState extends State<CommandBar> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  c.group,
+                  group!,
                   style: TextStyle(color: p.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -331,8 +434,8 @@ class CommandBarState extends State<CommandBar> {
                     canRequestFocus: false,
                     customBorder: const StadiumBorder(),
                     onTap: () {
-                      if (_overlay.isShowing && _settings) return close();
-                      _open(true);
+                      if (_open && _settings) return close();
+                      _show(true);
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),

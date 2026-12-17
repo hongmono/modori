@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:modori/core/network/attachments.dart';
@@ -17,11 +18,13 @@ import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
+import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
 import 'package:modori/features/library/presentation/library.dart';
 
+import '../test/commands_test.dart' show sampleCommands;
 import '../test/support/fake_hub.dart';
 import 'style_review_test.dart' show SampleHub, devices, only, output, sampleAssistant, sampleFile;
 
@@ -39,6 +42,17 @@ class _Hub extends SampleHub implements LibraryApi {
       ],
     }));
   }
+
+  static ChatCommand _skill(String name, String about) => ChatCommand('스킬', '/$name', name, about, insert: '$name 스킬 써서 ');
+  @override
+  Future<List<ChatCommand>> commands() async => [
+    ...sampleCommands.take(3),
+    _skill('frontend', '화면을 만들고 다듬기'),
+    _skill('copyedit', 'frontend 화면의 글까지 고치기'),
+    _skill('my-frontend', '연습용 화면 만들기'),
+    _skill('그리기', '수채화로 만들기'),
+    _skill('요약', '긴 글을 짧게 줄이기'),
+  ];
 
   @override
   Future<RoomDirectory> directory() async => unreachable ? throw const HubUnreachable('허브에 연결할 수 없어요.') : super.directory();
@@ -86,6 +100,16 @@ class Film {
     }
     await load(4);
   }
+}
+
+final _draft = find.byKey(const ValueKey('draft'));
+
+/// Types [marked] with the caret at its `|`.
+Future<void> _type(WidgetTester t, String marked) async {
+  await t.showKeyboard(_draft);
+  t.testTextInput.updateEditingValue(
+    TextEditingValue(text: marked.replaceFirst('|', ''), selection: TextSelection.collapsed(offset: marked.indexOf('|'))),
+  );
 }
 
 void main() {
@@ -140,6 +164,32 @@ void main() {
       }
       await f.load();
       await f.roll(() => showNotice(at, '주소를 복사했어요.'));
+    },
+    '5-스킬목록': (f, s, hub) async {
+      const before = '첫 화면을 ', after = '고쳐 줘.\n글자는 그대로 두고';
+      await _type(f.t, '$before|$after');
+      await f.load();
+      await f.roll(() => _type(f.t, '$before/|$after'));
+      await f.roll(() => _type(f.t, '$before/fro|$after'));
+      await f.roll(() => f.t.sendKeyEvent(LogicalKeyboardKey.enter));
+      await _type(f.t, '$before/frontend $after /|');
+      await f.load();
+      await f.roll(() => _type(f.t, '$before/frontend $after /그리기 |'));
+    },
+    '5-보낸태그': (f, s, hub) async {
+      hub.say([
+        (true, '첫 화면을 /frontend 로 고쳐 줘.\n그림은 /그리기 처럼, /모르는이름 과 /a/b 는 그대로', null, null),
+        (false, '고쳤어요. 확인해 주세요.', null, null),
+      ]);
+      await s.chat.syncChat(force: true);
+      await f.load();
+      await _type(f.t, '/요약 해서 다시 보내 줘|');
+      await f.load();
+      await f.roll(() => f.t.tap(find.byKey(const ValueKey('send'))), ms: 600);
+    },
+    '5-모델칩': (f, s, hub) async {
+      await f.roll(() => f.t.tap(find.byKey(const ValueKey('engine-chip'))));
+      await f.roll(() => f.t.tap(find.byKey(const ValueKey('engine-chip'))));
     },
   };
   for (final MapEntry(key: device, value: (size, platform)) in devices.entries) {
