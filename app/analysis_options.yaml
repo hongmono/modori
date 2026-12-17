@@ -10,6 +10,10 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  errors:
+    # Flutter 3.50 marks the whole of package:flutter/material.dart as moved to package:material_ui.
+    # Moving there is a change of its own; until then this notice would hide every other one.
+    deprecated_member_use: ignore
   exclude:
     - build/**
     - android/**

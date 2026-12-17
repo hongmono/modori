@@ -6,7 +6,7 @@
 
 - Rust stable과 C 빌드 도구
 - Python 3
-- 앱을 빌드하려면 Flutter 3.47.7
+- 앱을 빌드하려면 Flutter 3.50.1
 - Android: JDK 17, Android SDK, NDK 28.2.13676358, `cargo install cargo-ndk --version 4.1.2 --locked`, `rustup target add aarch64-linux-android x86_64-linux-android`
 - macOS: Xcode Command Line Tools
 - Linux: Ubuntu 24.04(glibc 2.38) 이상, `clang cmake ninja-build pkg-config libgtk-3-dev`

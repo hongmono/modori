@@ -695,9 +695,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                                 key: PageStorageKey(s.chat.roomId),
                                 controller: _scroll,
                                 reverse: !s.chat.alerts,
-                                // The name that replaces this one is not in the Flutter version docs/build.md sets.
-                                // ignore: deprecated_member_use
-                                cacheExtent: _opening == _Opening.onScreen ? 0 : null,
+                                scrollCacheExtent: _opening == _Opening.onScreen ? const ScrollCacheExtent.pixels(0) : null,
                                 padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
                                 children: children,
                               ),
