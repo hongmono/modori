@@ -222,6 +222,22 @@ void main() {
     expect(t.getRect(field).bottom, lessThanOrEqualTo(844 - 320));
   });
 
+  testWidgets('no message can be read behind the line', (t) async {
+    final hub = HandoffHub()
+      ..fillChat(20)
+      ..rows = busy;
+    await pumpApp(t, phone, hub: hub);
+    final cover = find.byKey(const ValueKey('handoff-cover'));
+    final solid = find.descendant(of: cover, matching: find.byType(ColoredBox));
+    expect(t.widget<AnimatedOpacity>(cover).opacity, 1);
+    expect(t.widget<ColoredBox>(solid).color.a, 1);
+    expect(t.getRect(solid).top, lessThanOrEqualTo(t.getRect(find.text('맡긴 일 3개 · 답 필요 1')).top));
+    expect(t.getRect(solid).bottom, greaterThanOrEqualTo(t.getRect(field).bottom));
+    hub.rows = [];
+    await changed(t, hub);
+    expect(t.widget<AnimatedOpacity>(cover).opacity, 0);
+  });
+
   testWidgets('the message being read does not move on any frame', (t) async {
     await pumpApp(
       t,

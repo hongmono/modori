@@ -843,6 +843,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             ),
           ),
         ),
+        // The line has no surface of its own, so no message may be read behind it.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              key: const ValueKey('handoff-cover'),
+              opacity: lines > 0 ? 1 : 0,
+              duration: Motion.of(context, Motion.standard),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 10,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [p.background.withValues(alpha: 0), p.background],
+                        ),
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Expanded(child: ColoredBox(color: p.background, child: const SizedBox.expand())),
+                ],
+              ),
+            ),
+          ),
+        ),
         NoticeAnchor(
           covered: DrawerCover.of(context),
           child: Column(
