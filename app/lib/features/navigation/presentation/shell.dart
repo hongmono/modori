@@ -34,6 +34,7 @@ import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/spaces/presentation/spaces.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks.dart';
+import 'package:modori/features/tasks/presentation/work_panel.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
@@ -178,14 +179,29 @@ class _AppShellState extends ConsumerState<AppShell> {
     return true;
   }
 
+  /// Beside the conversation the panel lists the work that was handed over.
+  bool _workBeside = false;
+
   /// Only conversations have a panel. Spaces, forums, pages and tasks need the width.
   /// Uses the sidebar's target, so both sides start moving together.
   bool _panelAvailable(AppState s, WindowLayout layout) {
-    if (!isMac || layout.lowHeight || s.tab != AppTab.chat || s.chat.showingForum || s.boards.currentSpace != null) return false;
-    if (s.chat.room?.forum != null || s.chat.activeChannel?.isForum == true) return false;
-    if (s.assistant.value.screenTitle(s.chat.roomId) != null) return false;
+    if (!isMac || !_conversation(s, layout)) return false;
     final sidebar = !layout.phone && s.settings.sidebarOpen ? layout.macSidebarWidth + 1 : 5;
     return MediaQuery.sizeOf(context).width - 5 - sidebar >= profilePanelMinSurface;
+  }
+
+  /// The unfolded phone has the same panel, without a choice: only while there is
+  /// work in it and the conversation keeps a comfortable width.
+  bool _dockAvailable(AppState s, WindowLayout layout) {
+    if (isMac || layout.phone || !s.assistant.value.tasks || !_conversation(s, layout)) return false;
+    final sidebar = s.settings.sidebarOpen ? layout.sidebarWidth : 0;
+    return MediaQuery.sizeOf(context).width - sidebar - workPanelWidth >= 600;
+  }
+
+  bool _conversation(AppState s, WindowLayout layout) {
+    if (layout.lowHeight || s.tab != AppTab.chat || s.chat.showingForum || s.boards.currentSpace != null) return false;
+    if (s.chat.room?.forum != null || s.chat.activeChannel?.isForum == true) return false;
+    return s.assistant.value.screenTitle(s.chat.roomId) == null;
   }
 
   bool _isReadOnlyChat(AppState s) {
@@ -242,7 +258,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.watch(taskProvider.select((w) => w.selectedTaskId));
 
     final s = readApp(context);
+    final handoffs = ref.watch(taskProvider.select((w) => w.handoffs(s.now()).isNotEmpty));
     final layout = WindowLayout.of(MediaQuery.sizeOf(context));
+    final available = _panelAvailable(s, layout);
+    final panel = available && s.settings.profilePanel;
+    final dock = handoffs && _dockAvailable(s, layout);
+    _workBeside = panel || dock;
     final p = context.palette;
     // Read above the Scaffold: it strips the keyboard inset from what its body sees.
     final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -265,8 +286,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
 
     if (isMac) {
-      final available = _panelAvailable(s, layout);
-      final panel = available && s.settings.profilePanel;
       return FaceScope(
         compact: layout.lowHeight,
         panel: panel,
@@ -324,7 +343,10 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: FaceScope(
                 compact: keyboardUp || layout.lowHeight,
                 panel: false,
-                child: KeyedSubtree(key: const ValueKey('workspace'), child: content),
+                child: KeyedSubtree(
+                  key: const ValueKey('workspace'),
+                  child: WorkDock(open: dock, child: content),
+                ),
               ),
             ),
           ),
@@ -383,6 +405,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             key: ValueKey(s.chat.roomId),
             layout: layout,
             onMenu: split ? null : openMenu,
+            workBeside: _workBeside,
             onBoard: hasDetail ? () => s.boards.showSpaceChat(false) : null,
           );
     if (channel != null && channel.isForum) {

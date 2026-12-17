@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:modori/features/character/character_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
@@ -351,6 +352,20 @@ class ChatController extends Notifier<ChatState> {
         await screens;
       }
     }
+  }
+
+  /// Opens a room at one of its messages, reading back as far as that takes.
+  Future<void> showMessage(String room, int seq) async {
+    openRoom(room, conversation: true);
+    await syncChat();
+    for (var pages = 0; pages < 20 && !_disposed && roomId == room && more != null && messages.every((m) => m.seq > seq); pages++) {
+      final before = more;
+      await older();
+      if (more == before) break;
+    }
+    if (_disposed || roomId != room) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => app.revealMessage?.call(seq));
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> older() async {

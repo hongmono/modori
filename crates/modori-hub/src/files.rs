@@ -792,6 +792,10 @@ impl Store {
         {
             out["postFile"] = json!(file)
         }
+        let open = self.open_handoffs()?;
+        if !open.is_empty() {
+            out["handoffs"] = json!(open)
+        }
         Ok(out)
     }
     pub(super) fn command_named(&self, name: &str) -> Option<&Command> {

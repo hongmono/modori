@@ -271,6 +271,7 @@ pub(super) fn guide(c: &Config) -> String {
         "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.
 Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
 Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.
+Handed-over work: when you give work to another agent, tool or person and wait for it, note it in {} as {{\"handoffs\":[{{\"id\":\"the id the tool gave it\",\"title\":\"...\",\"source\":\"where it is\",\"state\":\"working\",\"waitingOn\":\"who or what you wait for\",\"origin\":\"id of the message that asked for it\",\"updatedAt\":\"...\"}}]}}. `state` is working, needs_input (the user has to answer), waiting (on someone else), stopped or done. Update it when you learn more and remove it when the user has the result. The user sees it when `extensions/tasks.json` exists.
 Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in PATH can be an older version.",
         path("memory"),
         path("schedules.json"),
@@ -278,6 +279,7 @@ Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in
             .join(SKILL)
             .join("SKILL.md")
             .display(),
+        path("data/handoffs.json"),
         super::engine::command(c).display(),
         slug = super::SLUG,
     )

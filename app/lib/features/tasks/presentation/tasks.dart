@@ -62,7 +62,7 @@ class _TaskWorkspaceState extends ConsumerState<TaskWorkspace> {
         : TaskList(edge: widget.edge, onMenu: widget.onMenu, onOpen: open, compact: split || widget.layout.phone);
     final detail = id == null
         ? null
-        : TaskDetailView(key: ValueKey('task-detail-$id'), id: id, edge: widget.edge, onBack: () => readApp(context).work.selectTask(null));
+        : TaskDetailView(key: ValueKey('task-detail-$id'), id: id, edge: widget.edge, onBack: () => readApp(context).work.closeDetail());
     if (split) {
       return Row(
         children: [
@@ -168,10 +168,10 @@ class _TaskListState extends ConsumerState<TaskList> {
           if (work.taskError case final message?) Notice(message, color: p.danger),
           if (!work.sessionError && work.disconnected.isNotEmpty)
             Notice(
-              '${[if (work.disconnected.contains("mini")) "맥 미니", if (work.disconnected.contains("macbook")) "맥북"].join(" · ")} T3 연결 안 됨',
+              '${work.disconnected.join(' · ')} 연결 안 됨',
               color: p.danger,
             ),
-          if (work.sessionError) Notice('T3 세션을 갱신하지 못했어요. 다시 연결하고 있어요.', color: p.danger),
+          if (work.sessionError) Notice('맡긴 일을 새로 읽지 못했어요. 다시 연결하고 있어요.', color: p.danger),
           Expanded(
             child: Kanban(lanes: lanes, now: now, query: q, onOpen: onOpen, compact: compact),
           ),
@@ -399,7 +399,7 @@ class TaskDetailView extends ConsumerWidget {
     final section = taskSections(s).where((x) => x.$3.any((task) => task.id == id)).firstOrNull;
     final at = section == null ? -1 : section.$3.indexWhere((task) => task.id == id);
     final link = summary?.link;
-    final thread = WorkSession.officialLink(link, id);
+    final thread = WorkSession.openable(link);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -411,13 +411,13 @@ class TaskDetailView extends ConsumerWidget {
             onBack: onBack,
             trailing: [
               if (thread != null)
-                IconButton(tooltip: 'T3에서 열기', icon: const Icon(Symbols.open_in_new), onPressed: () => openThread(context, thread)),
+                IconButton(tooltip: '열기', icon: const Icon(Symbols.open_in_new), onPressed: () => openThread(context, thread)),
               if (link != null)
                 IconButton(
-                  tooltip: 't3 스레드 주소 복사',
+                  tooltip: '주소 복사',
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: link));
-                    showNotice(context, 't3 스레드 주소를 복사했어요');
+                    showNotice(context, '주소를 복사했어요');
                   },
                   icon: const Icon(Symbols.link),
                 ),
@@ -526,12 +526,12 @@ class TaskDetailView extends ConsumerWidget {
                                   ),
                                 if (thread != null)
                                   IconButton(
-                                    tooltip: 'T3에서 열기',
+                                    tooltip: '열기',
                                     icon: const Icon(Symbols.open_in_new),
                                     onPressed: () => openThread(context, thread),
                                   ),
                                 if (link != null) ...[
-                                  _CardSection('t3 스레드'),
+                                  _CardSection('주소'),
                                   SelectableText(link, style: t.bodySmall!.copyWith(color: p.link)),
                                 ],
                               ],
@@ -554,7 +554,7 @@ class TaskDetailView extends ConsumerWidget {
   }
 
   static String _lead(BuildContext context, Task t) => switch (TaskLook.of(t)) {
-    TaskLook.needsInput => '이 작업이 ${context.assistant.address} 답을 기다리고 있어요. t3 스레드에서 답해 주세요.',
+    TaskLook.needsInput => '이 작업이 ${context.assistant.address} 답을 기다리고 있어요.${WorkSession.openable(t.link) == null ? '' : ' 열어서 답해 주세요.'}',
     TaskLook.failing => '완료 검사 중 통과하지 못한 게 있어요. 아래 표에서 확인해 주세요.',
     TaskLook.working => '${context.assistant.subject} 이 작업을 하고 있어요.',
     TaskLook.later => '나중에 하기로 한 작업이에요.',

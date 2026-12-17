@@ -39,12 +39,17 @@ import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings.dart' show showSettings;
 import 'package:modori/features/settings/presentation/settings_controller.dart';
+import 'package:modori/features/tasks/presentation/handoff_strip.dart';
+import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 
 // Legacy app requests remain readable above the main room.
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, required this.layout, required this.onMenu, this.onBoard});
+  const ChatScreen({super.key, required this.layout, required this.onMenu, this.onBoard, this.workBeside = false});
+
+  /// The panel beside the conversation lists the work that was handed over.
+  final bool workBeside;
   final VoidCallback? onBoard;
   final WindowLayout layout;
   final VoidCallback? onMenu;
@@ -326,6 +331,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    _app = readApp(context)..revealMessage = _showMessage;
     if (isDesktop) {
       _desktopApp = readApp(context)..jumpChat = _jumpChat;
     }
@@ -357,7 +363,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     });
   }
 
-  AppState? _desktopApp;
+  AppState? _desktopApp, _app;
+
+  // Tiles far back are not laid out yet, so their place is found by walking there.
+  Future<void> _revealMessage(int seq) async {
+    for (var step = 0; step < 400 && mounted && _scroll.hasClients; step++) {
+      final tile = _tiles[seq]?.currentContext;
+      if (tile != null && tile.mounted) {
+        return Scrollable.ensureVisible(tile, alignment: .5, duration: Motion.of(tile, Motion.page), curve: Motion.move);
+      }
+      final at = _scroll.position;
+      if (at.pixels >= at.maxScrollExtent) return;
+      _scroll.jumpTo((at.pixels + at.viewportDimension * .8).clamp(0.0, at.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  void _showMessage(int seq) => unawaited(_revealMessage(seq));
   void _jumpChat(bool top) {
     if (!mounted || !_scroll.hasClients) return;
     if (top == _alertsList) {
@@ -414,6 +436,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   void dispose() {
     _flight = null;
     if (_desktopApp?.jumpChat == _jumpChat) _desktopApp?.jumpChat = null;
+    if (_app?.revealMessage == _showMessage) _app?.revealMessage = null;
     imageCache.clear();
     _clock.dispose();
     _scroll.dispose();
@@ -783,7 +806,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final launching = s.chat.sending || _flight?.mine == true;
     // Reserve room for the fixed controls and the newest message even above a landscape IME.
     final space = height - trayHeight - quoteHeight - (cramped ? 106 : 174);
-    final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
+    // The work that was handed over. It takes its height from the conversation,
+    // never from the newest message and the field.
+    final handoffs = _home && context.assistant.tasks && !widget.workBeside && !_inPanel && !cramped;
+    final work = ref.watch(taskProvider);
+    final listHeight = (height - trayHeight - quoteHeight - 256).clamp(56.0, 264.0);
+    final lines = handoffs && work.handoffs(s.now()).isNotEmpty ? handoffLineHeight + (work.handoffsOpen ? listHeight : 0) : 0.0;
+    final fieldHeight = (space - lines).clamp(26.0, height < 360 ? 64.0 : 220.0);
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -816,6 +845,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
               Unfold(
                 child: s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null ? _Footer(state: s) : null,
               ),
+              if (!s.chat.alerts) HandoffStrip(shown: handoffs, listHeight: listHeight, edge: edge),
               Unfold(
                 instant: launching,
                 child: switch (s.chat.quote) {

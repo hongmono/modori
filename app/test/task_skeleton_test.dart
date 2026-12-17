@@ -18,7 +18,7 @@ class _RefreshingHub extends FixtureHub implements SessionApi {
   Future<List<Task>> tasks() async => [];
   @override
   Future<SessionSnapshot> sessions() async =>
-      (rows: ++calls == 1 ? <WorkSession>[] : await pending.future, disconnected: <String>{}, archivedIds: <String>{});
+      (rows: ++calls <= 2 ? <WorkSession>[] : await pending.future, disconnected: <String>{}, archivedIds: <String>{});
 }
 
 void main() {
@@ -73,7 +73,7 @@ void main() {
     expect(find.text('현재 활동 없음'), findsOneWidget);
     hub.events.add(ScreenChange.sessions);
     await tester.pump(const Duration(seconds: 3));
-    expect(hub.calls, 2);
+    expect(hub.calls, 3);
     state.work.setTaskQuery('');
     await tester.pumpAndSettle();
     expect(skeleton, findsNothing);

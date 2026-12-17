@@ -16,6 +16,7 @@ import 'package:modori/features/tasks/domain/board.dart';
 
 import 'session_row.dart';
 import 'task_look.dart';
+import 'work_row.dart';
 
 typedef OpenCard = void Function(BuildContext, BoardItem, {bool checks});
 
@@ -223,9 +224,10 @@ class _Card extends StatelessWidget {
     final app = readApp(context);
     final api = app.repository;
     final link = item.link;
+    if (link == null && item.session?.own == true) return;
     final result = await macMenu(context, point, [
-      if (link != null) ('open', 'T3에서 열기', Symbols.open_in_new),
-      ('archive', '${context.assistant.name}에게 보관 요청', Symbols.archive),
+      if (link != null) ('open', '열기', Symbols.open_in_new),
+      if (item.session?.own != true) ('archive', '${context.assistant.name}에게 보관 요청', Symbols.archive),
     ]);
     if (!context.mounted || api != app.repository) return;
     if (result == 'open' && link != null) return openThread(context, link);
@@ -241,8 +243,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette, t = Theme.of(context).textTheme;
     final row = item.session;
-    final step = row?.progress ?? TaskLook.of(item.task!).detail(context,item.task!);
-    final chip = row == null ? '일반 작업' : row.model ?? '모델 미상';
+    final chip = row == null ? '일반 작업' : row.model;
     final muted = t.bodySmall!.copyWith(color: p.textMuted);
     return Padding(
       padding: EdgeInsets.fromLTRB(3 + bleed, 0, 3 + bleed, 10),
@@ -269,12 +270,15 @@ class _Card extends StatelessWidget {
                     style: t.titleSmall!.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    step,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.bodySmall!.copyWith(color: p.textMuted),
-                  ),
+                  if (row != null)
+                    WorkLine(row)
+                  else
+                    Text(
+                      TaskLook.of(item.task!).detail(context, item.task!),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodySmall!.copyWith(color: p.textMuted),
+                    ),
                   if (row?.sessionTitle case final lane?) Text(lane, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
                   const SizedBox(height: 10),
                   Wrap(
@@ -282,7 +286,7 @@ class _Card extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      DecoratedBox(
+                      if (chip != null) DecoratedBox(
                         decoration: BoxDecoration(color: p.selected, borderRadius: BorderRadius.circular(7)),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
@@ -293,7 +297,7 @@ class _Card extends StatelessWidget {
                         message: row == null
                             ? (item.updated == null ? '실행 기록 없음' : '갱신 ${kstStamp(item.updated!)} KST')
                             : '시작 ${kstStamp(row.startedAt)} · 갱신 ${kstStamp(row.updatedAt)} KST',
-                        child: Text(item.elapsed(now), style: muted),
+                        child: Text(row?.ago(now) ?? item.elapsed(now), style: muted),
                       ),
                       if (row != null && item.task != null)
                         IconButton(

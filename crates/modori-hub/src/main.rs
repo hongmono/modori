@@ -16,6 +16,7 @@ mod data;
 mod engine;
 mod extensions;
 mod files;
+mod handoffs;
 mod http;
 mod input;
 mod library;
@@ -422,7 +423,7 @@ impl Store {
             st.seed_extensions()?;
         }
         if st.plugin.is_some() {
-            st.refresh()?
+            st.refresh()?;
         }
         // Neither may a file the assistant wrote.
         if st.poll_files().is_err() {

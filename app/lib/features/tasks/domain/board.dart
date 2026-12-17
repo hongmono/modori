@@ -1,3 +1,5 @@
+import 'package:modori/core/ui/format.dart';
+
 import 'tasks.dart';
 
 enum Lane {
@@ -18,14 +20,16 @@ class BoardItem {
   String get id => session?.id ?? task!.id;
   String get title => session?.title ?? task!.title;
   DateTime? get updated => session?.updatedAt ?? task?.lastActivityAt;
-  Uri? get link => session?.link ?? WorkSession.officialLink(task?.link, id);
+  Uri? get link => session?.link ?? WorkSession.openable(task?.link);
 
   Lane get lane {
     final row = session;
     if (row != null) {
-      if (row.state == SessionState.needsInput) return Lane.review;
-      if (row.pending) return Lane.pending;
-      return row.state == SessionState.done ? Lane.done : Lane.running;
+      if (row.state == SessionState.needsInput || row.state == SessionState.stopped) return Lane.review;
+      if (row.pending || row.state == SessionState.waiting) return Lane.pending;
+      if (row.state == SessionState.done) return Lane.done;
+      // Nobody knows whether it still runs.
+      return row.stale ? Lane.pending : Lane.running;
     }
     if (task!.needsInput) return Lane.review;
     if (task!.state == TaskState.done) return Lane.done;
@@ -41,6 +45,8 @@ class BoardItem {
         session?.sessionTitle,
         session?.progress,
         session?.model,
+        session?.source,
+        session?.waitingOn,
         ...?session?.requests.map((r) => r.text),
       ].any((text) => text?.toLowerCase().contains(query) ?? false);
 
@@ -48,14 +54,8 @@ class BoardItem {
     final start = session?.startedAt ?? updated;
     if (start == null) return '기록 없음';
     final end = lane == Lane.done && session != null ? updated! : now;
-    final mins = end.difference(start).inMinutes;
-    final value = switch (mins) {
-      < 1 => '방금',
-      < 60 => '$mins분',
-      < 1440 => '${mins ~/ 60}시간 ${mins % 60}분',
-      _ => '${mins ~/ 1440}일 ${(mins ~/ 60) % 24}시간',
-    };
-    return session == null && mins > 0 ? '$value 전' : value;
+    final value = span(end.difference(start));
+    return session == null && value != '방금' ? '$value 전' : value;
   }
 
   /// For work in progress. Only a session knows when it started; a plain task
@@ -65,6 +65,83 @@ class BoardItem {
     if (session == null || updated == null) return value;
     return value == '방금' ? '방금 시작' : '$value째';
   }
+}
+
+String span(Duration time) => switch (time.inMinutes) {
+  < 1 => '방금',
+  final mins && < 60 => '$mins분',
+  final mins && < 1440 => '${mins ~/ 60}시간 ${mins % 60}분',
+  final mins => '${mins ~/ 1440}일 ${(mins ~/ 60) % 24}시간',
+};
+
+const _running = '일하는 중';
+
+extension SessionWords on WorkSession {
+  /// What is worth saying beside the title. Nothing while it simply runs.
+  String? get mark {
+    if (state == SessionState.needsInput) return '답 필요';
+    if (state == SessionState.stopped) return '멈춤';
+    if (state == SessionState.done) return null;
+    return stale ? '확인 못 함' : null;
+  }
+
+  /// What is going on, or null when nobody said.
+  String? get doing {
+    if (state == SessionState.waiting && waitingOn != null) return '$waitingOn 기다리는 중';
+    final said = progress.trim().isNotEmpty ? progress.trim() : steps.firstOrNull?.trim() ?? '';
+    if (said.isNotEmpty && said != title) return said;
+    return switch (state) {
+      SessionState.working when !stale && !pending => _running,
+      SessionState.waiting => '기다리는 중',
+      _ => null,
+    };
+  }
+
+  /// Old news never looks like new news: what could not be checked says so.
+  String ago(DateTime now) {
+    if (stale) return '마지막 확인 ${relative(progressAt ?? updatedAt, now)}';
+    if (doing != _running) return relative(updatedAt, now);
+    // Nobody said what it does, so only how long it runs is known.
+    final value = span(now.difference(startedAt));
+    return value == '방금' ? '방금 시작' : '$value째';
+  }
+
+  /// Where, what and nothing else. The time stands beside it so that a long line never cuts it off.
+  String get line => [mark, source, if (!stale || state == SessionState.needsInput) doing].nonNulls.join(' · ');
+}
+
+/// Work that was handed over and is still open, the answers the owner owes first.
+/// With [unsure] the hub could not be asked, so nothing still claims to be running.
+List<BoardItem> openHandoffs({
+  required Iterable<WorkSession> sessions,
+  required Set<String> archivedIds,
+  required DateTime now,
+  bool unsure = false,
+}) {
+  final lanes = buildBoard(
+    tasks: const [],
+    sessions: [
+      for (final row in sessions)
+        if (!row.own) unsure && row.state != SessionState.done ? row.copyWith(stale: true) : row,
+    ],
+    archivedIds: archivedIds,
+    now: now,
+    query: '',
+    today: false,
+  );
+  final review = lanes[Lane.review]!;
+  bool asks(BoardItem item) => item.session!.state == SessionState.needsInput;
+  return [...review.where(asks), ...review.where((item) => !asks(item)), ...lanes[Lane.running]!, ...lanes[Lane.pending]!];
+}
+
+/// "맡긴 일 2개 · 답 필요 1"
+String handoffSummary(List<BoardItem> items) {
+  final marks = [for (final item in items) item.session!.mark];
+  return [
+    '맡긴 일 ${items.length}개',
+    for (final mark in const ['답 필요', '멈춤', '확인 못 함'])
+      if (marks.where((m) => m == mark).length case final count when count > 0) '$mark $count',
+  ].join(' · ');
 }
 
 Map<Lane, List<BoardItem>> buildBoard({
@@ -91,7 +168,9 @@ Map<Lane, List<BoardItem>> buildBoard({
     if (archivedIds.contains(item.id) || !item.matches(search)) continue;
     final lane = item.lane;
     final at = item.updated?.toLocal();
-    if (lane == Lane.done && (at == null || at.isBefore(cutoff))) continue;
+    // The dot beside the channel list drops work that stopped after the same day.
+    final over = lane == Lane.done || item.session?.state == SessionState.stopped;
+    if (over && (at == null || at.isBefore(cutoff))) continue;
     if (today &&
         search.isEmpty &&
         lane != Lane.review &&

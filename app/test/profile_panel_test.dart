@@ -143,11 +143,12 @@ void main() {
     expect(inChat, findsNothing);
     // Full width conversation beside the panel.
     expect(t.getSize(find.byKey(const ValueKey('mac-workspace'))).width, greaterThanOrEqualTo(760));
-    // The one waiting for the owner leads, and no more than four are listed.
+    // The one waiting for the owner leads, then the work that runs.
     final rows = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('panel-work-'));
-    expect(rows, findsNWidgets(4));
-    expect(find.descendant(of: rows.first, matching: find.text('확인 필요')), findsOneWidget);
-    expect(find.descendant(of: rows.at(1), matching: find.textContaining('째')), findsOneWidget);
+    expect(rows, findsNWidgets(5));
+    expect(find.descendant(of: rows.first, matching: find.textContaining('답 필요', findRichText: true)), findsOneWidget);
+    expect(find.descendant(of: rows.at(1), matching: find.textContaining('10분 전')), findsOneWidget);
+    expect(find.byKey(const ValueKey('handoff-line')), findsNothing, reason: 'the panel already lists them');
 
     final list = t.getRect(rows.first);
     hub.work(null);
@@ -225,9 +226,8 @@ void main() {
     expect(toggle, findsNothing);
     expect(app.settings.profilePanel, isTrue);
     expect(t.getSize(header).width, 76);
+    expect(find.text('맡긴 일 5개 · 답 필요 1'), findsOneWidget, reason: 'the line takes over where the panel has no room');
     final reads = hub.reads;
-    await app.work.syncSessions();
-    expect(hub.reads, reads, reason: 'hidden work is not read');
     setSize(t, const Size(1400, 800));
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);
