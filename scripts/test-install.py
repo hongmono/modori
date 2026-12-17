@@ -47,18 +47,36 @@ elif sys.argv[1] == "curl":
     name = args[args.index("-o") - 1].rsplit("/", 1)[1]
     pathlib.Path(args[-1]).write_bytes((pathlib.Path((mark / "folder").read_text()) / name).read_bytes())
 else:
-    prompt = sys.stdin.buffer.read().decode("utf8", "replace")
-    with (mark / "prompts").open("a", encoding="utf8") as log:
-        log.write(prompt + "\n=====\n")
-    if "which-command" in prompt:
-        # The command the assistant finds, and whether it can check an extension with it.
-        path = shutil.which("@SLUG@")
-        done = subprocess.run([path, "extensions"], capture_output=True)
-        (mark / "command.new").write_text(json.dumps({"sha256": hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest(),
-            "code": done.returncode, "out": done.stdout.decode("utf8", "replace")}))
-        os.replace(mark / "command.new", mark / "command")
-    said = [word for word in ("from-schedule", "from-program") if word in prompt]
-    print(json.dumps({"result": "answer " + (said[-1] if said else "plain"), "session_id": "session1"}))
+    def answer(prompt):
+        with (mark / "prompts").open("a", encoding="utf8") as log:
+            log.write(prompt + "\n=====\n")
+        if "which-command" in prompt:
+            # The command the assistant finds, and whether it can check an extension with it.
+            path = shutil.which("@SLUG@")
+            done = subprocess.run([path, "extensions"], capture_output=True)
+            (mark / "command.new").write_text(json.dumps({"sha256": hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest(),
+                "code": done.returncode, "out": done.stdout.decode("utf8", "replace")}))
+            os.replace(mark / "command.new", mark / "command")
+        said = [word for word in ("from-schedule", "from-program") if word in prompt]
+        return "answer " + (said[-1] if said else "plain")
+
+    def out(value):
+        print(json.dumps(value), flush=True)
+
+    if "stream-json" in args:
+        # The hub keeps claude running and speaks one JSON line per message.
+        out({"type": "system", "subtype": "init", "session_id": "session1"})
+        for line in sys.stdin:
+            message = json.loads(line) if line.strip() else {}
+            if message.get("type") != "user":
+                continue
+            out({"type": "user", "isReplay": True, "uuid": message.get("uuid"), "message": message.get("message")})
+            prompt = message["message"]["content"]
+            if not isinstance(prompt, str):
+                prompt = "\n".join(part.get("text", "") for part in prompt if isinstance(part, dict))
+            out({"type": "result", "result": answer(prompt), "is_error": False, "session_id": "session1"})
+    else:
+        print(json.dumps({"result": answer(sys.stdin.buffer.read().decode("utf8", "replace")), "session_id": "session1"}))
 '''.replace("@SLUG@", SLUG)
 
 
