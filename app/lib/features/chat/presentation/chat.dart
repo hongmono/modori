@@ -367,6 +367,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
 
   // Tiles far back are not laid out yet, so their place is found by walking there.
   Future<void> _revealMessage(int seq) async {
+    // A conversation that was just opened has no list in its first frames.
+    for (var frame = 0; frame < 120 && mounted && (_opening != _Opening.done || !_scroll.hasClients); frame++) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
     for (var step = 0; step < 400 && mounted && _scroll.hasClients; step++) {
       final tile = _tiles[seq]?.currentContext;
       if (tile != null && tile.mounted) {
