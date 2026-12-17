@@ -62,6 +62,9 @@ android {
         }
     }
 
+    // Stored as they are, fonts are read straight from the package instead of being unpacked into memory.
+    androidResources { noCompress += listOf("otf", "ttf", "riv") }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")

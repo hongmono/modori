@@ -330,9 +330,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       _desktopApp = readApp(context)..jumpChat = _jumpChat;
     }
     _scroll.addListener(_scrolled);
-    // Restoring PageStorage does not emit a scroll event.
+  }
+
+  // An opened conversation fades in from nothing. Its first frames, which show
+  // next to none of it, share the work: the frame around the messages, then the
+  // messages on screen, then those the list prepares beyond its edges.
+  _Opening _opening = _Opening.frame;
+  bool _advancing = false;
+
+  void _advance(AppState s) {
+    if (_opening == _Opening.done) return;
+    if (Motion.of(context, Motion.quick) == Duration.zero) _opening = _Opening.done;
+    // The empty list is there while the messages load.
+    if (s.chat.loadingRoom) {
+      _opening = _Opening.onScreen;
+      return;
+    }
+    if (_advancing) return;
+    _advancing = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scrolled();
+      _advancing = false;
+      if (!mounted) return;
+      // Restoring PageStorage does not emit a scroll event.
+      if (_scroll.hasClients) _scrolled();
+      if (_opening != _Opening.done) setState(() => _opening = _Opening.values[_opening.index + 1]);
     });
   }
 
@@ -606,6 +627,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     final showJump = _showArrow || notice != null;
     final topInset = _topInset = inset();
+    _advance(s);
     if (s.repository is OwnerReads && ModalRoute.isCurrentOf(context) == true && !DrawerCover.of(context)) _checkVisible();
     return Expanded(
       child: Center(
@@ -622,6 +644,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                       ? 0.0
                       : (panelHeight - viewport.maxHeight).clamp(0.0, panelHeight);
                   _scroll.covered = underlay;
+                  if (_opening == _Opening.frame) return const SizedBox.expand();
                   final children = _animated(_thread(context, s, viewport.maxHeight - topInset)).reversed.toList();
                   return OverflowBox(
                     alignment: Alignment.topCenter,
@@ -645,6 +668,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                                 key: PageStorageKey(s.chat.roomId),
                                 controller: _scroll,
                                 reverse: !s.chat.alerts,
+                                scrollCacheExtent: _opening == _Opening.onScreen ? const ScrollCacheExtent.pixels(0) : null,
                                 padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
                                 children: children,
                               ),
@@ -972,6 +996,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     return out;
   }
 }
+
+enum _Opening { frame, onScreen, done }
 
 /// The words the owner (or the relaying agent) actually asked, without relay boilerplate.
 String requestBody(AssistantRequest r) {

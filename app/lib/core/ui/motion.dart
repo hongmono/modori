@@ -265,6 +265,35 @@ class _PlaceSwitcherState extends State<PlaceSwitcher> with SingleTickerProvider
   }
 }
 
+/// Builds [child] one frame late. For the body of something that enters from
+/// nothing, so that its frame and its content do not share the first frame.
+class NextFrame extends StatefulWidget {
+  const NextFrame({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<NextFrame> createState() => _NextFrameState();
+}
+
+class _NextFrameState extends State<NextFrame> {
+  bool? _shown;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_shown != null) return;
+    // Without motion the first frame is seen.
+    _shown = Motion.of(context, Motion.quick) == Duration.zero;
+    if (_shown!) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _shown = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _shown! ? widget.child : const SizedBox.expand();
+}
+
 /// Fades its child in once when it becomes [ready]. One that is ready from the start stands still.
 class FadeWhenReady extends StatefulWidget {
   const FadeWhenReady({super.key, required this.ready, required this.child});

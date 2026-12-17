@@ -46,10 +46,12 @@ python3 scripts/branding.py
 ```sh
 cd app
 flutter pub get --enforce-lockfile
-flutter build apk --release --target-platform android-arm64
-flutter build linux --release
-flutter build windows --release
+flutter build apk --release --split-debug-info=build/symbols --target-platform android-arm64
+flutter build linux --release --split-debug-info=build/symbols
+flutter build windows --release --split-debug-info=build/symbols
 ```
+
+`--split-debug-info`는 앱에서 함수 이름표를 떼어 메모리를 줄입니다. 오류 기록을 읽을 때 `flutter symbolize`가 쓰므로 `build/symbols`(macOS는 `app/build/mac-symbols`)를 배포한 앱과 함께 보관하세요.
 
 macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
 

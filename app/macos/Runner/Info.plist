@@ -32,5 +32,11 @@
 	<array>
 		<string>INSendMessageIntent</string>
 	</array>
+	<!-- Give freed blocks back at once. By default macOS keeps about 30 MB of them on this app's bill. -->
+	<key>LSEnvironment</key>
+	<dict>
+		<key>MallocSpaceEfficient</key>
+		<string>1</string>
+	</dict>
 </dict>
 </plist>

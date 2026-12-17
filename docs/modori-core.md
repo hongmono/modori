@@ -36,7 +36,7 @@ Android SDK와 NDK 28.2.13676358을 설치한다. 저장소 루트에서 실행�
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
-(cd app && flutter build apk --release --target-platform android-arm64,android-x64)
+(cd app && flutter build apk --release --split-debug-info=build/symbols --target-platform android-arm64,android-x64)
 ```
 
 Gradle이 요청된 ABI별로 Rust 라이브러리를 빌드한다. 기기에 설치하려면 릴리스 서명 설정이 필요하다. FCM 설정이 없으면 앱이 꺼져 있을 때의 알림만 빠진다.

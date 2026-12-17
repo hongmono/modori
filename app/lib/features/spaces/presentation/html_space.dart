@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/free_memory.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/external_link.dart';
 import 'package:modori/core/ui/mac_controls.dart';
@@ -116,6 +117,8 @@ class _SandboxState extends State<_Sandbox> {
   @override
   void dispose() {
     channel?.setMethodCallHandler(null);
+    // The web engine stays loaded for good, some 60 MB of it.
+    releaseUnusedMemory();
     super.dispose();
   }
 

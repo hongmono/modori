@@ -27,15 +27,19 @@ void watchTransparency() {
 
 /// Treats reduced transparency like high contrast for everything below it.
 class SurfaceSettings extends StatelessWidget {
-  const SurfaceSettings({super.key, required this.child});
+  const SurfaceSettings({super.key, required this.child, this.resting = false});
   final Widget child;
+
+  /// Nobody sees the window. Its last frame leaves out the blur, whose buffer
+  /// is as large as the window and would otherwise stay until it shows again.
+  final bool resting;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: reduceTransparency,
     builder: (context, reduced, child) {
       final media = MediaQuery.of(context);
-      return MediaQuery(data: media.copyWith(highContrast: media.highContrast || reduced), child: child!);
+      return MediaQuery(data: media.copyWith(highContrast: media.highContrast || reduced || resting), child: child!);
     },
     child: child,
   );
