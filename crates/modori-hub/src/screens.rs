@@ -45,9 +45,31 @@ enum Row {
     Object(BTreeMap<String, Cell>),
 }
 impl Rule {
+    /// The values a button must send, no more and no less. The assistant takes any.
+    fn inputs(&self) -> Option<BTreeSet<&str>> {
+        let cells: Vec<&Cell> = match self {
+            Rule::Append {
+                row: Row::List(row),
+            } => row.iter().collect(),
+            Rule::Append {
+                row: Row::Object(row),
+            }
+            | Rule::Update { set: row } => row.values().collect(),
+            Rule::Delete {} => vec![],
+            Rule::Ask { .. } => return None,
+        };
+        let fields = cells.into_iter().filter_map(|c| match c {
+            Cell::Input { field, .. } => Some(field.as_str()),
+            _ => None,
+        });
+        let row = matches!(self, Rule::Update { .. } | Rule::Delete {}).then_some("id");
+        Some(fields.chain(row).collect())
+    }
     fn valid(&self) -> bool {
         let cell = |c: &Cell| match c {
             Cell::Input { field, .. } => key(field),
+            // There is no row yet to count on or to read.
+            Cell::Add { .. } | Cell::Write { .. } => matches!(self, Rule::Update { .. }),
             _ => true,
         };
         let object = |m: &BTreeMap<String, Cell>| {
@@ -77,6 +99,16 @@ enum Cell {
         #[serde(rename = "type")]
         kind: Kind,
     },
+    /// Counts up, or down with a number below zero.
+    Add {
+        add: f64,
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    /// Text in which `{name}` stands for a value of the changed row.
+    Write {
+        text: String,
+    },
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -92,6 +124,40 @@ fn key(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+fn whole(number: f64) -> V {
+    if number.fract() == 0. && number.abs() < 1e15 {
+        json!(number as i64)
+    } else {
+        json!(number)
+    }
+}
+/// The part of a change that depends on what the row holds now.
+fn derive(row: &mut V, set: &BTreeMap<String, Cell>) -> Result<()> {
+    for (name, cell) in set {
+        if let Cell::Add { add, min, max } = cell {
+            let now = match &row[name] {
+                V::Null => 0.,
+                held => held
+                    .as_f64()
+                    .ok_or_else(|| fail(409, "the row holds no number"))?,
+            };
+            let mut next = ((now + add) * 1e6).round() / 1e6;
+            next = min.map_or(next, |least| next.max(least));
+            row[name] = whole(max.map_or(next, |most| next.min(most)));
+        }
+    }
+    for (name, cell) in set {
+        if let Cell::Write { text } = cell {
+            let mut text = text.clone();
+            for (other, held) in row.as_object().into_iter().flatten() {
+                let held = held.as_str().map_or_else(|| held.to_string(), String::from);
+                text = text.replace(&format!("{{{other}}}"), &held);
+            }
+            row[name] = json!(text.chars().take(500).collect::<String>());
+        }
+    }
+    Ok(())
 }
 /// The hub folder wins over a screen of the same name in the working folder.
 fn folders(c: &Config) -> [PathBuf; 2] {
@@ -188,11 +254,29 @@ fn lint(doc: &Definition) -> Vec<String> {
             }
         }
         if let Some(name) = v["action"]["event"]["name"].as_str() {
-            if !doc.actions.contains_key(name) {
-                out.push(format!(
+            match doc.actions.get(name) {
+                None => out.push(format!(
                     "`{}`가 부르는 동작 `{name}`이 actions에 없음",
                     c.id
-                ))
+                )),
+                Some(rule) => {
+                    let sent: BTreeSet<_> = v["action"]["event"]["context"]
+                        .as_object()
+                        .into_iter()
+                        .flat_map(|m| m.keys().map(String::as_str))
+                        .collect();
+                    if let Some(wanted) = rule.inputs() {
+                        for name in wanted.difference(&sent) {
+                            out.push(format!("`{}`의 context에 `{name}`이 없음", c.id))
+                        }
+                        for name in sent.difference(&wanted) {
+                            out.push(format!(
+                                "`{}`의 context에 있는 `{name}`을 동작이 쓰지 않음. 빼야 함",
+                                c.id
+                            ))
+                        }
+                    }
+                }
             }
         } else if v.get("action").is_some() {
             out.push(format!(
@@ -253,11 +337,7 @@ fn value(input: &V, kind: &Kind) -> Result<V> {
                 .or_else(|| s(input).trim().parse::<f64>().ok())
                 .filter(|n| n.is_finite())
                 .ok_or_else(|| fail(400, "invalid action"))?;
-            Ok(if number.fract() == 0. && number.abs() < 1e15 {
-                json!(number as i64)
-            } else {
-                json!(number)
-            })
+            Ok(whole(number))
         }
         Kind::Text => {
             label(input, 500)?;
@@ -406,6 +486,7 @@ impl Store {
                 Cell::Constant(text) => json!(text),
                 Cell::Number(n) => json!(n),
                 Cell::Switch(on) => json!(on),
+                Cell::Add { .. } | Cell::Write { .. } => return Err(invalid()),
                 Cell::Input { field, kind } => {
                     used.insert(field.clone());
                     value(values.get(field).ok_or_else(invalid)?, kind)?
@@ -415,6 +496,7 @@ impl Store {
         let mut object = |cells: &BTreeMap<String, Cell>| -> Result<Map<String, V>> {
             cells
                 .iter()
+                .filter(|(_, c)| !matches!(c, Cell::Add { .. } | Cell::Write { .. }))
                 .map(|(k, c)| Ok((k.clone(), cell(c)?)))
                 .collect()
         };
@@ -486,6 +568,9 @@ impl Store {
                 rows.remove(at);
             } else {
                 merge(&mut rows[at], change);
+                if let Rule::Update { set } = rule {
+                    derive(&mut rows[at], set)?;
+                }
             }
         } else {
             check(rows.len() < 5000, 409)?;

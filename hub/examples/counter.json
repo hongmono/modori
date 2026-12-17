@@ -1,0 +1,20 @@
+{
+  "id": "counter",
+  "title": "물 마시기",
+  "description": "누를 때마다 한 잔씩 세는 화면",
+  "root": "root",
+  "components": [
+    {"id":"root","component":"List","children":{"componentId":"item","path":"/rows"}},
+    {"id":"item","component":"Column","children":["line","bar","buttons"]},
+    {"id":"line","component":"Heading","text":{"path":"line"}},
+    {"id":"bar","component":"Progress","label":"목표까지","value":{"path":"percent"}},
+    {"id":"buttons","component":"ButtonGroup","children":["more","less"]},
+    {"id":"more","component":"Button","label":"한 잔 마셨어요","action":{"event":{"name":"more","context":{"id":{"path":"id"}}}}},
+    {"id":"less","component":"Button","variant":"choice","label":"하나 빼기","action":{"event":{"name":"less","context":{"id":{"path":"id"}}}}}
+  ],
+  "data": {"rows":[{"id":"today","count":0,"percent":0,"line":"오늘 0잔 / 8잔"}]},
+  "actions": {
+    "more":{"type":"update","set":{"count":{"add":1},"percent":{"add":12.5},"line":{"text":"오늘 {count}잔 / 8잔"}}},
+    "less":{"type":"update","set":{"count":{"add":-1,"min":0},"percent":{"add":-12.5,"min":0},"line":{"text":"오늘 {count}잔 / 8잔"}}}
+  }
+}

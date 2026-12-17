@@ -21,7 +21,7 @@ Extensions are files in the assistant's working folder, which is the folder you 
 | A conversation with another agent | the same, with a `transcript` channel and `"deliver":"talk"` |
 | The app's own task list or AI usage panel | `data/tasks.json` or `data/usage.json`, and an extension named `tasks` or `usage` |
 
-Read `references/extensions.md` next to this file for every field before writing. Do not guess field names. Start from the nearest file in `examples/` next to this one: `ledger.json` (table and form), `todo.json` (add, check, delete), `board.json` with `post.json` and `summary.json` (forum), `watcher.json` with `watcher.py` (program).
+Read `references/extensions.md` next to this file for every field before writing. Do not guess field names. When no rule does what the user wants, use a `program` or an `ask` action instead of working around the rules. Start from the nearest file in `examples/` next to this one: `ledger.json` (table and form), `todo.json` (add, check, delete), `counter.json` (a button that counts), `board.json` with `post.json` and `summary.json` (forum), `watcher.json` with `watcher.py` (program).
 
 ## Build
 

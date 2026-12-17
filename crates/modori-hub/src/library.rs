@@ -8,7 +8,7 @@ use serde::Deserialize;
 const LIMIT: u64 = 1048576;
 const HOUR: i64 = 3_600_000;
 const SKILL: &str = "assistant-extension";
-const SKILL_FILES: [(&str, &str); 9] = [
+const SKILL_FILES: [(&str, &str); 10] = [
     (
         "SKILL.md",
         include_str!("../../../skills/assistant-extension/SKILL.md"),
@@ -24,6 +24,10 @@ const SKILL_FILES: [(&str, &str); 9] = [
     (
         "examples/todo.json",
         include_str!("../../../hub/examples/todo.json"),
+    ),
+    (
+        "examples/counter.json",
+        include_str!("../../../hub/examples/counter.json"),
     ),
     (
         "examples/board.json",

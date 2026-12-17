@@ -220,6 +220,48 @@ fn a_screen_adds_changes_and_deletes_rows_and_asks_the_assistant() {
 }
 
 #[test]
+fn a_screen_counts_and_a_button_that_sends_other_values_is_reported() {
+    let (_tmp, mut st) = fixture();
+    let doc: V =
+        serde_json::from_str(include_str!("../../../../hub/examples/counter.json")).unwrap();
+    put(&st, "screens/counter.json", doc.to_string());
+    st.poll_screens().unwrap();
+    for (id, example) in [
+        (
+            "ledger",
+            include_str!("../../../../hub/examples/ledger.json"),
+        ),
+        ("todo", include_str!("../../../../hub/examples/todo.json")),
+    ] {
+        put(&st, &format!("screens/{id}.json"), example);
+    }
+    assert_eq!(screens::problems(&st.c), Vec::<String>::new());
+    let press = |action: &str| {
+        st.screen_action("counter", &json!({"action":action,"values":{"id":"today"}}))
+            .unwrap();
+        st.screen_page("counter", "0").unwrap()["data"]["rows"][0].clone()
+    };
+    assert_eq!(press("less")["count"], 0);
+    press("more");
+    assert_eq!(
+        press("more"),
+        json!({"id":"today","count":2,"percent":25,"line":"오늘 2잔 / 8잔"})
+    );
+    assert_eq!(press("less")["line"], "오늘 1잔 / 8잔");
+
+    // The hub refuses a press with more or fewer values, so the file check names them.
+    let mut wrong = doc.clone();
+    wrong["components"][5]["action"]["event"]["context"] = json!({"count":{"path":"count"}});
+    put(&st, "screens/counter.json", wrong.to_string());
+    let found = screens::problems(&st.c);
+    assert!(found[0].contains("`id`이 없음") && found[1].contains("`count`을 동작이 쓰지 않음"));
+    // A new row has nothing to count on.
+    wrong["actions"]["more"] = json!({"type":"append","row":{"count":{"add":1}}});
+    put(&st, "screens/counter.json", wrong.to_string());
+    assert!(screens::problems(&st.c)[0].contains("actions 규칙"));
+}
+
+#[test]
 fn tasks_and_usage_come_from_files() {
     let (_tmp, mut st) = fixture();
     put(
