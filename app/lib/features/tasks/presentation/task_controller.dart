@@ -34,7 +34,37 @@ abstract class WorkState with _$WorkState {
     @Default(false) bool sessionError,
     @Default(false) bool loadingTasks,
     @Default(false) bool loadingSessions,
+
+    /// The list above the composer is open. It stays so while one of its rows is looked at.
+    @Default(false) bool handoffsOpen,
+
+    /// The open detail was reached from the conversation, so going back leads there.
+    @Default(false) bool fromChat,
   }) = _WorkState;
+  List<BoardItem> handoffs(DateTime now) =>
+      openHandoffs(sessions: sessions, archivedIds: archivedIds, now: now, unsure: sessionError);
+
+  /// The same beside the conversation, with the plain tasks that are going on.
+  List<BoardItem> besides(DateTime now) {
+    final board = buildBoard(
+      tasks: tasks ?? const [],
+      sessions: sessions,
+      archivedIds: archivedIds,
+      now: now,
+      query: '',
+      today: false,
+    );
+    final plain = [for (final lane in const [Lane.review, Lane.running]) ...board[lane]!.where((item) => item.session == null)];
+    final open = handoffs(now);
+    bool review(BoardItem item) => item.lane == Lane.review;
+    return [
+      ...open.where(review),
+      ...plain.where(review),
+      ...open.where((item) => !review(item)),
+      ...plain.where((item) => !review(item)),
+    ];
+  }
+
   bool get waitingForWork => sessions.isEmpty && (tasks?.isEmpty ?? true) && (loadingTasks || loadingSessions);
 }
 
@@ -71,10 +101,13 @@ class TaskController extends Notifier<WorkState> {
     }
   }
 
-  /// Sessions are only read while something on screen lists them.
-  bool get showing => app.tab == AppTab.tasks || _panel;
+  /// The conversation has a line about them, so they are read wherever the owner is.
+  bool get showing => app.tab == AppTab.tasks || _panel || app.assistant.value.tasks;
 
-  /// The Mac panel lists current work beside the conversation.
+  /// Rows on screen are read again with every delivery. The line alone only follows changes.
+  bool get listed => app.tab == AppTab.tasks || _panel || state.handoffsOpen;
+
+  /// The panel lists current work beside the conversation.
   void showPanel(bool open) {
     if (_panel == open) return;
     _panel = open;
@@ -107,6 +140,7 @@ class TaskController extends Notifier<WorkState> {
         loadingSessions: false,
         showingSession: !closed && state.showingSession,
         selectedTaskId: closed ? null : state.selectedTaskId,
+        fromChat: !closed && state.fromChat,
       );
     } catch (_) {
       if (!ref.mounted || token != _generation) return;
@@ -120,7 +154,7 @@ class TaskController extends Notifier<WorkState> {
   Future<bool> requestArchive(String id) async {
     final api = app.repository;
     try {
-      final request = await api.sendRequest('작업 보관 요청 · 작업 ID $id 를 T3에서 보관해 주세요.');
+      final request = await api.sendRequest('작업 보관 요청 · 작업 ID $id 를 보관해 주세요.');
       if (!ref.mounted || api != app.repository) return false;
       app.overview.addRequest(request);
       return true;
@@ -138,11 +172,25 @@ class TaskController extends Notifier<WorkState> {
     return at != null && at.year == today.year && at.month == today.month && at.day == today.day;
   }
 
-  void selectSession(String id) => state = state.copyWith(showingSession: true, selectedTaskId: id);
+  void selectSession(String id) => state = state.copyWith(showingSession: true, selectedTaskId: id, fromChat: false);
   void selectTask(String? id) {
-    state = state.copyWith(showingSession: false, selectedTaskId: id);
+    state = state.copyWith(showingSession: false, selectedTaskId: id, fromChat: false);
     if (id != null) unawaited(loadTask(id));
   }
+
+  void openHandoffList(bool open) {
+    if (state.handoffsOpen == open) return;
+    state = state.copyWith(handoffsOpen: open);
+    if (open) unawaited(syncSessions(quiet: true));
+  }
+
+  /// From a row in the conversation. The way back leads to the conversation again.
+  void openHandoff(BoardItem item) {
+    openItem(item);
+    if (app.tab == AppTab.tasks) state = state.copyWith(fromChat: true);
+  }
+
+  void closeDetail() => state.fromChat ? app.selectTab(AppTab.chat) : selectTask(null);
 
   void openItem(BoardItem item) {
     app.selectTab(AppTab.tasks);

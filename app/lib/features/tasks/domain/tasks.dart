@@ -12,12 +12,14 @@ enum CheckStatus { pass, fail, unverified, notRun }
 enum SummaryState { pass, fail, notRun, none }
 
 @JsonEnum(fieldRename: FieldRename.snake)
-enum SessionState { working, done, needsInput }
+enum SessionState { working, needsInput, waiting, stopped, done }
 
 bool _manual(String? kind) => kind == 'manual';
 bool _needsInput(String? type) => type == 'needs_input';
 Object _wholeTask(Map json, String key) => json;
-Object? _link(Map json, String key) => WorkSession.officialLink(json[key], json['id'])?.toString();
+Object? _link(Map json, String key) => WorkSession.openable(json[key])?.toString();
+// The hub gives `state` as earlier apps know it, and the exact one beside it.
+Object? _state(Map json, String key) => json['status'] ?? json[key];
 
 @Freezed(toJson: false)
 abstract class CheckSummary with _$CheckSummary {
@@ -73,8 +75,15 @@ abstract class TaskDetail with _$TaskDetail {
 
 @Freezed(toJson: false)
 abstract class SessionRequest with _$SessionRequest {
-  const factory SessionRequest({required String text, required SessionState state}) = _SessionRequest;
+  const factory SessionRequest({required String text, @JsonKey(unknownEnumValue: SessionState.done) required SessionState state}) = _SessionRequest;
   factory SessionRequest.fromJson(Map<String, dynamic> json) => _$SessionRequestFromJson(json);
+}
+
+/// The message that asked for the work.
+@Freezed(toJson: false)
+abstract class WorkOrigin with _$WorkOrigin {
+  const factory WorkOrigin({required String room, required int seq, @Default('') String text}) = _WorkOrigin;
+  factory WorkOrigin.fromJson(Map<String, dynamic> json) => _$WorkOriginFromJson(json);
 }
 
 @Freezed(toJson: false)
@@ -89,24 +98,30 @@ abstract class WorkSession with _$WorkSession {
     @Default(false) bool pending,
     @Default([]) List<SessionRequest> requests,
     @Default([]) List<String> steps,
-    required SessionState state,
+    @JsonKey(readValue: _state, unknownEnumValue: SessionState.working) required SessionState state,
+
+    /// Where the work is, in the words of whoever wrote the row. The app knows no tool.
+    String? source,
+
+    /// Who or what it waits for.
+    String? waitingOn,
+
+    /// When [progress] was last checked, and whether that is too long ago to believe.
+    DateTime? progressAt,
+    @Default(false) bool stale,
+
+    /// The assistant does this itself.
+    @Default(false) bool own,
+    WorkOrigin? origin,
     required DateTime startedAt,
     required DateTime updatedAt,
     @JsonKey(readValue: _link) required Uri? link,
   }) = _WorkSession;
   factory WorkSession.fromJson(Map<String, dynamic> json) => _$WorkSessionFromJson(json);
-  static Uri? officialLink(String? raw, String id) {
+
+  /// Only a web address can be opened from a row.
+  static Uri? openable(String? raw) {
     final url = raw == null ? null : Uri.tryParse(raw);
-    if (url == null ||
-        url.scheme != 'https' ||
-        url.host != 'app.t3.codes' ||
-        url.hasPort ||
-        url.userInfo.isNotEmpty ||
-        url.hasQuery ||
-        url.hasFragment) {
-      return null;
-    }
-    final path = url.pathSegments;
-    return path.length == 3 && path.first == 'threads' && path.last == id ? url : null;
+    return url != null && url.scheme == 'https' && url.host.isNotEmpty && url.userInfo.isEmpty ? url : null;
   }
 }

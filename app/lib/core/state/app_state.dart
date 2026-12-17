@@ -247,6 +247,7 @@ class AppState {
             unawaited(work.refreshSelection());
           case ScreenChange.sessions:
             unawaited(work.syncSessions(quiet: true));
+            if (assistant.value.tasks) unawaited(overview.readCounts(api));
           case ScreenChange.requests:
             unawaited(overview.readAnswers(api));
         }
@@ -264,13 +265,16 @@ class AppState {
     // Delivery batches also wake on read changes and after a hub reconnect.
     unawaited(chat.syncChat(chatOnly: true));
     if (!active) return;
-    if (work.showing) unawaited(work.syncSessions(quiet: true));
+    if (work.listed) unawaited(work.syncSessions(quiet: true));
     if (requests?.any((r) => r.source == 'app' && r.state == RequestState.queued) == true) unawaited(overview.readAnswers(repository));
   }
 
   VoidCallback? revealRoom;
   bool Function({bool force})? focusComposer;
   ValueChanged<bool>? composerShortcut, jumpChat;
+
+  /// Scrolls the open conversation to a message that is already loaded.
+  ValueChanged<int>? revealMessage;
   final compose = ValueNotifier<int>(0);
 
   void _syncAlertAvatar() {
@@ -358,6 +362,8 @@ class AppState {
     if (repository case final HttpHubRepository api) {
       _identity ??= _loadIdentity(api);
     }
+    // Other programs may be slow to answer. Nothing else waits for them.
+    if (assistant.value.tasks) unawaited(work.syncSessions(quiet: true));
     await Future.wait([
       chat.syncChat(force: true),
       if (assistant.value.tasks) work.syncTasks(),

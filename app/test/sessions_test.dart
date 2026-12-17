@@ -40,7 +40,7 @@ class _LiveHub extends FixtureHub implements SessionApi {
     if (status == 'offline') throw const HubUnreachable('offline');
     return (
       rows: [if (status != 'archived') WorkSession.fromJson(sample(status))],
-      disconnected: {if (sleeping) 'macbook'},
+      disconnected: {if (sleeping) '책상 컴퓨터'},
       archivedIds: {if (status == 'archived') 'mcp:lane-photo'},
     );
   }
@@ -68,12 +68,12 @@ Future<void> lane(WidgetTester tester, String name) async {
 }
 
 void main() {
-  testWidgets('a sleeping MacBook does not hide the live mini board', (tester) async {
+  testWidgets('a sleeping computer does not hide the live board', (tester) async {
     final hub = _LiveHub()..sleeping = true;
     final state = await pumpApp(tester, const Size(410, 920), hub: hub);
     state.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
-    expect(find.text('맥북 T3 연결 안 됨'), findsOneWidget);
+    expect(find.text('책상 컴퓨터 연결 안 됨'), findsOneWidget);
     expect(find.textContaining('갱신하지 못했어요'), findsNothing);
   });
 
@@ -131,7 +131,7 @@ void main() {
       await tester.pumpAndSettle();
       await lane(tester, 'running');
       expect(find.text('모도리 사진 편집'), findsOneWidget);
-      expect(find.text('T3에서 열기'), findsNothing);
+      expect(find.text('열기'), findsNothing);
       await tester.tap(find.text('사진 전송 애니메이션 다듬는 중').first);
       await tester.pumpAndSettle();
       expect(find.text('작업 상세'), findsOneWidget);
@@ -140,7 +140,7 @@ void main() {
       expect(tester.getTopLeft(find.text('펼친 화면에서 전송 속도를 확인하고 있어요.').last).dy, lessThan(tester.getTopLeft(find.text('현재 요청')).dy));
       expect(find.text('현재 요청'), findsOneWidget);
       expect(find.textContaining('여러 장도 함께'), findsWidgets);
-      expect(find.text('T3에서 열기'), findsOneWidget);
+      expect(find.text('열기'), findsOneWidget);
       if (size.width == 410) {
         expect(find.text('변경 사항 적용 중'), findsOneWidget);
         expect(find.text('요청 기록 · 2'), findsOneWidget);
@@ -156,7 +156,7 @@ void main() {
       });
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('사용자님 확인 필요'), findsWidgets);
+      expect(find.text('사용자님 답 필요'), findsWidgets);
       hub.status = 'archived';
       await tester.runAsync(() async {
         hub.events.add(ScreenChange.sessions);
@@ -170,7 +170,7 @@ void main() {
     });
   }
 
-  test('uses exactly the official link and session endpoint', () async {
+  test('opens any https link, and nothing that could mislead', () async {
     final repo = HttpHubRepository(
       await mockHub((request) async {
         expect(request.url.path, '/v1/sessions');
@@ -186,7 +186,8 @@ void main() {
     );
     final row = (await repo.sessions()).rows.single;
     expect(row.link.toString(), official);
-    for (final value in [null, 'https://app.t3.codes.evil/threads/abc/mcp%3Alane-photo', 'https://app.t3.codes/threads/abc/mcp%3Aother']) {
+    expect(WorkSession.fromJson({...sample('working'), 'link': 'https://work.example/run/7'}).link.toString(), 'https://work.example/run/7');
+    for (final value in [null, 'http://work.example/run/7', 'https://app.t3.codes@evil.example/', 'javascript:alert(1)', 'https://']) {
       expect(WorkSession.fromJson({...sample('working'), 'link': value}).link, isNull);
     }
   });
@@ -194,12 +195,12 @@ void main() {
   testWidgets('task tab updates statuses, search, KST and visibility without refreshing the chat', (tester) async {
     final hub = _LiveHub();
     final state = await pumpApp(tester, const Size(410, 920), hub: hub, theme: ThemeMode.dark);
-    expect(hub.calls, 0);
+    expect(hub.calls, 1, reason: 'the conversation has a line about them');
     state.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
-    expect(hub.calls, 1);
+    expect(hub.calls, 2);
     await tester.pump(const Duration(seconds: 12));
-    expect(hub.calls, 1, reason: 'No periodic session polling');
+    expect(hub.calls, 2, reason: 'No periodic session polling');
     await lane(tester, 'running');
     expect(find.byKey(const ValueKey('session-mcp:lane-photo')), findsOneWidget);
     expect(find.text('gpt-6.3-astra'), findsOneWidget);
@@ -243,6 +244,6 @@ void main() {
     final stopped = hub.calls;
     hub.events.add(ScreenChange.sessions);
     await tester.pump(const Duration(seconds: 5));
-    expect(hub.calls, stopped);
+    expect(hub.calls, stopped + 1, reason: 'the line in the conversation follows changes');
   });
 }

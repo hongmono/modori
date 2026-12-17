@@ -15,7 +15,9 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$WorkState {
 
- TaskScope get taskScope; String? get selectedTaskId; bool get showingSession; Set<String> get archivedIds; Set<String> get disconnected; String? get taskQuery; List<Task>? get tasks; List<WorkSession> get sessions; Map<String, TaskDetail> get details; String? get taskError; bool get sessionError; bool get loadingTasks; bool get loadingSessions;
+ TaskScope get taskScope; String? get selectedTaskId; bool get showingSession; Set<String> get archivedIds; Set<String> get disconnected; String? get taskQuery; List<Task>? get tasks; List<WorkSession> get sessions; Map<String, TaskDetail> get details; String? get taskError; bool get sessionError; bool get loadingTasks; bool get loadingSessions;/// The list above the composer is open. It stays so while one of its rows is looked at.
+ bool get handoffsOpen;/// The open detail was reached from the conversation, so going back leads there.
+ bool get fromChat;
 /// Create a copy of WorkState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +29,20 @@ $WorkStateCopyWith<WorkState> get copyWith => _$WorkStateCopyWithImpl<WorkState>
 @override
 bool operator ==(Object other) {
   final _this = this as WorkState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WorkState&&(identical(other.taskScope, _this.taskScope) || other.taskScope == _this.taskScope)&&(identical(other.selectedTaskId, _this.selectedTaskId) || other.selectedTaskId == _this.selectedTaskId)&&(identical(other.showingSession, _this.showingSession) || other.showingSession == _this.showingSession)&&const DeepCollectionEquality().equals(other.archivedIds, _this.archivedIds)&&const DeepCollectionEquality().equals(other.disconnected, _this.disconnected)&&(identical(other.taskQuery, _this.taskQuery) || other.taskQuery == _this.taskQuery)&&const DeepCollectionEquality().equals(other.tasks, _this.tasks)&&const DeepCollectionEquality().equals(other.sessions, _this.sessions)&&const DeepCollectionEquality().equals(other.details, _this.details)&&(identical(other.taskError, _this.taskError) || other.taskError == _this.taskError)&&(identical(other.sessionError, _this.sessionError) || other.sessionError == _this.sessionError)&&(identical(other.loadingTasks, _this.loadingTasks) || other.loadingTasks == _this.loadingTasks)&&(identical(other.loadingSessions, _this.loadingSessions) || other.loadingSessions == _this.loadingSessions));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is WorkState&&(identical(other.taskScope, _this.taskScope) || other.taskScope == _this.taskScope)&&(identical(other.selectedTaskId, _this.selectedTaskId) || other.selectedTaskId == _this.selectedTaskId)&&(identical(other.showingSession, _this.showingSession) || other.showingSession == _this.showingSession)&&const DeepCollectionEquality().equals(other.archivedIds, _this.archivedIds)&&const DeepCollectionEquality().equals(other.disconnected, _this.disconnected)&&(identical(other.taskQuery, _this.taskQuery) || other.taskQuery == _this.taskQuery)&&const DeepCollectionEquality().equals(other.tasks, _this.tasks)&&const DeepCollectionEquality().equals(other.sessions, _this.sessions)&&const DeepCollectionEquality().equals(other.details, _this.details)&&(identical(other.taskError, _this.taskError) || other.taskError == _this.taskError)&&(identical(other.sessionError, _this.sessionError) || other.sessionError == _this.sessionError)&&(identical(other.loadingTasks, _this.loadingTasks) || other.loadingTasks == _this.loadingTasks)&&(identical(other.loadingSessions, _this.loadingSessions) || other.loadingSessions == _this.loadingSessions)&&(identical(other.handoffsOpen, _this.handoffsOpen) || other.handoffsOpen == _this.handoffsOpen)&&(identical(other.fromChat, _this.fromChat) || other.fromChat == _this.fromChat));
 }
 
 
 @override
 int get hashCode {
   final _this = this as WorkState;
-  return Object.hash(runtimeType,_this.taskScope,_this.selectedTaskId,_this.showingSession,const DeepCollectionEquality().hash(_this.archivedIds),const DeepCollectionEquality().hash(_this.disconnected),_this.taskQuery,const DeepCollectionEquality().hash(_this.tasks),const DeepCollectionEquality().hash(_this.sessions),const DeepCollectionEquality().hash(_this.details),_this.taskError,_this.sessionError,_this.loadingTasks,_this.loadingSessions);
+  return Object.hash(runtimeType,_this.taskScope,_this.selectedTaskId,_this.showingSession,const DeepCollectionEquality().hash(_this.archivedIds),const DeepCollectionEquality().hash(_this.disconnected),_this.taskQuery,const DeepCollectionEquality().hash(_this.tasks),const DeepCollectionEquality().hash(_this.sessions),const DeepCollectionEquality().hash(_this.details),_this.taskError,_this.sessionError,_this.loadingTasks,_this.loadingSessions,_this.handoffsOpen,_this.fromChat);
 }
 
 @override
 String toString() {
   final _this = this as WorkState;
-  return 'WorkState(taskScope: ${_this.taskScope}, selectedTaskId: ${_this.selectedTaskId}, showingSession: ${_this.showingSession}, archivedIds: ${_this.archivedIds}, disconnected: ${_this.disconnected}, taskQuery: ${_this.taskQuery}, tasks: ${_this.tasks}, sessions: ${_this.sessions}, details: ${_this.details}, taskError: ${_this.taskError}, sessionError: ${_this.sessionError}, loadingTasks: ${_this.loadingTasks}, loadingSessions: ${_this.loadingSessions})';
+  return 'WorkState(taskScope: ${_this.taskScope}, selectedTaskId: ${_this.selectedTaskId}, showingSession: ${_this.showingSession}, archivedIds: ${_this.archivedIds}, disconnected: ${_this.disconnected}, taskQuery: ${_this.taskQuery}, tasks: ${_this.tasks}, sessions: ${_this.sessions}, details: ${_this.details}, taskError: ${_this.taskError}, sessionError: ${_this.sessionError}, loadingTasks: ${_this.loadingTasks}, loadingSessions: ${_this.loadingSessions}, handoffsOpen: ${_this.handoffsOpen}, fromChat: ${_this.fromChat})';
 }
 
 
@@ -51,7 +53,7 @@ abstract mixin class $WorkStateCopyWith<$Res>  {
   factory $WorkStateCopyWith(WorkState value, $Res Function(WorkState) _then) = _$WorkStateCopyWithImpl;
 @useResult
 $Res call({
- TaskScope taskScope, String? selectedTaskId, bool showingSession, Set<String> archivedIds, Set<String> disconnected, String? taskQuery, List<Task>? tasks, List<WorkSession> sessions, Map<String, TaskDetail> details, String? taskError, bool sessionError, bool loadingTasks, bool loadingSessions
+ TaskScope taskScope, String? selectedTaskId, bool showingSession, Set<String> archivedIds, Set<String> disconnected, String? taskQuery, List<Task>? tasks, List<WorkSession> sessions, Map<String, TaskDetail> details, String? taskError, bool sessionError, bool loadingTasks, bool loadingSessions, bool handoffsOpen, bool fromChat
 });
 
 
@@ -68,7 +70,7 @@ class _$WorkStateCopyWithImpl<$Res>
 
 /// Create a copy of WorkState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? taskScope = null,Object? selectedTaskId = freezed,Object? showingSession = null,Object? archivedIds = null,Object? disconnected = null,Object? taskQuery = freezed,Object? tasks = freezed,Object? sessions = null,Object? details = null,Object? taskError = freezed,Object? sessionError = null,Object? loadingTasks = null,Object? loadingSessions = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? taskScope = null,Object? selectedTaskId = freezed,Object? showingSession = null,Object? archivedIds = null,Object? disconnected = null,Object? taskQuery = freezed,Object? tasks = freezed,Object? sessions = null,Object? details = null,Object? taskError = freezed,Object? sessionError = null,Object? loadingTasks = null,Object? loadingSessions = null,Object? handoffsOpen = null,Object? fromChat = null,}) {
   return _then(WorkState(
 taskScope: null == taskScope ? _self.taskScope : taskScope // ignore: cast_nullable_to_non_nullable
 as TaskScope,selectedTaskId: freezed == selectedTaskId ? _self.selectedTaskId : selectedTaskId // ignore: cast_nullable_to_non_nullable
@@ -83,6 +85,8 @@ as Map<String, TaskDetail>,taskError: freezed == taskError ? _self.taskError : t
 as String?,sessionError: null == sessionError ? _self.sessionError : sessionError // ignore: cast_nullable_to_non_nullable
 as bool,loadingTasks: null == loadingTasks ? _self.loadingTasks : loadingTasks // ignore: cast_nullable_to_non_nullable
 as bool,loadingSessions: null == loadingSessions ? _self.loadingSessions : loadingSessions // ignore: cast_nullable_to_non_nullable
+as bool,handoffsOpen: null == handoffsOpen ? _self.handoffsOpen : handoffsOpen // ignore: cast_nullable_to_non_nullable
+as bool,fromChat: null == fromChat ? _self.fromChat : fromChat // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -168,10 +172,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions,  bool handoffsOpen,  bool fromChat)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _WorkState() when $default != null:
-return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions);case _:
+return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions,_that.handoffsOpen,_that.fromChat);case _:
   return orElse();
 
 }
@@ -189,10 +193,10 @@ return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions,  bool handoffsOpen,  bool fromChat)  $default,) {final _that = this;
 switch (_that) {
 case _WorkState():
-return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions);case _:
+return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions,_that.handoffsOpen,_that.fromChat);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -209,10 +213,10 @@ return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( TaskScope taskScope,  String? selectedTaskId,  bool showingSession,  Set<String> archivedIds,  Set<String> disconnected,  String? taskQuery,  List<Task>? tasks,  List<WorkSession> sessions,  Map<String, TaskDetail> details,  String? taskError,  bool sessionError,  bool loadingTasks,  bool loadingSessions,  bool handoffsOpen,  bool fromChat)?  $default,) {final _that = this;
 switch (_that) {
 case _WorkState() when $default != null:
-return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions);case _:
+return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.archivedIds,_that.disconnected,_that.taskQuery,_that.tasks,_that.sessions,_that.details,_that.taskError,_that.sessionError,_that.loadingTasks,_that.loadingSessions,_that.handoffsOpen,_that.fromChat);case _:
   return null;
 
 }
@@ -224,7 +228,7 @@ return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.
 
 
 class _WorkState extends WorkState {
-  const _WorkState({this.taskScope = TaskScope.all, this.selectedTaskId, this.showingSession = false,  Set<String> archivedIds = const {},  Set<String> disconnected = const {}, this.taskQuery,  List<Task>? tasks,  List<WorkSession> sessions = const [],  Map<String, TaskDetail> details = const {}, this.taskError, this.sessionError = false, this.loadingTasks = false, this.loadingSessions = false}): _archivedIds = archivedIds,_disconnected = disconnected,_tasks = tasks,_sessions = sessions,_details = details,super._();
+  const _WorkState({this.taskScope = TaskScope.all, this.selectedTaskId, this.showingSession = false,  Set<String> archivedIds = const {},  Set<String> disconnected = const {}, this.taskQuery,  List<Task>? tasks,  List<WorkSession> sessions = const [],  Map<String, TaskDetail> details = const {}, this.taskError, this.sessionError = false, this.loadingTasks = false, this.loadingSessions = false, this.handoffsOpen = false, this.fromChat = false}): _archivedIds = archivedIds,_disconnected = disconnected,_tasks = tasks,_sessions = sessions,_details = details,super._();
   
 
 @override@JsonKey() final  TaskScope taskScope;
@@ -272,6 +276,10 @@ class _WorkState extends WorkState {
 @override@JsonKey() final  bool sessionError;
 @override@JsonKey() final  bool loadingTasks;
 @override@JsonKey() final  bool loadingSessions;
+/// The list above the composer is open. It stays so while one of its rows is looked at.
+@override@JsonKey() final  bool handoffsOpen;
+/// The open detail was reached from the conversation, so going back leads there.
+@override@JsonKey() final  bool fromChat;
 
 /// Create a copy of WorkState
 /// with the given fields replaced by the non-null parameter values.
@@ -283,18 +291,18 @@ _$WorkStateCopyWith<_WorkState> get copyWith => __$WorkStateCopyWithImpl<_WorkSt
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WorkState&&(identical(other.taskScope, taskScope) || other.taskScope == taskScope)&&(identical(other.selectedTaskId, selectedTaskId) || other.selectedTaskId == selectedTaskId)&&(identical(other.showingSession, showingSession) || other.showingSession == showingSession)&&const DeepCollectionEquality().equals(other.archivedIds, _archivedIds)&&const DeepCollectionEquality().equals(other.disconnected, _disconnected)&&(identical(other.taskQuery, taskQuery) || other.taskQuery == taskQuery)&&const DeepCollectionEquality().equals(other.tasks, _tasks)&&const DeepCollectionEquality().equals(other.sessions, _sessions)&&const DeepCollectionEquality().equals(other.details, _details)&&(identical(other.taskError, taskError) || other.taskError == taskError)&&(identical(other.sessionError, sessionError) || other.sessionError == sessionError)&&(identical(other.loadingTasks, loadingTasks) || other.loadingTasks == loadingTasks)&&(identical(other.loadingSessions, loadingSessions) || other.loadingSessions == loadingSessions));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WorkState&&(identical(other.taskScope, taskScope) || other.taskScope == taskScope)&&(identical(other.selectedTaskId, selectedTaskId) || other.selectedTaskId == selectedTaskId)&&(identical(other.showingSession, showingSession) || other.showingSession == showingSession)&&const DeepCollectionEquality().equals(other.archivedIds, _archivedIds)&&const DeepCollectionEquality().equals(other.disconnected, _disconnected)&&(identical(other.taskQuery, taskQuery) || other.taskQuery == taskQuery)&&const DeepCollectionEquality().equals(other.tasks, _tasks)&&const DeepCollectionEquality().equals(other.sessions, _sessions)&&const DeepCollectionEquality().equals(other.details, _details)&&(identical(other.taskError, taskError) || other.taskError == taskError)&&(identical(other.sessionError, sessionError) || other.sessionError == sessionError)&&(identical(other.loadingTasks, loadingTasks) || other.loadingTasks == loadingTasks)&&(identical(other.loadingSessions, loadingSessions) || other.loadingSessions == loadingSessions)&&(identical(other.handoffsOpen, handoffsOpen) || other.handoffsOpen == handoffsOpen)&&(identical(other.fromChat, fromChat) || other.fromChat == fromChat));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,taskScope,selectedTaskId,showingSession,const DeepCollectionEquality().hash(_archivedIds),const DeepCollectionEquality().hash(_disconnected),taskQuery,const DeepCollectionEquality().hash(_tasks),const DeepCollectionEquality().hash(_sessions),const DeepCollectionEquality().hash(_details),taskError,sessionError,loadingTasks,loadingSessions);
+    return Object.hash(runtimeType,taskScope,selectedTaskId,showingSession,const DeepCollectionEquality().hash(_archivedIds),const DeepCollectionEquality().hash(_disconnected),taskQuery,const DeepCollectionEquality().hash(_tasks),const DeepCollectionEquality().hash(_sessions),const DeepCollectionEquality().hash(_details),taskError,sessionError,loadingTasks,loadingSessions,handoffsOpen,fromChat);
 }
 
 @override
 String toString() {
-    return 'WorkState(taskScope: $taskScope, selectedTaskId: $selectedTaskId, showingSession: $showingSession, archivedIds: $archivedIds, disconnected: $disconnected, taskQuery: $taskQuery, tasks: $tasks, sessions: $sessions, details: $details, taskError: $taskError, sessionError: $sessionError, loadingTasks: $loadingTasks, loadingSessions: $loadingSessions)';
+    return 'WorkState(taskScope: $taskScope, selectedTaskId: $selectedTaskId, showingSession: $showingSession, archivedIds: $archivedIds, disconnected: $disconnected, taskQuery: $taskQuery, tasks: $tasks, sessions: $sessions, details: $details, taskError: $taskError, sessionError: $sessionError, loadingTasks: $loadingTasks, loadingSessions: $loadingSessions, handoffsOpen: $handoffsOpen, fromChat: $fromChat)';
 }
 
 
@@ -305,7 +313,7 @@ abstract mixin class _$WorkStateCopyWith<$Res> implements $WorkStateCopyWith<$Re
   factory _$WorkStateCopyWith(_WorkState value, $Res Function(_WorkState) _then) = __$WorkStateCopyWithImpl;
 @override @useResult
 $Res call({
- TaskScope taskScope, String? selectedTaskId, bool showingSession, Set<String> archivedIds, Set<String> disconnected, String? taskQuery, List<Task>? tasks, List<WorkSession> sessions, Map<String, TaskDetail> details, String? taskError, bool sessionError, bool loadingTasks, bool loadingSessions
+ TaskScope taskScope, String? selectedTaskId, bool showingSession, Set<String> archivedIds, Set<String> disconnected, String? taskQuery, List<Task>? tasks, List<WorkSession> sessions, Map<String, TaskDetail> details, String? taskError, bool sessionError, bool loadingTasks, bool loadingSessions, bool handoffsOpen, bool fromChat
 });
 
 
@@ -322,7 +330,7 @@ class __$WorkStateCopyWithImpl<$Res>
 
 /// Create a copy of WorkState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? taskScope = null,Object? selectedTaskId = freezed,Object? showingSession = null,Object? archivedIds = null,Object? disconnected = null,Object? taskQuery = freezed,Object? tasks = freezed,Object? sessions = null,Object? details = null,Object? taskError = freezed,Object? sessionError = null,Object? loadingTasks = null,Object? loadingSessions = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? taskScope = null,Object? selectedTaskId = freezed,Object? showingSession = null,Object? archivedIds = null,Object? disconnected = null,Object? taskQuery = freezed,Object? tasks = freezed,Object? sessions = null,Object? details = null,Object? taskError = freezed,Object? sessionError = null,Object? loadingTasks = null,Object? loadingSessions = null,Object? handoffsOpen = null,Object? fromChat = null,}) {
   return _then(_WorkState(
 taskScope: null == taskScope ? _self.taskScope : taskScope // ignore: cast_nullable_to_non_nullable
 as TaskScope,selectedTaskId: freezed == selectedTaskId ? _self.selectedTaskId : selectedTaskId // ignore: cast_nullable_to_non_nullable
@@ -337,6 +345,8 @@ as Map<String, TaskDetail>,taskError: freezed == taskError ? _self.taskError : t
 as String?,sessionError: null == sessionError ? _self.sessionError : sessionError // ignore: cast_nullable_to_non_nullable
 as bool,loadingTasks: null == loadingTasks ? _self.loadingTasks : loadingTasks // ignore: cast_nullable_to_non_nullable
 as bool,loadingSessions: null == loadingSessions ? _self.loadingSessions : loadingSessions // ignore: cast_nullable_to_non_nullable
+as bool,handoffsOpen: null == handoffsOpen ? _self.handoffsOpen : handoffsOpen // ignore: cast_nullable_to_non_nullable
+as bool,fromChat: null == fromChat ? _self.fromChat : fromChat // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }

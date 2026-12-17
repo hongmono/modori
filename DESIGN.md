@@ -199,6 +199,7 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 - **Rows** above the composer open in 260ms (Unfold), and what is in them fades in the last 150ms. The lines being read stay where they are. Sending clears them at once, because the flying bubble aims at the final layout.
 - **Loading.** PhaseSwitcher moves between loading, empty, error and content in 260ms. The spinner waits 300ms.
 - **Sheets and dialogs** come in slower than they go. Android's back preview follows the finger.
+- The line about handed-over work opens its list upwards in 260ms, and the line itself stays where it was pressed. The panel beside the conversation comes and goes in the same 260ms, only with the work.
 - List items, haptics and hover have no motion of their own, and nothing moves as decoration.
 
 ## Components
@@ -208,6 +209,8 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 **Skills.** A slash that begins a word opens the list of skills above the composer, also within a sentence. It rises from the composer in 260ms and falls back in 150ms, and its upper edge follows the number of rows. A chosen skill stays `/name` in the text. A soft rounded shape is drawn behind it in the composer and in the bubble, only when the name is exactly in the list. The shape is painted and never replaces the text, so the caret, selection, composing and copying stay those of text.
 
 **Notices.** A short result appears in an opaque floating capsule 8px above the composer, or above the bottom edge where there is none (showNotice). It lies over sheets, never over the composer, and leaves after four seconds or when pulled down.
+
+**Handed-over work.** One line above the composer, such as "맡긴 일 2개 · 답 필요 1", without a surface of its own. Pressed, it opens a white card above it with at most 264px of rows that scroll inside. A row has a title and one quiet line: where, what is going on, how long ago. The answer the user owes comes first with a dot in the needs-input colour. What could not be checked says "확인 못 함" and never looks like it is running. It stays apart from the assistant's own progress capsule, which belongs to the conversation. With no open work there is no line. Where there is room for a 276px column beside a conversation of 600px, the same rows stand there instead.
 
 **Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.
 

@@ -79,7 +79,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(find.byType(AttachmentMotion), findsOneWidget);
     await tester.pumpAndSettle();
-    expect(find.text('T3에서 열기'), findsOneWidget);
+    expect(find.text('열기'), findsOneWidget);
     await tester.dragFrom(const Offset(105, 420), const Offset(245, 3));
     await tester.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
@@ -88,7 +88,7 @@ void main() {
     expect(live, findsOneWidget);
     await tester.longPress(live);
     await tester.pumpAndSettle();
-    expect(find.text('T3에서 열기'), findsOneWidget);
+    expect(find.text('열기'), findsOneWidget);
     expect(hub.sent, isEmpty);
     await tester.tap(find.text('모도리에게 보관 요청'));
     await tester.pumpAndSettle();
