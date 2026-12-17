@@ -26,6 +26,10 @@ test("either limit above 70% is reported for the UTC day", async () => {
   assert.equal((await usage("account", "token", now)).high, true);
   numbers([1], [70_001]);
   assert.equal((await usage("account", "token", now)).high, true);
+  numbers([50_000], [50_000]);
+  assert.equal((await usage("account", "token", now, 50_000)).high, false);
+  numbers([50_001], []);
+  assert.equal((await usage("account", "token", now, 50_000)).high, true);
 });
 
 test("a failed question is not taken for a quiet day", async () => {

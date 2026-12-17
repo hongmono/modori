@@ -75,3 +75,31 @@ test("addresses of one network count together", () => {
   assert.equal(network("2001:db8::1"), "2001:db8:0:0");
   assert.equal(network("::1"), "0:0:0:0");
 });
+
+test("when only the Durable Objects limit is used up, the Worker hands the request to the backup", async () => {
+  const { default: worker } = await import("../src/index.ts");
+  const env: any = {
+    SEAL_KEY: Buffer.alloc(32, 7).toString("base64"), FCM_SERVICE_ACCOUNT: "{}", BACKUP: "on",
+    REGISTER_LIMIT: { limit: async () => ({ success: true }) },
+    PHONES: { getByName: () => ({ generation: () => Promise.reject(new Error("Exceeded allowed volume of requests in Durable Objects free tier.")) }) },
+  };
+  const asked: any[] = [];
+  let status = 201;
+  const fetched = mock.method(globalThis, "fetch", async (url: string, init: any) => {
+    asked.push([url, init.method, init.body, init.headers]);
+    return new Response("handle", { status });
+  });
+  const printed = mock.method(console, "error", () => {});
+  const ask = () => worker.fetch!(new Request("https://push.test/v1/register/android", {
+    method: "POST", body: "fake-token:0123456789", headers: { "cf-connecting-ip": "192.0.2.9", "x-title": "hello" },
+  }) as any, env);
+  assert.equal((await ask()).status, 201);
+  assert.deepEqual(asked, [["https://push.test/v1/register/android", "POST", "fake-token:0123456789", { "x-real-ip": "192.0.2.9" }]]);
+  status = 521;
+  assert.equal((await ask()).status, 503);
+  env.BACKUP = "off";
+  assert.equal((await ask()).status, 503);
+  assert.equal(asked.length, 2, "without a backup nobody is asked");
+  fetched.mock.restore();
+  printed.mock.restore();
+});

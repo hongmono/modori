@@ -63,3 +63,13 @@ test("nothing stays after the day unless a handle was revoked", () => {
   assert.ok(tidy(kept.state, kept.until));
   assert.equal(tidy(kept.state, kept.until + 1), null);
 });
+
+test("a handle from a later generation proves the revocation that this server missed", () => {
+  const [verdict, learned] = spend(fresh, 2, "loud", 10);
+  assert.deepEqual([verdict, learned.generation, learned.revoked, learned.loud], ["ok", 2, 10, 1]);
+  assert.equal(spend(learned, 1, "loud", 10)[0], "gone");
+  assert.equal(revoke(fresh, 2, 10).generation, 3);
+  // The same revocation told twice changes nothing.
+  const once = revoke(fresh, 0, 10);
+  assert.equal(revoke(once, 0, 10), once);
+});

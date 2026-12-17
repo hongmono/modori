@@ -10,17 +10,23 @@ export type Verdict = "ok" | "gone" | "limit";
 
 export const fresh: State = { day: 0, loud: 0, quiet: 0, generation: 0, revoked: 0 };
 
+/**
+ * Only the relay seals handles, and it seals the generation it knows. So a handle from a later
+ * generation proves a revocation that this record has not heard of: the other server took it.
+ */
+
 /** The state to store, or the same object when nothing changed and nothing needs writing. */
 export function spend(state: State, generation: number, volume: Volume, day: number): [Verdict, State] {
-  if (generation !== state.generation) return ["gone", state];
-  const now = state.day === day ? state : { ...state, day, loud: 0, quiet: 0 };
+  if (generation < state.generation) return ["gone", state];
+  const known = generation === state.generation ? state : { ...state, generation, revoked: day };
+  const now = known.day === day ? known : { ...known, day, loud: 0, quiet: 0 };
   if (now[volume] >= LIMITS[volume]) return ["limit", state];
   return ["ok", { ...now, [volume]: now[volume] + 1 }];
 }
 
 /** Every handle issued so far stops working, not only the one presented. */
 export function revoke(state: State, generation: number, day: number): State {
-  if (generation !== state.generation) return state;
+  if (generation < state.generation) return state;
   return { ...state, generation: generation + 1, revoked: day };
 }
 

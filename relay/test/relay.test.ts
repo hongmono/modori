@@ -20,6 +20,7 @@ const server = createTestHarness({
   workers: [{
     configPath: "./wrangler.jsonc",
     prebuiltWorkerDir: "./.build",
+    vars: { BACKUP: "off" },
     secrets: { SEAL_KEY, FCM_SERVICE_ACCOUNT: JSON.stringify(account) },
   }],
 });

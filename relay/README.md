@@ -1,6 +1,6 @@
 # 폰 알림 릴레이
 
-허브가 새 소식이 있을 때 폰을 깨우도록 돕는 작은 서버입니다. Cloudflare Workers 무료 요금제에서 돕니다.
+허브가 새 소식이 있을 때 폰을 깨우도록 돕는 작은 서버입니다. Cloudflare Workers 무료 요금제에서 돕니다. 무료 한도를 다 쓴 날에는 같은 주소로 예비 서버가 대신 답하게 할 수 있습니다.
 
 폰을 깨우려면 앱을 만든 사람의 Firebase 키가 필요합니다. 이 키를 모든 허브에 나눠 줄 수 없어서 릴레이만 키를 갖습니다. 릴레이는 "깨어나세요"라는 정해진 신호만 보냅니다. 내용은 폰이 자기 허브에서 직접 가져옵니다.
 
@@ -50,17 +50,18 @@ iOS는 아직 없습니다. 핸들 안에 플랫폼 칸이 있어서 나중에 `
 
 **지나가는 것**
 
-- 앱이 등록할 때: 폰의 푸시 토큰(Google이 앱 설치마다 주는 번호)과 폰의 IP 주소. IP는 1분 횟수를 세는 데만 쓰고 릴레이가 저장하지 않습니다.
+- 앱이 등록할 때: 폰의 푸시 토큰(Google이 앱 설치마다 주는 번호)과 폰의 IP 주소. IP는 1분 횟수를 세는 데만 쓰고 릴레이가 저장하지 않습니다. 예비 서버는 그 횟수를 1분쯤 메모리에만 둡니다.
 - 허브가 깨울 때: 핸들, 신호 종류 세 가지 중 하나, 보낸 시각, 허브의 IP 주소. 릴레이 코드는 이때 IP를 읽지 않습니다.
 - 릴레이가 Google에 보내는 것: 푸시 토큰과 신호 종류.
 
-**저장하는 것** (Cloudflare 서버, 폰마다 한 줄)
+**저장하는 것** (Cloudflare 서버, 폰마다 한 줄. 예비 서버가 있으면 그 서버가 답한 만큼 같은 항목)
 
 | 항목 | 기간 |
 |---|---|
 | 폰을 가리키는 뒤섞은 번호. 토큰으로 되돌릴 수 없음 | 아래 항목이 있는 동안 |
 | 오늘 날짜와 오늘 깨운 횟수 두 개 | 그날이 끝나면 삭제 |
-| 폐기한 경우에만, 폐기한 날짜와 순번 | 271일 뒤 삭제 |
+| 폐기한 경우에만, 폐기한 날짜와 순번. 예비 서버에도 둠 | 271일 뒤 삭제 |
+| 예비 서버가 폐기를 받은 경우에만, 그 핸들 | Cloudflare에 전할 때까지. 보통 그날 UTC 0시 직후 |
 
 - Cloudflare는 이 저장소를 지난 30일 안의 시점으로 되돌리는 기능을 제공합니다. 지운 값도 그동안은 복구될 수 있습니다.
 - 요청 기록(로그)은 꺼 두었습니다. 실패하면 `send 500`처럼 단계와 번호만 출력하고 저장하지 않습니다.
@@ -77,9 +78,9 @@ iOS는 아직 없습니다. 핸들 안에 플랫폼 칸이 있어서 나중에 `
 
 | 항목 | 무료 한도 | 넘으면 |
 |---|---|---|
-| [Workers 요청](https://developers.cloudflare.com/workers/platform/limits/#daily-requests) | 하루 100,000번, 계정 전체 합계 | 오류 1027을 돌려주고 UTC 0시까지 멈춤 |
+| [Workers 요청](https://developers.cloudflare.com/workers/platform/limits/#daily-requests) | 하루 100,000번, 계정 전체 합계 | 예비 서버가 있으면 UTC 0시까지 예비 서버가 답함. 없으면 오류 1027을 돌려주고 멈춤 |
 | [Workers CPU](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) | 요청마다 10ms | 계속 넘으면 그 요청만 오류 1102 |
-| [Durable Objects 요청](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 하루 100,000번 | 오류가 나고 UTC 0시까지 멈춤 |
+| [Durable Objects 요청](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 하루 100,000번 | 예비 서버가 있으면 Worker가 넘김. 없으면 오류가 나고 UTC 0시까지 멈춤 |
 | Durable Objects 쓰기 | 하루 100,000줄 | 같음 |
 | Durable Objects 저장 | 5GB | 쓰기가 실패함 |
 | [FCM 보내기](https://firebase.google.com/pricing) | 무료. [1분에 600,000개](https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas) | 429를 받고 다음 분에 풀림 |
@@ -88,7 +89,7 @@ iOS는 아직 없습니다. 핸들 안에 플랫폼 칸이 있어서 나중에 `
 
 알아 둘 점
 
-- 누군가 요청을 하루 100,000번 쏟아부으면 그날은 모두의 알림이 멈춥니다. 요금은 나오지 않고, 앱을 열면 새 소식은 그대로 보입니다. 코드로는 막을 수 없습니다. 거절한 요청도 횟수에 들어가기 때문입니다.
+- 누군가 요청을 하루 100,000번 쏟아부으면 예비 서버가 없는 릴레이는 그날 모두의 알림이 멈춥니다. 요금은 나오지 않고, 앱을 열면 새 소식은 그대로 보입니다. 코드로는 막을 수 없습니다. 거절한 요청도 횟수에 들어가기 때문입니다.
 - 자기 도메인을 연결하면 무료 [요청 제한 규칙 1개](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability)(IP마다 10초 단위)를 앞에 둘 수 있습니다. 막힌 요청이 Workers 횟수에서 빠지는지는 문서에서 확인하지 못했습니다.
 - 등록 제한에 쓰는 [Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)은 지역마다 대략 셉니다. 문서에 요금제 조건이 없어 무료로 보았고, 처음 배포할 때 확인해야 합니다.
 - Cloudflare는 `workers.dev` 주소를 [취미용으로 권합니다](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). 널리 배포하려면 자기 도메인이 낫습니다. 앱에 넣은 주소는 나중에 바꾸기 어렵습니다.
@@ -113,7 +114,7 @@ cd relay && npm run test:hub
 
 ## 하루 한도 지켜보기
 
-`node usage.ts`가 오늘(UTC) 계정 전체의 Workers와 Durable Objects 요청 수를 한 줄로 보여 줍니다. 70%를 넘으면 끝 코드가 `1`, 확인에 실패하면 `2`입니다. `CLOUDFLARE_ACCOUNT_ID`와, Account Analytics 읽기 권한만 있는 `CLOUDFLARE_API_TOKEN`이 필요합니다. 한 시간마다 실행하도록 예약해 두세요.
+`node usage.ts`가 오늘(UTC) 계정 전체의 Workers와 Durable Objects 요청 수를 한 줄로 보여 줍니다. 70%(또는 `node usage.ts 50000`처럼 적은 횟수)를 넘으면 끝 코드가 `1`, 확인에 실패하면 `2`입니다. `CLOUDFLARE_ACCOUNT_ID`와, Account Analytics 읽기 권한만 있는 `CLOUDFLARE_API_TOKEN`이 필요합니다. 한 시간마다 실행하도록 예약해 두세요.
 
 ## 내 릴레이 올리기
 
@@ -127,6 +128,7 @@ cd relay && npm run test:hub
    npx wrangler secret put FCM_SERVICE_ACCOUNT < 서비스-계정.json
    ```
 
-5. `npx wrangler deploy`로 올립니다. 이 Cloudflare 계정에 있는 자기 도메인을 쓰려면 `--domain push.example.org`를 붙입니다. `workers.dev` 주소에는 Cloudflare 계정 이름이 들어가서 꺼 두었습니다. 도메인이 없으면 `wrangler.jsonc`의 `workers_dev`를 `true`로 바꿉니다. 주소를 저장소 루트 `branding.json`의 `pushRelay`에 적습니다. 비워 두면 폰 알림 없이 빌드됩니다.
+5. 예비 서버가 없으면 `wrangler.jsonc`의 `BACKUP`을 `"off"`로 둡니다. 같은 주소 뒤에 `src/server.ts`(`npm run serve`)를 예비 서버로 돌릴 때만 `"on"`입니다. `"on"`인데 예비 서버가 없으면 예비 서버가 확인할 때까지 폐기가 `503`으로 끝나지 않습니다.
+6. `npx wrangler deploy`로 올립니다. 이 Cloudflare 계정에 있는 자기 도메인을 쓰려면 `--domain push.example.org`를 붙입니다. `workers.dev` 주소에는 Cloudflare 계정 이름이 들어가서 꺼 두었습니다. 도메인이 없으면 `wrangler.jsonc`의 `workers_dev`를 `true`로 바꿉니다. 주소를 저장소 루트 `branding.json`의 `pushRelay`에 적습니다. 비워 두면 폰 알림 없이 빌드됩니다.
 
 `SEAL_KEY`를 바꾸면 모든 핸들이 끊기고 폰마다 앱을 한 번 열어야 다시 이어집니다. 키가 새어 나갔을 때만 바꾸세요. 서비스 계정 키는 언제든 새로 발급해 4번을 다시 하면 됩니다. 문제가 있으면 `npx wrangler tail`로 실패 단계와 번호를 볼 수 있습니다. 이 명령을 켠 동안에는 접속 IP가 화면에 보일 수 있습니다.

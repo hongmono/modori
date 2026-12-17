@@ -10,6 +10,9 @@
 	"workers_dev": false,
 	// Set these with `wrangler secret put`. Never write their values in a file here.
 	"secrets": { "required": ["SEAL_KEY", "FCM_SERVICE_ACCOUNT"] },
+	// "on" when src/server.ts runs behind the same address as a backup. A revocation is then
+	// confirmed only once the backup has it too. Without a backup server this must be "off".
+	"vars": { "BACKUP": "off" },
 	"durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
 	// The free plan has only the SQLite kind.
 	"exports": { "Phone": { "type": "durable-object", "storage": "sqlite" } },

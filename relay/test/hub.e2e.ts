@@ -22,6 +22,7 @@ const relay = createTestHarness({
   workers: [{
     configPath: "./wrangler.jsonc",
     prebuiltWorkerDir: "./.build",
+    vars: { BACKUP: "off" },
     secrets: {
       SEAL_KEY: randomBytes(32).toString("base64"),
       FCM_SERVICE_ACCOUNT: JSON.stringify({

@@ -1,13 +1,15 @@
 // Wakes phones for hubs that must not hold the app's push key. See README.md for the protocol.
+// This is the Cloudflare side. The answers themselves are in relay.ts.
 import { DurableObject } from "cloudflare:workers";
-import { type Signal, SIGNALS, Failure, send } from "./fcm.ts";
-import { deriveKeys, type Keys, LIFE_DAYS, MAX_HANDLE, MAX_TOKEN, midnightAfter, open, phoneName, seal, today } from "./handle.ts";
-import { network } from "./network.ts";
+import { Failure } from "./fcm.ts";
+import { midnightAfter, today } from "./handle.ts";
 import { fresh, revoke, spend, type State, tidy, type Verdict, type Volume } from "./quota.ts";
+import { FROM, respond, type Side, Unreachable } from "./relay.ts";
 
 type Env = {
   SEAL_KEY: string;
   FCM_SERVICE_ACCOUNT: string;
+  BACKUP: string;
   PHONES: DurableObjectNamespace<Phone>;
   REGISTER_LIMIT: RateLimit;
 };
@@ -51,68 +53,48 @@ export class Phone extends DurableObject<Env> {
   }
 }
 
-let keys: Keys | undefined;
-
-/** The text of a body, or null when it is longer than anything valid. */
-async function read(request: Request, max: number) {
-  let text = "";
-  const decoder = new TextDecoder();
-  for await (const chunk of request.body ?? []) {
-    text += decoder.decode(chunk, { stream: true });
-    if (text.length > max) return null;
+/** Durable Objects have a daily limit of their own, and Cloudflare does not skip the Worker for that one. */
+const records = async <T>(work: Promise<T>) => {
+  try {
+    return await work;
+  } catch {
+    throw new Unreachable();
   }
-  return text + decoder.decode();
+};
+
+/**
+ * A Worker on a route that asks for its own address reaches the server behind it.
+ * The app and the hub give up after ten seconds.
+ */
+async function backup(request: Request, body: string, headers: Record<string, string>) {
+  const answer = await fetch(request.url, { method: "POST", body, headers, redirect: "manual", signal: AbortSignal.timeout(6000) });
+  if (answer.status >= 500) throw new Failure("backup", answer.status);
+  return answer;
 }
 
-const answer = (status: number, word?: string, headers?: Record<string, string>) =>
-  new Response(word, { status, headers: { "cache-control": "no-store", ...headers } });
-
-async function handle(request: Request, env: Env): Promise<Response> {
-  const { pathname, search } = new URL(request.url);
-  const [, version, action, name, ...rest] = pathname.split("/");
-  const signal: Signal | undefined = Object.hasOwn(SIGNALS, name ?? "") ? SIGNALS[name] : undefined;
-  const known = version === "v1" && rest.length === 0 && (
-    (action === "register" && name === "android") || (action === "wake" && signal) || (action === "revoke" && name === undefined));
-  if (!known) return answer(404, "not found");
-  if (request.method !== "POST") return answer(405, "post only", { allow: "POST" });
-  if (search) return answer(400, "invalid");
-  if (!env.SEAL_KEY || !env.FCM_SERVICE_ACCOUNT) return answer(503, "not set up");
-  keys ??= await deriveKeys(env.SEAL_KEY);
-  const now = Date.now();
-  const day = today(now);
-
-  if (action === "register") {
-    const { success } = await env.REGISTER_LIMIT.limit({ key: network(request.headers.get("cf-connecting-ip") ?? "") });
-    if (!success) return answer(429, "slow down", { "retry-after": "60" });
-    const token = await read(request, MAX_TOKEN);
-    if (!token || !/^[\w:-]{20,}$/.test(token)) return answer(400, "invalid");
-    const generation = await env.PHONES.getByName(await phoneName(keys, token)).generation();
-    return answer(201, await seal(keys, { platform: "android", token, generation, issued: day }));
-  }
-
-  // The body is the handle and nothing else. Any extra character breaks its seal.
-  const phone = await open(keys, (await read(request, MAX_HANDLE)) ?? "");
-  if (!phone) return answer(400, "invalid");
-  if (day > phone.issued + LIFE_DAYS) return answer(410, "gone");
-  const record = env.PHONES.getByName(await phoneName(keys, phone.token));
-  if (!signal) return (await record.revoke(phone.generation)) ? answer(204) : answer(410, "gone");
-
-  const verdict = await record.spend(phone.generation, signal.volume);
-  if (verdict === "gone") return answer(410, "gone");
-  if (verdict === "limit") {
-    return answer(429, "daily limit", { "retry-after": String(Math.ceil((midnightAfter(day) - now) / 1000)) });
-  }
-  return (await send(JSON.parse(env.FCM_SERVICE_ACCOUNT), phone.token, signal)) === "sent" ? answer(204) : answer(410, "gone");
-}
+const side = (request: Request, env: Env): Side => ({
+  name: "primary",
+  sealKey: env.SEAL_KEY,
+  account: env.FCM_SERVICE_ACCOUNT,
+  allow: async (network) => (await env.REGISTER_LIMIT.limit({ key: network })).success,
+  generation: (phone) => records(env.PHONES.getByName(phone).generation()),
+  spend: (phone, { generation }, volume) => records(env.PHONES.getByName(phone).spend(generation, volume)),
+  // The backup must not serve a handle that was revoked here, so the phone hears "done" only
+  // when both know. Until then it gets 503 and asks again, which is safe to repeat.
+  async revoke(phone, generation, tell) {
+    const done = await records(env.PHONES.getByName(phone).revoke(generation));
+    if (tell && env.BACKUP === "on") {
+      const { status } = await backup(request, tell, { [FROM]: "primary" });
+      if (status !== 204 && status !== 410) throw new Failure("backup", status);
+    }
+    return done;
+  },
+  elsewhere: env.BACKUP === "on"
+    // On the same zone Cloudflare passes x-real-ip on as cf-connecting-ip.
+    ? (request, body) => backup(request, body, { "x-real-ip": request.headers.get("cf-connecting-ip") ?? "" })
+    : undefined,
+});
 
 export default {
-  async fetch(request, env) {
-    try {
-      return await handle(request, env);
-    } catch (e) {
-      // Other errors can quote their input, so only their kind is printed.
-      console.error(e instanceof Failure ? e.message : "failed: " + (e instanceof Error ? e.name : "unknown"));
-      return answer(503, "try later", { "retry-after": "60" });
-    }
-  },
+  fetch: (request, env) => respond(request, side(request, env)),
 } satisfies ExportedHandler<Env>;
