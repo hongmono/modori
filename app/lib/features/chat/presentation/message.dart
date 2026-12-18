@@ -263,8 +263,10 @@ class _MessageTileState extends State<MessageTile> {
         : !caption
         ? withBadge(bundle)
         : Padding(padding: const EdgeInsets.only(bottom: 10), child: bundle);
+    // The hub stores the quoted file's own name. Show its label when the quote is loaded.
+    final quoted = m.replyTo == null ? null : s.chat.messages.where((parent) => parent.id == m.replyTo).firstOrNull;
     final parts = <Widget>[
-      if (m.replyPreview case final quote?)
+      if (quoted?.preview ?? m.replyPreview case final quote?)
         Container(
           margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(

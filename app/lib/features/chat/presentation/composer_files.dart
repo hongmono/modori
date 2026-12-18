@@ -10,6 +10,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/domain/attachment_names.dart';
 import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
@@ -127,13 +128,17 @@ Future<PlatformFile> pastedText(String text, Iterable<PlatformFile> attached) as
   return LocalAttachment(XFile(file.path), name);
 }
 
-Future<void> previewDraft(BuildContext context, PlatformFile file) async {
+/// Draft attachments as chat shows them, like image1.png, in tray order.
+List<String> draftLabels(List<PlatformFile> files) => attachmentLabels([for (final file in files) (name: file.name, type: null)]);
+
+Future<void> previewDraft(BuildContext context, PlatformFile file, {String? label}) async {
+  final shown = label ?? file.name;
   if (file.path != null && RegExp(r'\.(mp4|webm|m4v|mov|mkv)$', caseSensitive: false).hasMatch(file.name)) {
     return showVideo(context, Uri.file(file.path!), local: true);
   }
   if (draftPhoto(file) == null) {
     try {
-      await openExternalFile(context, file.name, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
+      await openExternalFile(context, shown, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
     } catch (_) {
       if (context.mounted) showNotice(context, '이 파일을 열 수 없어요.');
     }
@@ -148,7 +153,7 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
             middle: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
-                file.name,
+                shown,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
@@ -273,9 +278,10 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
     }
 
     var start = 0;
+    final labels = draftLabels(_files);
     for (final (i, match) in marker.allMatches(text).indexed) {
       words(start, match.start);
-      final file = _files[i];
+      final file = _files[i], label = labels[i];
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
@@ -285,11 +291,11 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
               link: true,
               child: Builder(
                 builder: (link) => GestureDetector(
-                  onTap: () => previewDraft(link, file),
+                  onTap: () => previewDraft(link, file, label: label),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 172),
                     child: Text(
-                      file.name,
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: style?.copyWith(color: context.palette.link, decoration: TextDecoration.underline),

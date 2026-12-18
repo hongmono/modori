@@ -16,6 +16,7 @@ import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/domain/attachment_names.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/audio_clip.dart';
@@ -104,8 +105,12 @@ class AttachmentBundle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final images = <Json>[], docs = <Json>[];
-    for (final file in files) {
-      ((file['contentType'] as String).startsWith('image/') ? images : docs).add(file);
+    final imageLabels = <String>[], docLabels = <String>[];
+    final labels = fileLabels(files);
+    for (final (i, file) in files.indexed) {
+      final image = (file['contentType'] as String).startsWith('image/');
+      (image ? images : docs).add(file);
+      (image ? imageLabels : docLabels).add(labels[i]);
     }
     final album = images.length > 1;
     return Container(
@@ -115,15 +120,15 @@ class AttachmentBundle extends StatelessWidget {
         crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           if (images.length > 1)
-            ImageAlbum(images, server, photoAnchor: photoAnchor, localPhotos: localPhotos, owner: mine)
+            ImageAlbum(images, server, labels: imageLabels, photoAnchor: photoAnchor, localPhotos: localPhotos, owner: mine)
           else if (images.isNotEmpty)
-            Attachment(images.single, server, photoAnchor: photoAnchor, localPhoto: localPhotos.firstOrNull),
+            Attachment(images.single, server, label: imageLabels.single, photoAnchor: photoAnchor, localPhoto: localPhotos.firstOrNull),
           for (final (i, file) in docs.indexed)
             Padding(
               padding: EdgeInsets.only(top: i == 0 && images.isEmpty ? 0 : 10),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 292),
-                child: Attachment(file, server, key: i < fileAnchors.length ? fileAnchors[i] : null),
+                child: Attachment(file, server, label: docLabels[i], key: i < fileAnchors.length ? fileAnchors[i] : null),
               ),
             ),
         ],
@@ -133,7 +138,10 @@ class AttachmentBundle extends StatelessWidget {
 }
 
 class Attachment extends StatelessWidget {
-  const Attachment(this.file, this.server, {super.key, this.photoAnchor, this.localPhoto});
+  const Attachment(this.file, this.server, {super.key, this.label, this.photoAnchor, this.localPhoto});
+
+  /// The name on screen, like image1.png. The stored name is kept for files.
+  final String? label;
   final Key? photoAnchor;
   final ImageProvider? localPhoto;
   final Json file;
@@ -147,6 +155,7 @@ class Attachment extends StatelessWidget {
     final image = type.startsWith('image/');
     final size = file['size'] as int?;
     final name = file['filename'] as String? ?? '첨부 파일';
+    final shown = label ?? fileLabels([file]).single;
     final length = size == null
         ? ''
         : size < 1048576
@@ -188,7 +197,7 @@ class Attachment extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         child: Text(
-                          name,
+                          shown,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, color: Colors.white),
@@ -227,7 +236,7 @@ class Attachment extends StatelessWidget {
           const SizedBox(width: 9),
           Expanded(
             child: Text(
-              name,
+              shown,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: p.text, fontWeight: FontWeight.w500),
@@ -243,7 +252,7 @@ class Attachment extends StatelessWidget {
     if (html && available) {
       return HtmlCard(
         url: url,
-        title: preview?['title'] ?? name,
+        title: preview?['title'] ?? shown,
         size: size,
         summary: preview?['summary'] ?? length,
         thumbnail: preview?['thumbnail'] == null ? null : fileUri(server, preview!['thumbnail']),
@@ -251,15 +260,15 @@ class Attachment extends StatelessWidget {
     }
     return SoftCard(
       child: available && audioAttachment(type, name)
-          ? AudioClip(url, name, type, key: ValueKey(url))
+          ? AudioClip(url, name, type, label: shown, key: ValueKey(url))
           : InkWell(
               onTap: !available
                   ? null
                   : video
                   ? () => showVideo(context, url)
                   : text
-                  ? () => showAttachment(context, _TextPreview(url, name, () => _export(context, file, server, _Action.open)))
-                  : () => openExternalFile(context, name, () => _export(context, file, server, _Action.open)),
+                  ? () => showAttachment(context, _TextPreview(url, shown, () => _export(context, file, server, _Action.open)))
+                  : () => openExternalFile(context, shown, () => _export(context, file, server, _Action.open)),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

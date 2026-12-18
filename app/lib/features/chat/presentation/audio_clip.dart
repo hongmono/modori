@@ -14,9 +14,12 @@ bool audioAttachment(String type, String name) =>
 /// Load only a small envelope on display. The platform player is created on
 /// demand and released before a different clip starts.
 class AudioClip extends StatefulWidget {
-  const AudioClip(this.url, this.name, this.type, {super.key, this.player = playMedia});
+  const AudioClip(this.url, this.name, this.type, {super.key, this.label, this.player = playMedia});
   final Uri url;
   final String name, type;
+
+  /// Shown instead of [name], which still decides the format.
+  final String? label;
   final VideoPlayerController Function(Uri) player;
 
   @override
@@ -185,7 +188,7 @@ class _AudioClipState extends State<AudioClip> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge),
+                  Text(widget.label ?? widget.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge),
                   SizedBox(
                     height: 40,
                     child: CustomPaint(

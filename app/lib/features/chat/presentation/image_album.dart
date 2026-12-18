@@ -1,8 +1,11 @@
 part of 'files.dart';
 
 class ImageAlbum extends StatefulWidget {
-  const ImageAlbum(this.files, this.server, {super.key, this.photoAnchor, this.localPhotos = const [], this.owner = false});
+  const ImageAlbum(this.files, this.server, {super.key, this.labels, this.photoAnchor, this.localPhotos = const [], this.owner = false});
   final bool owner;
+
+  /// Names on screen, like image1.png, in the order of [files].
+  final List<String>? labels;
   final Key? photoAnchor;
   final List<ImageProvider> localPhotos;
   final List<Json> files;
@@ -483,7 +486,7 @@ class _GalleryState extends State<_Gallery> {
 
   Widget _viewer(BuildContext context) {
     final wide = WindowLayout.of(MediaQuery.sizeOf(context)).sidebar;
-    final caption = (files[_index]['filename'] as String?)?.trim() ?? '';
+    final caption = (widget.album.labels ?? fileLabels(files))[_index];
     return Scaffold(
       backgroundColor: Colors.transparent,
       resizeToAvoidBottomInset: false,

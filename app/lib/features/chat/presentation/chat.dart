@@ -106,6 +106,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final docs = <FileOrigin>[];
     final files = <Json>[];
     final tray = bubbleBounds(_surface, _tray);
+    final labels = draftLabels(s.chat.attachments);
     for (final (i, file) in s.chat.attachments.indexed) {
       final image = draftPhoto(file);
       final bounds = bubbleBounds(_surface, _previews[i]);
@@ -115,7 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         final x = from.left.clamp(tray!.left, tray.right - tray.height);
         photos.add((image: image, from: Rect.fromLTWH(x, tray.top, tray.height, tray.height)));
       } else {
-        docs.add((name: file.name, from: from, target: GlobalKey()));
+        docs.add((name: labels[i], from: from, target: GlobalKey()));
       }
       files.add({
         'filename': file.name,
@@ -151,7 +152,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final composer = bubbleBounds(_surface, _composer);
     _flight = BubbleFlight(
       from: from,
-      label: text.isEmpty ? s.chat.attachments.first.name : text,
+      label: text.isEmpty ? draftLabels(s.chat.attachments).first : text,
       draft: draft,
       previous: anchor is RenderBox && before != null ? (box: anchor, top: before.top) : null,
       wrapWidth: composer == null ? null : (composer.width - ownerIndent - ownerInsets.horizontal).clamp(1.0, double.infinity),
@@ -749,37 +750,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     );
   }
 
-  Widget _attachmentTray(AppState s, double trayHeight) => SizedBox(
-    key: _tray,
-    height: trayHeight,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      children: [
-        for (final (i, f) in s.chat.attachments.indexed)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: switch (draftPhoto(f)) {
-              final image? => GestureDetector(
-                onTap: () => previewDraft(_previews[i].currentContext!, f),
-                child: DraftPhoto(key: _previews[i], image: image, name: f.name, remove: () => s.chat.removeAttachment(i)),
-              ),
-              null => Center(
-                child: InputChip(
-                  key: _previews[i],
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(f.name, overflow: TextOverflow.ellipsis),
-                  ),
-                  onPressed: () => previewDraft(_previews[i].currentContext!, f),
-                  onDeleted: () => s.chat.removeAttachment(i),
+  Widget _attachmentTray(AppState s, double trayHeight) {
+    final labels = draftLabels(s.chat.attachments);
+    return SizedBox(
+      key: _tray,
+      height: trayHeight,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        children: [
+          for (final (i, f) in s.chat.attachments.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: switch (draftPhoto(f)) {
+                final image? => GestureDetector(
+                  onTap: () => previewDraft(_previews[i].currentContext!, f, label: labels[i]),
+                  child: DraftPhoto(key: _previews[i], image: image, name: labels[i], remove: () => s.chat.removeAttachment(i)),
                 ),
-              ),
-            },
-          ),
-      ],
-    ),
-  );
+                null => Center(
+                  child: InputChip(
+                    key: _previews[i],
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(labels[i], overflow: TextOverflow.ellipsis),
+                    ),
+                    onPressed: () => previewDraft(_previews[i].currentContext!, f, label: labels[i]),
+                    onDeleted: () => s.chat.removeAttachment(i),
+                  ),
+                ),
+              },
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _composerArea(AppState s, bool cramped, double height, double edge) {
     final p = context.palette;

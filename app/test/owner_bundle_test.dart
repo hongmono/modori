@@ -82,7 +82,7 @@ void main() {
       expect(find.descendant(of: bundle, matching: find.byType(ImageAlbum)), findsOneWidget);
       expect(find.descendant(of: bundle, matching: find.byType(Attachment)), findsNWidgets(2));
       expect(tester.getBottomLeft(bundle).dy, lessThan(tester.getTopLeft(find.text('대화 1')).dy));
-      for (final name in ['안내.pdf', '작업 화면.mp4']) {
+      for (final name in ['file1.pdf', 'video1.mp4']) {
         final card = find.ancestor(of: find.text(name), matching: find.byType(Material)).first;
         expect(tester.widget<Material>(card).color, isNot(Theme.of(tester.element(card)).scaffoldBackgroundColor));
       }
@@ -127,7 +127,7 @@ void main() {
       messenger.setMockMethodCallHandler(alerts, null);
       messenger.setMockMethodCallHandler(composerChannel, null);
     });
-    final button = tester.widget<InkWell>(find.ancestor(of: find.text('문서.pdf'), matching: find.byType(InkWell)).first);
+    final button = tester.widget<InkWell>(find.ancestor(of: find.text('file1.pdf'), matching: find.byType(InkWell)).first);
     await tester.runAsync(() async {
       await withAttachments(
         () async => await Function.apply(button.onTap!, []),

@@ -215,7 +215,8 @@ void main() {
       expect(s.chat.attachments.single.name, '붙여넣은 글.txt');
       expect(await read(tester, s.chat.attachments.single), long);
       expect(find.text('긴 글이라 파일로 붙였어요.'), findsOneWidget);
-      expect(find.descendant(of: draft, matching: find.text('붙여넣은 글.txt')), findsOneWidget);
+      // The stored name says what it is. The chat shows it like any other file.
+      expect(find.descendant(of: draft, matching: find.text('file1.txt')), findsOneWidget);
 
       final text = tester.widget<TextField>(draft).controller!.text;
       type(tester, '$text$long');

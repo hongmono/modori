@@ -223,9 +223,9 @@ void main() {
     final album = find.byType(ImageAlbum);
     expect(album, findsOneWidget);
     expect(find.descendant(of: album, matching: find.text('6')), findsOneWidget);
-    expect(find.text('캡처1.png'), findsNothing);
+    expect(find.text('image1.png'), findsNothing);
     expect(find.byType(Attachment), findsOneWidget);
-    expect(find.text('영상.mp4'), findsOneWidget);
+    expect(find.text('video1.mp4'), findsOneWidget);
     final thumbnails = tester.widgetList<Image>(find.descendant(of: album, matching: find.byType(Image)));
     expect(thumbnails.length, 3);
     for (final thumbnail in thumbnails) {
@@ -244,14 +244,14 @@ void main() {
     expect(find.byType(PageView), findsNWidgets(2));
     await tester.pumpAndSettle();
     expect(find.text('1 / 6'), findsOneWidget);
-    expect(find.text('캡처1.png'), findsOneWidget);
+    expect(find.text('image1.png'), findsOneWidget);
     expect(find.byTooltip('다음 사진'), findsNothing);
     expect(find.byIcon(Icons.ios_share), findsOneWidget);
     expect(find.byIcon(Icons.download_outlined), findsWidgets);
     await tester.drag(find.byType(PageView).last, const Offset(-315, 2));
     await tester.pumpAndSettle();
     expect(find.text('2 / 6'), findsOneWidget);
-    expect(find.text('캡처2.png'), findsOneWidget);
+    expect(find.text('image2.png'), findsOneWidget);
     await tester.drag(find.byType(PageView).last, const Offset(1, 220));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('album-pages')), findsOneWidget);
@@ -266,7 +266,7 @@ void main() {
     await setup(tester, files: [video, photo(1)]);
     expect(find.byType(ImageAlbum), findsNothing);
     expect(find.byType(Attachment), findsNWidgets(2));
-    await tester.tap(find.text('캡처1.png'));
+    await tester.tap(find.text('image1.png'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
@@ -283,7 +283,7 @@ void main() {
     await tester.tap(next);
     await tester.pumpAndSettle();
     expect(find.text('2 / 2'), findsOneWidget);
-    expect(find.text('캡처1.png'), findsNothing);
+    expect(find.text('image1.png'), findsNothing);
     setSize(tester, const Size(1200, 690));
     await tester.pumpAndSettle();
     expect(find.text('2 / 2'), findsOneWidget);
