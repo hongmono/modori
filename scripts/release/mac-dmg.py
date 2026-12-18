@@ -12,7 +12,6 @@ format = "UDZO"
 filesystem = "HFS+"
 icon_size = 128
 text_size = 14
-background = "builtin-arrow"
 window_rect = ((200, 120), (600, 380))
 show_status_bar = show_tab_view = show_toolbar = show_pathbar = show_sidebar = False
 default_view = "icon-view"
