@@ -73,3 +73,22 @@ test("a handle from a later generation proves the revocation that this server mi
   const once = revoke(fresh, 0, 10);
   assert.equal(revoke(once, 0, 10), once);
 });
+
+test("an iPhone's handle keeps its sandbox flag, and Android handles keep their old layout", async () => {
+  const keys = await deriveKeys(secret());
+  for (const sandbox of [true, false]) {
+    const iphone = { platform: "ios", token: "ab".repeat(32), sandbox, generation: 1, issued: 20000 } as const;
+    assert.deepEqual(await open(keys, await seal(keys, iphone)), iphone);
+  }
+  // A handle made before iPhones existed: version 1, four values, sealed the same way.
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const box = async (values: unknown[]) => {
+    const plain = new TextEncoder().encode(JSON.stringify(values));
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new Uint8Array([1]) }, keys.seal, plain));
+    return Buffer.concat([Buffer.from([1]), iv, sealed]).toString("base64url");
+  };
+  assert.deepEqual(await open(keys, await box(["android", phone.token, 3, 20000])), phone);
+  for (const odd of [["android", phone.token, 3, 20000, 1], ["ios", "ab".repeat(32), 0, 20000], ["web", phone.token, 3, 20000]]) {
+    assert.equal(await open(keys, await box(odd)), null, String(odd[0]));
+  }
+});
