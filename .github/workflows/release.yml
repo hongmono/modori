@@ -47,6 +47,13 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - id: check
         env:
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -71,9 +78,9 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, test: true }
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
           - { os: windows-2025, target: x86_64-pc-windows-msvc, test: true }
-          - { os: macos-15, target: aarch64-apple-darwin, test: true }
+          - { os: macos-26, target: aarch64-apple-darwin, test: true }
           # Built on Apple Silicon for Intel, so it is not started here.
-          - { os: macos-15, target: x86_64-apple-darwin, test: false }
+          - { os: macos-26, target: x86_64-apple-darwin, test: false }
     defaults:
       run:
         shell: bash
@@ -84,6 +91,13 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - name: Build
         run: |
           rustup target add "$TARGET"
@@ -127,7 +141,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, target: android }
-          - { os: macos-15, target: macos }
+          - { os: macos-26, target: macos }
           # Rive ships Linux libraries that need glibc 2.38.
           - { os: ubuntu-24.04, target: linux }
           - { os: windows-2022, target: windows }
@@ -139,6 +153,13 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - name: Install Flutter ${{ needs.source.outputs.flutter }}
         run: |
           git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -157,7 +178,7 @@ jobs:
       - if: matrix.target == 'android'
         name: Android NDK and Rust targets
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
@@ -180,7 +201,7 @@ jobs:
   sign:
     needs: [source, hub, app]
     name: sign and draft
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     environment: release
     permissions:
@@ -195,6 +216,13 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/built
@@ -203,10 +231,6 @@ jobs:
           git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           rustup target add aarch64-apple-ios
-          # The newest Xcode on this computer builds the iPhone app.
-          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          echo "Using $xcode"
       - name: Signing identities and profiles
         env:
           APPLE_SIGNING_P12: ${{ secrets.APPLE_SIGNING_P12 }}
@@ -303,7 +327,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, target: linux-x64 }
           - { os: windows-2025, target: windows-x64.exe }
-          - { os: macos-15, target: macos-arm64 }
+          - { os: macos-26, target: macos-arm64 }
     defaults:
       run:
         shell: bash
@@ -312,6 +336,13 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
           name: release
@@ -331,7 +362,7 @@ jobs:
     needs: [source, sign, update-test]
     if: needs.source.outputs.publish == 'true'
     name: publish
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     environment: release
     permissions:
@@ -343,6 +374,13 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
           name: ios
