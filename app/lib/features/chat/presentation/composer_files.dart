@@ -88,6 +88,45 @@ Future<List<PlatformFile>> pastedFiles(int remaining, KeyboardInsertedContent? c
   return [for (final row in rows ?? []) LocalAttachment(XFile(row['path'] as String), row['name'] as String)];
 }
 
+/// Pasted text longer than this goes out as a .txt file instead of the draft.
+const longPasteLimit = 4000;
+
+/// The text one edit inserted, when it is longer than [longPasteLimit].
+/// Typing adds a few characters at a time, so it never qualifies.
+String? longInsertion(TextEditingValue old, TextEditingValue next, {int limit = longPasteLimit}) {
+  final a = old.text, b = next.text;
+  if (b.length - limit <= 0) return null;
+  final shorter = a.length < b.length ? a.length : b.length;
+  var start = 0;
+  while (start < shorter && a.codeUnitAt(start) == b.codeUnitAt(start)) {
+    start++;
+  }
+  var end = 0;
+  while (end < shorter - start && a.codeUnitAt(a.length - 1 - end) == b.codeUnitAt(b.length - 1 - end)) {
+    end++;
+  }
+  // Keep a surrogate pair whole.
+  if (start > 0 && start < b.length && _lowSurrogate(b.codeUnitAt(start))) start--;
+  if (end > 0 && _lowSurrogate(b.codeUnitAt(b.length - end))) end--;
+  if (b.length - start - end <= limit) return null;
+  return b.substring(start, b.length - end).replaceAll(LinkedDraft.marker, '');
+}
+
+bool _lowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
+
+/// Writes long pasted text to a private temporary file for the tray.
+Future<PlatformFile> pastedText(String text, Iterable<PlatformFile> attached) async {
+  final names = {for (final file in attached) file.name};
+  var name = '붙여넣은 글.txt';
+  for (var i = 2; names.contains(name); i++) {
+    name = '붙여넣은 글 $i.txt';
+  }
+  final dir = await Directory.systemTemp.createTemp('attachment-');
+  final file = File('${dir.path}${Platform.pathSeparator}$name');
+  await file.writeAsString(text, flush: true);
+  return LocalAttachment(XFile(file.path), name);
+}
+
 Future<void> previewDraft(BuildContext context, PlatformFile file) async {
   if (file.path != null && RegExp(r'\.(mp4|webm|m4v|mov|mkv)$', caseSensitive: false).hasMatch(file.name)) {
     return showVideo(context, Uri.file(file.path!), local: true);
@@ -121,7 +160,9 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
             child: ZoomPhoto(
               FileImage(File(file.path!)),
               thumbnail: draftPhoto(file),
-              error: const Center(child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white))),
+              error: const Center(
+                child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white)),
+              ),
             ),
           ),
         ],
