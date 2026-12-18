@@ -121,6 +121,28 @@ python3 scripts/public-release.py publish v1.2.0 dist/<slug>
 
 Linux나 Windows 앱을 내지 않으려면 `--without linux`처럼 적습니다.
 
+### 공식 릴리스
+
+공식 앱과 허브는 이 저장소의 [`release.yml`](../.github/workflows/release.yml)이 GitHub의 빌드 서버에서 만듭니다. `v1.2.0` 태그를 올리면 시작합니다.
+
+1. 허브 다섯 개와 Android, macOS, Linux, Windows 앱을 빌드합니다. 허브는 빌드한 컴퓨터에서 설치, 사용, 제거까지 해 봅니다.
+2. 하나라도 실패하면 여기서 멈춥니다. 모두 성공하면 **sign** 작업이 environment `release`의 승인을 기다립니다. 승인하면 Mac 허브와 앱을 서명하고 공증하고, APK를 서명하고, iPhone 앱을 빌드해 서명합니다. 허브 업데이트에 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
+3. 이미 공개된 허브가 초안의 새 허브로 바뀌는지 Linux, Windows, macOS에서 봅니다.
+4. **publish** 작업이 다시 승인을 기다립니다. 승인하면 iPhone 앱을 TestFlight에 올리고 Apple의 확인이 끝날 때까지 기다린 뒤, 초안을 최신 릴리스로 공개합니다.
+
+서명 열쇠와 인증서는 environment `release`의 비밀 값에만 있습니다. 이 environment는 `v*` 태그와 `main`에서만 쓸 수 있어 PR과 포크는 읽지 못합니다. 손으로 시작할 때는 `main`에서 태그를 고르고, `publish`를 끄면 초안까지만 갑니다. 릴리스 안내는 `docs/release-notes/v1.2.0.md`가 있으면 그 내용을 씁니다.
+
+| 비밀 값 | 내용 |
+|---|---|
+| `APPLE_SIGNING_P12`, `APPLE_SIGNING_P12_PASSWORD` | Developer ID Application과 Apple Distribution 인증서(base64) |
+| `NOTARY_API_KEY`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER` | 공증에 쓰는 App Store Connect API 키 |
+| `ASC_API_KEY`, `ASC_API_KEY_ID`, `ASC_API_ISSUER` | TestFlight 업로드에 쓰는 App Store Connect API 키 |
+| `IOS_PROFILE_APP`, `IOS_PROFILE_EXTENSION` | 앱과 알림 확장의 App Store 프로필(base64) |
+| `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD` | Android 서명 키(base64, 별칭 `modori`) |
+| `HUB_UPDATE_SIGNING_KEY` | 허브 업데이트 서명 열쇠(PEM). 공개키는 `hubUpdateKey` |
+
+저장소 변수 `PUBLIC_GOOGLE_SERVICES_JSON`에는 공개 앱의 `google-services.json`을 둡니다. 앱 안에 그대로 들어가는 값이라 비밀 값이 아닙니다.
+
 ## 테스트
 
 ```sh
