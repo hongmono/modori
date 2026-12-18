@@ -56,6 +56,10 @@ pub fn wire(program: &str, folder: &Path) -> Option<Box<dyn Wire>> {
             ..Default::default()
         }),
         "omo" => Box::new(Omo::default()),
+        "pi" => Box::new(Omo {
+            pi: true,
+            ..Default::default()
+        }),
         _ => return None,
     })
 }
@@ -518,8 +522,11 @@ impl Wire for Codex {
     }
 }
 
+/// omo and Pi, which omo grew from, speak the same RPC. Pi has no permission
+/// system, takes no client info and answers a dialog under the dialog's own id.
 #[derive(Default)]
 struct Omo {
+    pi: bool,
     active: bool,
     next: i64,
     /// Messages without an acknowledgement, and whether they opened the turn.
@@ -545,13 +552,20 @@ impl Omo {
         v
     }
     fn respond(&mut self, ui: &str, body: V) -> V {
-        let mut v = json!({"type":"extension_ui_response","id":self.id(),"uiRequestId":ui});
+        let mut v = if self.pi {
+            json!({"type":"extension_ui_response","id":ui})
+        } else {
+            json!({"type":"extension_ui_response","id":self.id(),"uiRequestId":ui})
+        };
         merge(&mut v, body);
         v
     }
 }
 impl Wire for Omo {
     fn args(&self, session: Option<&str>, _: &Path) -> Vec<std::ffi::OsString> {
+        if self.pi {
+            return strings(&["--mode", "rpc", "--session-id", session.unwrap_or_default()]);
+        }
         strings(&[
             "--mode",
             "rpc",
@@ -562,6 +576,9 @@ impl Wire for Omo {
         ])
     }
     fn open(&mut self, _: Option<&str>) -> Vec<V> {
+        if self.pi {
+            return vec![];
+        }
         vec![
             json!({"id":"hello","type":"set_client_info","width":80,"capabilities":["interactive_user"]}),
         ]
@@ -721,6 +738,7 @@ mod tests {
             ("claude", "--permission-mode bypassPermissions"),
             ("codex", "app-server"),
             ("omo", "--permission-preset full-access"),
+            ("pi", "--mode rpc"),
         ] {
             let args = wire(name, Path::new("/w"))
                 .unwrap()
@@ -869,6 +887,37 @@ mod tests {
         let id = written(&out)[1]["id"].clone();
         let out = w.read(&json!({"id":id,"error":{"code":-32600,"message":"no rollout found for thread id gone"}}));
         assert!(matches!(out[..], [Step::Lost]));
+    }
+    #[test]
+    fn pi_opens_quietly_and_answers_dialogs_under_their_own_id() {
+        let mut w = wire("pi", Path::new("/w")).unwrap();
+        let args = w.args(Some("s1"), Path::new("/files"));
+        assert_eq!(
+            args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>(),
+            ["--mode", "rpc", "--session-id", "s1"]
+        );
+        // Pi refuses commands it does not know, such as omo's client info.
+        assert!(w.open(None).is_empty());
+        let out = w.say("go".into());
+        assert_eq!(
+            (&out[0]["type"], &out[0]["id"]),
+            (&json!("prompt"), &json!("m1"))
+        );
+        w.read(&json!({"type":"response","id":"m1","command":"prompt","success":true,"data":{"disposition":"started"}}));
+        assert!(w.busy());
+        // An extension's question has no screen here. Pi matches the reply by the request id.
+        let out = w
+            .read(&json!({"type":"extension_ui_request","id":"u1","method":"confirm","title":"?"}));
+        assert_eq!(
+            written(&out)[0],
+            &json!({"type":"extension_ui_response","id":"u1","cancelled":true})
+        );
+        // Pi also reports the system prompt as a message.
+        w.read(&json!({"type":"message_end","message":{"role":"system","content":""}}));
+        w.read(&json!({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}));
+        let out = reply(w.read(&json!({"type":"agent_settled","aborted":false}))).unwrap();
+        assert_eq!(out.text, "done");
+        assert!(!w.busy());
     }
     #[test]
     fn omo_settles_after_every_message() {

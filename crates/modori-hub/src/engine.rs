@@ -70,6 +70,9 @@ struct Claude;
 /// The working folder, which Codex expects to be a git folder.
 struct Codex(PathBuf);
 struct Omo;
+/// Pi has no permission system of its own: it runs every tool it is given,
+/// so there is no flag to pass and nothing it asks for.
+struct Pi;
 struct External(String);
 impl Adapter for Claude {
     fn program(&self) -> &str {
@@ -167,49 +170,72 @@ impl Adapter for Omo {
         p
     }
     fn reply(&self, out: &str) -> Result<Answer> {
-        let mut answer = Answer::default();
-        let mut calls = std::collections::HashMap::new();
-        let mut failure = None;
-        for line in out.lines() {
-            let Ok(v) = serde_json::from_str::<V>(line) else {
-                continue;
-            };
-            match s(&v["type"]) {
-                "message_end" if v["message"]["role"] == "assistant" => {
-                    let m = &v["message"];
-                    answer.text = items(&m["content"])
-                        .iter()
-                        .filter(|c| c["type"] == "text")
-                        .map(|c| s(&c["text"]))
-                        .collect();
-                    failure = matches!(s(&m["stopReason"]), "error" | "aborted")
-                        .then(|| s(&m["errorMessage"]).to_owned());
-                }
-                "tool_execution_start" => {
-                    calls.insert(
-                        s(&v["toolCallId"]).to_owned(),
-                        blocked(s(&v["toolName"]), &v["args"]),
-                    );
-                }
-                "tool_hook_status"
-                    if v["status"] == "blocked"
-                        && s(&v["extensionPath"]).contains("permission-system") =>
-                {
-                    answer.blocked.push(
-                        calls
-                            .get(s(&v["toolCallId"]))
-                            .cloned()
-                            .unwrap_or_else(|| s(&v["toolName"]).into()),
-                    )
-                }
-                _ => (),
-            }
-        }
-        if let Some(why) = failure {
-            anyhow::bail!("{why}")
-        }
-        Ok(answer)
+        pi_events(out)
     }
+}
+impl Adapter for Pi {
+    fn program(&self) -> &str {
+        "pi"
+    }
+    fn name(&self) -> &str {
+        "pi"
+    }
+    fn command(&self, session: Option<&str>, _: Option<&Path>) -> Command {
+        let mut p = engine_command("pi");
+        // Pi reads the prompt from standard input when it is not a terminal.
+        p.args(["-p", "--mode", "json"]);
+        p.args(["--session-id", session.unwrap_or_default()]);
+        p
+    }
+    fn reply(&self, out: &str) -> Result<Answer> {
+        pi_events(out)
+    }
+}
+/// The JSON event stream of omo and Pi, which share it. Only omo reports
+/// tools its permission system blocked.
+fn pi_events(out: &str) -> Result<Answer> {
+    let mut answer = Answer::default();
+    let mut calls = std::collections::HashMap::new();
+    let mut failure = None;
+    for line in out.lines() {
+        let Ok(v) = serde_json::from_str::<V>(line) else {
+            continue;
+        };
+        match s(&v["type"]) {
+            "message_end" if v["message"]["role"] == "assistant" => {
+                let m = &v["message"];
+                answer.text = items(&m["content"])
+                    .iter()
+                    .filter(|c| c["type"] == "text")
+                    .map(|c| s(&c["text"]))
+                    .collect();
+                failure = matches!(s(&m["stopReason"]), "error" | "aborted")
+                    .then(|| s(&m["errorMessage"]).to_owned());
+            }
+            "tool_execution_start" => {
+                calls.insert(
+                    s(&v["toolCallId"]).to_owned(),
+                    blocked(s(&v["toolName"]), &v["args"]),
+                );
+            }
+            "tool_hook_status"
+                if v["status"] == "blocked"
+                    && s(&v["extensionPath"]).contains("permission-system") =>
+            {
+                answer.blocked.push(
+                    calls
+                        .get(s(&v["toolCallId"]))
+                        .cloned()
+                        .unwrap_or_else(|| s(&v["toolName"]).into()),
+                )
+            }
+            _ => (),
+        }
+    }
+    if let Some(why) = failure {
+        anyhow::bail!("{why}")
+    }
+    Ok(answer)
 }
 impl Adapter for External {
     fn program(&self) -> &str {
@@ -360,12 +386,16 @@ pub fn executable(name: &str) -> Option<PathBuf> {
     }
     None
 }
+/// omo and Pi are told the name of a new conversation. The others choose one.
+pub fn names_its_session(program: &str) -> bool {
+    matches!(program, "omo" | "pi")
+}
 pub fn engine_command(program: &str) -> Command {
     // Command::new with a bare name on Windows does not search for npm .cmd launchers.
     Command::new(executable(program).unwrap_or_else(|| program.into()))
 }
 pub fn detect() -> Vec<&'static str> {
-    ["claude", "codex", "omo"]
+    ["claude", "codex", "omo", "pi"]
         .into_iter()
         .filter(|v| executable(v).is_some())
         .collect()
@@ -379,10 +409,11 @@ impl Config {
 }
 /// The owner may switch between the CLIs this hub runs itself. A fixed, external
 /// or custom engine stays the decision of whoever set up the computer.
-const ENGINES: [(&str, &str); 3] = [
+const ENGINES: [(&str, &str); 4] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
     ("omo", "omo"),
+    ("pi", "pi"),
 ];
 fn changeable(c: &Config) -> bool {
     setting("ENGINE").is_none()
@@ -419,11 +450,11 @@ pub async fn choices(c: &Config) -> V {
         let installed = found.contains(&id);
         async move { if installed { signed_in(id).await } else { None } }
     };
-    let [claude, codex, omo] = ENGINES.map(|(id, _)| check(id));
-    let (claude, codex, omo) = tokio::join!(claude, codex, omo);
+    let [claude, codex, omo, pi] = ENGINES.map(|(id, _)| check(id));
+    let (claude, codex, omo, pi) = tokio::join!(claude, codex, omo, pi);
     let list: Vec<_> = ENGINES
         .iter()
-        .zip([claude, codex, omo])
+        .zip([claude, codex, omo, pi])
         .map(|((id, name), signed)| {
             json!({"id":id,"name":name,"installed":found.contains(id),"signedIn":signed})
         })
@@ -457,6 +488,7 @@ pub fn named(c: &Config, name: &str) -> Result<Option<Box<dyn Adapter>>> {
         "claude" => Box::new(Claude),
         "codex" => Box::new(Codex(c.workspace())),
         "omo" => Box::new(Omo),
+        "pi" => Box::new(Pi),
         "custom" => {
             let path = s(&c.settings["executable"]);
             ensure!(
@@ -1030,7 +1062,7 @@ fn launch(
     event: &V,
     session: &mut Option<String>,
 ) -> Result<tokio::process::Child> {
-    if session.is_none() && adapter.program() == "omo" {
+    if session.is_none() && names_its_session(adapter.program()) {
         *session = Some(uid())
     }
     let room = s(&event["channelId"]);
@@ -1333,7 +1365,7 @@ mod tests {
     #[test]
     fn engines_keep_the_users_tools() {
         let codex = Codex("/none".into());
-        for engine in [&Claude as &dyn Adapter, &codex, &Omo] {
+        for engine in [&Claude as &dyn Adapter, &codex, &Omo, &Pi] {
             let all = args(&engine.command(Some("id"), Some(Path::new("/files")))).join(" ");
             for flag in [
                 "dangerous",
@@ -1489,6 +1521,19 @@ mod tests {
             (omo.text.as_str(), omo.blocked.as_slice()),
             ("last", &["write: /w/b".to_owned()][..])
         );
+        let pi = Pi
+            .reply(&lines(&[
+                json!({"type":"message_end","message":{"role":"system","content":""}}),
+                json!({"type":"tool_execution_start","toolCallId":"1","toolName":"bash","args":{"command":"ls"}}),
+                json!({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"stopReason":"stop"}}),
+                json!({"type":"agent_settled","aborted":false}),
+            ]))
+            .unwrap();
+        assert_eq!((pi.text.as_str(), pi.blocked.len()), ("ok", 0));
+        let failed = Pi.reply(&lines(&[json!({"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"limit"}})]));
+        assert_eq!(failed.unwrap_err().to_string(), "limit");
+        let args = args(&Pi.command(Some("s1"), None));
+        assert_eq!(args, ["-p", "--mode", "json", "--session-id", "s1"]);
     }
     #[test]
     fn replies_attach_only_workspace_files() {

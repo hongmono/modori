@@ -70,8 +70,10 @@ else:
     # The AI works without asking from the first turn. Its own settings stay as they are.
     full={"claude":["--permission-mode","bypassPermissions"],"codex":["--sandbox","danger-full-access"],"omo":["--permission-preset","full-access"]}.get(name)
     if full: assert args[args.index(full[0])+1]==full[1]
-    if name=="omo":
+    if name in ("omo","pi"):
         assert args[:3]==["-p","--mode","json"] and not any(a.startswith("--no-") for a in args) and "--session-id" in args
+        # Pi reads the prompt from standard input and refuses a "-" argument.
+        if name=="pi": assert args==["-p","--mode","json","--session-id",args[4]]
         session=args[args.index("--session-id")+1]
         if count: assert session==(root/"session").read_text()
         (root/"session").write_text(session)
@@ -90,7 +92,7 @@ else:
     elif name=="codex":
         print(json.dumps({"type":"thread.started","thread_id":"session1"}))
         print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":result}}))
-    elif name=="omo":
+    elif name in ("omo","pi"):
         print(json.dumps({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":result}],"stopReason":"stop"}}))
     else: print(result)
 '''.replace('@SLUG@',slug)
@@ -358,6 +360,7 @@ if name=="claude":
         (root/"forgot").unlink(); read()
         out({"type":"result","is_error":True,"errors":["No conversation found with session ID: x"]}); sys.exit(1)
 elif name=="codex": assert args==["app-server"]
+elif name=="pi": assert args[:3]==["--mode","rpc","--session-id"] and args[3] and len(args)==4
 else: assert args[:5]==["--mode","rpc","--permission-preset","full-access","--session-id"] and args[5]
 def message():
     # The next thing the user said, as text. Protocol traffic is answered on the way.
@@ -382,8 +385,9 @@ def message():
                 assert v["params"]["expectedTurnId"]==str(state["turn"])
                 out({"id":v["id"],"result":{}}); return v["params"]["input"][0]["text"]
             else: assert m=="initialized",v
-        if name=="omo":
-            if v["type"]=="set_client_info": out({"type":"response","id":v["id"],"success":True}); continue
+        if name in ("omo","pi"):
+            # Pi does not know omo's client info and would refuse it.
+            if v["type"]=="set_client_info" and name=="omo": out({"type":"response","id":v["id"],"success":True}); continue
             assert v["type"]=="prompt"
             out({"type":"response","id":v["id"],"success":True,"data":{"disposition":"started"}})
             return v["message"]
@@ -464,7 +468,7 @@ def switching():
             subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
             state=call("engines")[1]
             assert state["current"]=="claude" and state["changeable"]
-            assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None)]
+            assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None)]
             assert "private" not in json.dumps(state)
             first=send("alpha","claude")
             assert record not in first["prompt"] and "--resume" not in first["args"]
@@ -544,24 +548,26 @@ def living(engine):
             # A message sent during the work reaches it at once.
             say("SLOW"); until(lambda:len(runs())==3,"slow run")
             say("extra"); heard("both extra")
-            # The owner decides on a permission with a button.
-            for index,answer in ((0,"allowed"),(1,"refused")):
-                say("PERMIT")
-                q=question()
-                assert q["question"]["options"]==["허락","거절"] and not q["question"]["other"] and "touch secret.txt" in q["text"]
-                # A local program can send an event. It is no approval, and waits for its own turn.
-                subprocess.run([tools/slug,"event",json.dumps({"kind":"button","channelId":"chat","messageId":q["id"],"key":q["question"]["key"],"label":"허락"})],env=env,capture_output=True)
-                time.sleep(.3)
-                assert page()[0]["id"]==q["id"] and not page()[0].get("closed")
-                call("rooms/chat/answer",{"messageId":q["id"],"indices":[index]})
-                until(lambda:any(m["text"]==answer for m in page()[:3]),answer)
-                heard(engine+" answer")
-            assert len({r["pid"] for r in runs()})==1
-            # An answer in words refuses it and reaches the engine.
-            say("PERMIT WORDS")
-            call("rooms/chat/answer",{"messageId":question()["id"],"text":"use b.txt"})
-            heard("told use b.txt")
-            assert len({r["pid"] for r in runs()})==1
+            # Pi has no permission system, so there is nothing to decide on.
+            if engine!="pi":
+                # The owner decides on a permission with a button.
+                for index,answer in ((0,"allowed"),(1,"refused")):
+                    say("PERMIT")
+                    q=question()
+                    assert q["question"]["options"]==["허락","거절"] and not q["question"]["other"] and "touch secret.txt" in q["text"]
+                    # A local program can send an event. It is no approval, and waits for its own turn.
+                    subprocess.run([tools/slug,"event",json.dumps({"kind":"button","channelId":"chat","messageId":q["id"],"key":q["question"]["key"],"label":"허락"})],env=env,capture_output=True)
+                    time.sleep(.3)
+                    assert page()[0]["id"]==q["id"] and not page()[0].get("closed")
+                    call("rooms/chat/answer",{"messageId":q["id"],"indices":[index]})
+                    until(lambda:any(m["text"]==answer for m in page()[:3]),answer)
+                    heard(engine+" answer")
+                assert len({r["pid"] for r in runs()})==1
+                # An answer in words refuses it and reaches the engine.
+                say("PERMIT WORDS")
+                call("rooms/chat/answer",{"messageId":question()["id"],"text":"use b.txt"})
+                heard("told use b.txt")
+                assert len({r["pid"] for r in runs()})==1
             # A crash is reported and not repeated. The conversation goes on in a new process.
             count=len(runs())
             say("CRASH"); heard("끝까지 되지"); time.sleep(1)
@@ -570,20 +576,26 @@ def living(engine):
             assert len({r["pid"] for r in runs()})==2
             if engine=="claude": assert runs()[-1]["args"][-2:]==["--resume","claude1"]
             if engine=="omo": assert len({r["args"][5] for r in runs()})==1
-            # Nobody answers: the hub stops and starts in between.
-            say("PERMIT"); q=question()
-            restart()
-            heard("서버가 다시 시작됐어요")
-            call("rooms/chat/answer",{"messageId":q["id"],"indices":[0]})
-            heard("이미 끝났어요")
+            if engine=="pi": assert len({r["args"][3] for r in runs()})==1
+            if engine!="pi":
+                # Nobody answers: the hub stops and starts in between.
+                say("PERMIT"); q=question()
+                restart()
+                heard("허브가 다시 시작됐어요")
+                call("rooms/chat/answer",{"messageId":q["id"],"indices":[0]})
+                heard("이미 끝났어요")
             count=len(runs())
             settings=json.loads((data/"settings.json").read_text())
             # Without an answer it is refused, and an idle CLI is closed.
             (data/"settings.json").write_text(json.dumps({**settings,"permissionMinutes":.02,"idleMinutes":0}))
             restart()
-            say("PERMIT"); heard("refused")
-            asked=[m for m in page() if m.get("question")][0]
-            assert asked["closed"] and "거절로 처리" in asked["text"]
+            if engine=="pi":
+                # Pi asks for nothing. It still closes when idle.
+                say("idle"); until(lambda:len(runs())>count,"idle run"); heard(engine+" answer")
+            else:
+                say("PERMIT"); heard("refused")
+                asked=[m for m in page() if m.get("question")][0]
+                assert asked["closed"] and "거절로 처리" in asked["text"]
             def gone():
                 try: os.kill(runs()[-1]["pid"],0)
                 except ProcessLookupError: return True
@@ -601,7 +613,7 @@ def living(engine):
 
 desktop()
 switching()
-for adapter in ["claude","codex","omo"]:
+for adapter in ["claude","codex","omo","pi"]:
     living(adapter)
-for adapter in ["claude","codex","omo","custom"]:
+for adapter in ["claude","codex","omo","pi","custom"]:
     check(adapter)

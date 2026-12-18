@@ -325,8 +325,7 @@ impl Room {
         let program = adapter.program();
         let mut wire =
             live::wire(program, &self.h.c.workspace()).ok_or_else(|| anyhow!("unknown engine"))?;
-        // omo is told the name of a new conversation. The others choose one.
-        let session = session.or_else(|| (program == "omo").then(uid));
+        let session = session.or_else(|| engine::names_its_session(program).then(uid));
         let mut command = engine::engine_command(program);
         command.args(wire.args(session.as_deref(), &self.h.c.dir.join("attachments")));
         let mut child = engine::spawn(&self.h, &self.name, command)?;
