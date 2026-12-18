@@ -115,6 +115,8 @@ _WorkSession _$WorkSessionFromJson(Map<String, dynamic> json) => _WorkSession(
     unknownValue: SessionState.working,
   ),
   source: json['source'] as String?,
+  assignee: json['assignee'] as String?,
+  assigneeName: json['assigneeName'] as String?,
   waitingOn: json['waitingOn'] as String?,
   progressAt: json['progressAt'] == null
       ? null

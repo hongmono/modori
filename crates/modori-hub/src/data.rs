@@ -145,7 +145,8 @@ fn sessions_from(doc: &V, list: &str, at: &V) -> Result<Vec<V>, String> {
             let mut row = json!({"id":id,"title":title,"state":state,"progress":s(&x["progress"]),"sessionTitle":x["sessionTitle"].as_str(),
                 "steps":steps,"requests":requests,"progressAt":or("progressAt", if list == "sessions" { at } else { &updated }),
                 "startedAt":or("startedAt", &updated),"updatedAt":updated,"link":x["link"].as_str()});
-            for (key, max) in [("source", 40), ("waitingOn", 80), ("origin", 100)] {
+            // Who has the work: `assignee` is a short id, `assigneeName` the name to show. Provisional.
+            for (key, max) in [("source", 40), ("assignee", 40), ("assigneeName", 40), ("waitingOn", 80), ("origin", 100)] {
                 if let Some(text) = x[key].as_str().map(str::trim).filter(|t| !t.is_empty()) {
                     row[key] = json!(text.chars().take(max).collect::<String>())
                 }

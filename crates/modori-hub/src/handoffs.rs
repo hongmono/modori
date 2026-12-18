@@ -135,7 +135,14 @@ impl Store {
         for mut note in self.noted_sessions() {
             note["noted"] = json!(true);
             if let Some(row) = rows.iter_mut().find(|r| r["id"] == note["id"]) {
-                for key in ["source", "waitingOn", "origin", "noted"] {
+                for key in [
+                    "source",
+                    "assignee",
+                    "assigneeName",
+                    "waitingOn",
+                    "origin",
+                    "noted",
+                ] {
                     if row[key].is_null() {
                         row[key] = note[key].take()
                     }
@@ -204,6 +211,8 @@ impl Store {
                     "title",
                     "state",
                     "source",
+                    "assignee",
+                    "assigneeName",
                     "waitingOn",
                     "updatedAt",
                     "stale",
@@ -246,7 +255,9 @@ impl Store {
                 if own { &V::Null } else { &row["progress"] },
                 row["stale"],
                 row["waitingOn"],
-                row["source"]
+                row["source"],
+                row["assignee"],
+                row["assigneeName"]
             ]);
             let old = seen.get(s(&row["id"])).cloned().unwrap_or_default();
             let moved = old["state"] != row["state"];
