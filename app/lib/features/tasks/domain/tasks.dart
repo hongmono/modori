@@ -103,7 +103,7 @@ abstract class WorkSession with _$WorkSession {
     /// Where the work is, in the words of whoever wrote the row. The app knows no tool.
     String? source,
 
-    /// Who has the work, as a short id such as t3 or helper. Provisional.
+    /// Who has the work, as a short id such as helper. Provisional.
     String? assignee,
 
     /// The name to show for [assignee], such as 도우미. Provisional.

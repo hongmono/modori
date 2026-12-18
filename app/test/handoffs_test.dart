@@ -93,14 +93,14 @@ void main() {
 
   test('who has the work is said in plain words, and nothing changes without it', () {
     WorkSession by(String? who, {String? source = '코덱스'}) => work('a', SessionState.waiting, progress: '', source: source).copyWith(assignee: who);
-    expect([for (final w in ['t3', 'T3', ' 도우미 ', 'helper', '', null]) by(w).who], ['T3', 'T3', '도우미', 'helper', null, null]);
+    expect([for (final w in ['t3', ' 도우미 ', 'helper', '', null]) by(w).who], ['t3', '도우미', 'helper', null, null]);
     expect(by(null).line, '코덱스 · 기다리는 중');
     expect(by('도우미').line, '도우미 · 코덱스 · 기다리는 중');
     expect(by('도우미', source: '도우미').line, '도우미 · 기다리는 중');
     expect(BoardItem(null, by('helper')).matches('helper'), isTrue);
     // A name to show wins over the id. A blank one does not count.
     WorkSession named(String? id, String? name) => by(id).copyWith(assigneeName: name);
-    expect([named('helper', '도우미').who, named('t3', ' ').who, named(null, '도우미').who, named(null, '').who], ['도우미', 'T3', '도우미', null]);
+    expect([named('helper', '도우미').who, named('helper', ' ').who, named(null, '도우미').who, named(null, '').who], ['도우미', 'helper', '도우미', null]);
     expect(BoardItem(null, named('helper', '도우미')).matches('도우미'), isTrue);
   });
 
@@ -503,8 +503,7 @@ void main() {
       for (final f in Directory('lib').listSync(recursive: true))
         if (f is File && f.path.endsWith('.dart'))
           for (final l in f.readAsLinesSync())
-            // The one exception turns the hub's own `assignee` value into its usual spelling.
-            if (RegExp(r'''['"][^'"]*(T3|t3 |맥 미니|맥북)''').hasMatch(l) && l.trim() != "(_, final id?) => id.toLowerCase() == 't3' ? 'T3' : id,") '${f.path}: $l',
+            if (RegExp(r'''['"][^'"]*(T3|t3 |맥 미니|맥북)''').hasMatch(l)) '${f.path}: $l',
     ];
     expect(named, isEmpty);
   });

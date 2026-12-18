@@ -82,11 +82,11 @@ String span(Duration time) => switch (time.inMinutes) {
 const _running = '일하는 중';
 
 extension SessionWords on WorkSession {
-  /// Who has the work: the name the row gives, else its id. Only t3 gets its usual spelling.
+  /// Who has the work: the name the row gives, else its id as written.
   String? get who => switch ((assigneeName?.trim(), assignee?.trim())) {
     (final name?, _) when name.isNotEmpty => name,
     (_, null || '') => null,
-    (_, final id?) => id.toLowerCase() == 't3' ? 'T3' : id,
+    (_, final id?) => id,
   };
 
   /// What is worth saying beside the title. Nothing while it simply runs.

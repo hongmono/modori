@@ -1977,7 +1977,7 @@ as String,
 mixin _$WorkSession {
 
  String get id; String get title; String get progress; String? get sessionTitle; String? get model; bool get pending; List<SessionRequest> get requests; List<String> get steps;@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState get state;/// Where the work is, in the words of whoever wrote the row. The app knows no tool.
- String? get source;/// Who has the work, as a short id such as t3 or helper. Provisional.
+ String? get source;/// Who has the work, as a short id such as helper. Provisional.
  String? get assignee;/// The name to show for [assignee], such as 도우미. Provisional.
  String? get assigneeName;/// Who or what it waits for.
  String? get waitingOn;/// When [progress] was last checked, and whether that is too long ago to believe.
@@ -2239,7 +2239,7 @@ class _WorkSession extends WorkSession {
 @override@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) final  SessionState state;
 /// Where the work is, in the words of whoever wrote the row. The app knows no tool.
 @override final  String? source;
-/// Who has the work, as a short id such as t3 or helper. Provisional.
+/// Who has the work, as a short id such as helper. Provisional.
 @override final  String? assignee;
 /// The name to show for [assignee], such as 도우미. Provisional.
 @override final  String? assigneeName;
