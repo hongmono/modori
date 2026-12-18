@@ -191,6 +191,37 @@ async fn dev_is_read_only_and_has_no_previews() {
         )
     }
 }
+#[tokio::test]
+async fn the_engine_sees_the_message_being_replied_to() {
+    let (_tmp, mut st) = fixture();
+    let long = format!("{}끝", "가".repeat(1200));
+    let first = send(&mut st, true, &long);
+    let short = send(&mut st, true, "내일 7시 알람");
+    for (to, text) in [(&first, "이거 요약해 줘"), (&short, "8시로 바꿔 줘")] {
+        st.command(
+            false,
+            "chat",
+            "send",
+            &json!({"text":text,"replyTo":to}),
+            vec![],
+        )
+        .unwrap();
+    }
+    let d = st.deliveries(true, Some(0), false).unwrap();
+    let events = items(&d["events"]);
+    let reply = &events[0]["replyingTo"];
+    assert_eq!(events[0]["replyTo"], json!(first));
+    assert_eq!(reply["id"], json!(first));
+    assert_eq!(reply["author"], "engine");
+    let excerpt = s(&reply["text"]);
+    assert_eq!(excerpt.chars().count(), 1001);
+    assert!(excerpt.starts_with("가가") && excerpt.ends_with('…') && !excerpt.contains('끝'));
+    assert_eq!(events[1]["replyingTo"]["text"], "내일 7시 알람");
+    let h = hub(st);
+    let p = engine::prompt(&h, false, "", &events[1]).await.unwrap();
+    assert!(p.contains("`replyingTo.text` is the start of the message being replied to"));
+    assert!(p.contains("내일 7시 알람"));
+}
 #[test]
 fn late_ack_and_reactions_are_scoped_to_consumed_deliveries() {
     let (_tmp, mut st) = fixture();

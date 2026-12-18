@@ -15,6 +15,27 @@ fn tags(v: &V, min: usize) -> Result<Vec<String>> {
 fn parse(row: &V) -> Result<V> {
     Ok(serde_json::from_str(s(&row["data"]))?)
 }
+/// How much of a replied-to message the engine sees.
+const REPLY_EXCERPT: usize = 1000;
+/// Who wrote the message being replied to and how it starts.
+fn replied(p: &V) -> V {
+    let text = s(&p["text"]);
+    let mut excerpt: String = text.chars().take(REPLY_EXCERPT).collect();
+    if excerpt.len() < text.len() {
+        excerpt.push('…')
+    }
+    let files: Vec<&str> = items(&p["attachments"])
+        .iter()
+        .map(|a| s(&a["filename"]))
+        .filter(|f| !f.is_empty())
+        .take(10)
+        .collect();
+    let mut r = json!({"id":p["id"],"author":p["author"],"text":excerpt});
+    if !files.is_empty() {
+        r["attachments"] = json!(files)
+    }
+    r
+}
 fn text(v: &V) -> Result<&str> {
     check(v.is_string() && s(v).encode_utf16().count() <= 250000, 400)?;
     Ok(s(v))
@@ -674,6 +695,8 @@ impl Store {
             uid()
         };
         let mut m = json!({"id":id,"channelId":room,"author":if engine{"engine"}else{"owner"},"timestamp":time,"attachments":u.meta,"reactions":[]});
+        // The start of the message being replied to, for the engine.
+        let mut replying = None;
         if !u.cards.is_empty() {
             m["htmlCards"] = json!(u.cards)
         }
@@ -722,6 +745,7 @@ impl Store {
                         [reply, room],
                     )?)?;
                     m["replyTo"] = json!(reply);
+                    replying = Some(replied(&p));
                     m["replyPreview"] = json!(
                         [
                             s(&p["text"]),
@@ -767,6 +791,9 @@ impl Store {
             );
             if !m["replyTo"].is_null() {
                 event["replyTo"] = m["replyTo"].clone()
+            }
+            if let Some(r) = replying {
+                event["replyingTo"] = r
             }
             if let Some(first) = s(&m["text"])
                 .split_whitespace()
