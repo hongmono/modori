@@ -1,6 +1,7 @@
 // Wakes phones for hubs that must not hold the app's push key. See README.md for the protocol.
 // This is the Cloudflare side. The answers themselves are in relay.ts.
 import { DurableObject } from "cloudflare:workers";
+import { settings, viaFetch } from "./apns.ts";
 import { Failure } from "./fcm.ts";
 import { midnightAfter, today } from "./handle.ts";
 import { fresh, revoke, spend, type State, tidy, type Verdict, type Volume } from "./quota.ts";
@@ -9,6 +10,11 @@ import { FROM, respond, type Side, Unreachable } from "./relay.ts";
 type Env = {
   SEAL_KEY: string;
   FCM_SERVICE_ACCOUNT: string;
+  /** All optional. Without the first three the relay serves Android phones only. */
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_TOPIC?: string;
   BACKUP: string;
   PHONES: DurableObjectNamespace<Phone>;
   REGISTER_LIMIT: RateLimit;
@@ -76,6 +82,7 @@ const side = (request: Request, env: Env): Side => ({
   name: "primary",
   sealKey: env.SEAL_KEY,
   account: env.FCM_SERVICE_ACCOUNT,
+  apple: settings(env.APNS_KEY, env.APNS_KEY_ID, env.APNS_TEAM_ID, env.APNS_TOPIC, viaFetch),
   allow: async (network) => (await env.REGISTER_LIMIT.limit({ key: network })).success,
   generation: (phone) => records(env.PHONES.getByName(phone).generation()),
   spend: (phone, { generation }, volume) => records(env.PHONES.getByName(phone).spend(generation, volume)),

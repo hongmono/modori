@@ -2,8 +2,10 @@
 // while the Worker's daily limit is used up. Needs Node 24 or newer and no packages.
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
+import { type ClientHttp2Session, connect, constants } from "node:http2";
 import { Readable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
+import { type Post, settings } from "./apns.ts";
 import { today } from "./handle.ts";
 import { fresh, revoke, spend, type State, tidy } from "./quota.ts";
 import { FROM, later, respond, type Side } from "./relay.ts";
@@ -15,7 +17,57 @@ const NETWORKS = 10_000;
 const BUSY = 100;
 const MINUTE = 60_000;
 
-type Settings = { file: string; sealKey: string; account: string; primary: string };
+type Settings = {
+  file: string; sealKey: string; account?: string; primary: string;
+  /** The same names as the Worker's secrets. Without them only Android phones are served. */
+  apns?: { key?: string; keyId?: string; team?: string; topic?: string };
+  /** Tests give their own. */
+  post?: Post;
+};
+
+/**
+ * Node's fetch has no HTTP/2, and APNs speaks nothing else. One connection per host, kept open
+ * as Apple asks, and opened again after Apple or the network closes it. `origin` lets a test
+ * point the host somewhere else.
+ */
+export function viaHttp2(origin = (host: string) => `https://${host}`): Post & { close(): void } {
+  const sessions = new Map<string, ClientHttp2Session>();
+  const session = (host: string) => {
+    const open = sessions.get(host);
+    if (open && !open.closed && !open.destroyed) return open;
+    const made = connect(origin(host));
+    sessions.set(host, made);
+    const forget = () => sessions.get(host) === made && sessions.delete(host);
+    // The error itself can quote the address, so it is not printed. The request fails on its own.
+    made.on("error", forget).on("close", forget).on("goaway", forget);
+    // Idle for an hour: let it go. It is opened again on the next push.
+    made.setTimeout(3600_000, () => made.close());
+    made.unref();
+    return made;
+  };
+  const post = (url: string, headers: Record<string, string>, body: string) => new Promise<{ status: number; reason?: string }>((done, fail) => {
+    const { host, pathname } = new URL(url);
+    const request = session(host).request({ ":method": "POST", ":path": pathname, ...headers });
+    request.setTimeout(10_000, () => request.close(constants.NGHTTP2_CANCEL));
+    let status = 0;
+    let text = "";
+    request.setEncoding("utf8");
+    request.on("response", (h) => void (status = Number(h[":status"])));
+    request.on("data", (chunk: string) => void (text = (text + chunk).slice(0, 4096)));
+    request.on("error", fail);
+    // Always last, also after a timeout. A promise settles once, so a late call does nothing.
+    request.on("close", () => {
+      if (!status) return fail(new Error("closed"));
+      let reason: unknown;
+      try {
+        reason = JSON.parse(text).reason;
+      } catch {}
+      done({ status, reason: typeof reason === "string" ? reason : undefined });
+    });
+    request.end(body);
+  });
+  return Object.assign(post, { close: () => sessions.forEach((s) => s.close()) });
+}
 
 export class Backup {
   private db: DatabaseSync;
@@ -26,7 +78,7 @@ export class Backup {
   private side: Side;
   private primary: string;
 
-  constructor({ file, sealKey, account, primary }: Settings) {
+  constructor({ file, sealKey, account, primary, apns, post }: Settings) {
     this.primary = primary;
     this.db = new DatabaseSync(file);
     this.db.exec(`
@@ -44,6 +96,7 @@ export class Backup {
       name: "backup",
       sealKey,
       account,
+      apple: apns && settings(apns.key, apns.keyId, apns.team, apns.topic, post ?? viaHttp2()),
       allow: (network) => {
         const used = this.networks.get(network) ?? 0;
         if (used >= REGISTER || (!used && this.networks.size >= NETWORKS)) return false;
@@ -168,13 +221,15 @@ export function listen(backup: Backup, port: number) {
 }
 
 if (import.meta.main) {
-  const { SEAL_KEY_FILE, FCM_SERVICE_ACCOUNT_FILE, DATABASE, PRIMARY, PORT } = process.env;
+  const { SEAL_KEY_FILE, FCM_SERVICE_ACCOUNT_FILE, DATABASE, PRIMARY, PORT, APNS_KEY_FILE, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC } = process.env;
   if (!SEAL_KEY_FILE || !FCM_SERVICE_ACCOUNT_FILE || !DATABASE || !PRIMARY) {
     throw new Error("SEAL_KEY_FILE, FCM_SERVICE_ACCOUNT_FILE, DATABASE and PRIMARY are required");
   }
   const backup = new Backup({
     file: DATABASE, primary: PRIMARY,
     sealKey: readFileSync(SEAL_KEY_FILE, "utf8").trim(), account: readFileSync(FCM_SERVICE_ACCOUNT_FILE, "utf8"),
+    // Optional, as on Cloudflare: without them iPhones get "not set up".
+    apns: { key: APNS_KEY_FILE && readFileSync(APNS_KEY_FILE, "utf8"), keyId: APNS_KEY_ID, team: APNS_TEAM_ID, topic: APNS_TOPIC },
   });
   backup.tidy();
   const server = listen(backup, Number(PORT ?? 8080));

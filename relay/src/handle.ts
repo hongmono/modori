@@ -8,7 +8,9 @@ export const MAX_HANDLE = 2048;
 const DAY = 86_400_000;
 const VERSION = 1;
 
-export type Sealed = { platform: "android"; token: string; generation: number; issued: number };
+type Common = { token: string; generation: number; issued: number };
+/** An iPhone's token works only on the APNs host it was made for: sandbox for builds run from Xcode. */
+export type Sealed = ({ platform: "android" } & Common) | ({ platform: "ios"; sandbox: boolean } & Common);
 export type Keys = { seal: CryptoKey; phone: CryptoKey };
 
 export const today = (now: number) => Math.floor(now / DAY);
@@ -42,7 +44,9 @@ export async function phoneName(keys: Keys, token: string) {
 
 export async function seal(keys: Keys, s: Sealed) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plain = new TextEncoder().encode(JSON.stringify([s.platform, s.token, s.generation, s.issued]));
+  // Android handles hold four values, as before iPhones existed. An iPhone's adds the sandbox flag.
+  const fields = [s.platform, s.token, s.generation, s.issued, ...(s.platform === "ios" ? [s.sandbox ? 1 : 0] : [])];
+  const plain = new TextEncoder().encode(JSON.stringify(fields));
   const box = new Uint8Array(await crypto.subtle.encrypt(cipher(iv), keys.seal, plain));
   const out = new Uint8Array(13 + box.length);
   out[0] = VERSION;
@@ -59,8 +63,11 @@ export async function open(keys: Keys, handle: string): Promise<Sealed | null> {
     // The last character can hold unused bits. Only the spelling we issued is accepted.
     if (bytes[0] !== VERSION || encode(bytes) !== handle) return null;
     const plain = await crypto.subtle.decrypt(cipher(bytes.slice(1, 13)), keys.seal, bytes.slice(13));
-    const [platform, token, generation, issued] = JSON.parse(new TextDecoder().decode(plain));
-    return { platform, token, generation, issued };
+    const fields = JSON.parse(new TextDecoder().decode(plain));
+    const [platform, token, generation, issued, sandbox] = fields;
+    if (platform === "android" && fields.length === 4) return { platform, token, generation, issued };
+    if (platform === "ios" && fields.length === 5) return { platform, token, generation, issued, sandbox: sandbox === 1 };
+    return null;
   } catch {
     return null;
   }

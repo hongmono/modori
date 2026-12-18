@@ -1,5 +1,5 @@
 // Both servers behind one address, as on Cloudflare: the Worker in its local runtime, and the
-// backup as a real HTTP server with a real file. Google is a fake.
+// backup as a real HTTP server with a real file. Google and Apple are fakes.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -21,11 +21,19 @@ const account = JSON.stringify({
   project_id: "fake-project", client_email: "relay@fake.invalid", private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
 });
 const keys = await deriveKeys(SEAL_KEY);
+const ec = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const APNS = { key: ec.privateKey.export({ type: "pkcs8", format: "pem" }) as string, keyId: "FAKEKEY123", team: "FAKETEAM45" };
+/** Apple, as each server reaches it: the Worker through fetch, the backup through its own HTTP/2. */
+let apple: { from: "worker" | "backup"; url: string; type: string }[] = [];
+const ios = {
+  apns: APNS,
+  post: async (url: string, headers: Record<string, string>) => (apple.push({ from: "backup", url, type: headers["apns-push-type"] }), { status: 200 }),
+};
 
 const harness = createTestHarness({
   workers: [{
     configPath: "./wrangler.jsonc", prebuiltWorkerDir: "./.build", vars: { BACKUP: "on" },
-    secrets: { SEAL_KEY, FCM_SERVICE_ACCOUNT: account },
+    secrets: { SEAL_KEY, FCM_SERVICE_ACCOUNT: account, APNS_KEY: APNS.key, APNS_KEY_ID: APNS.keyId, APNS_TEAM_ID: APNS.team },
   }],
 });
 
@@ -33,12 +41,12 @@ const folder = mkdtempSync(join(tmpdir(), "relay-backup-"));
 let files = 0;
 /** A backup whose file began yesterday, so that it trusts the handles of today. */
 function open(since = today(Date.now()) - 1, file = join(folder, `${files++}.sqlite`)) {
-  const backup = new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE });
+  const backup = new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE, ...ios });
   const db = new DatabaseSync(file);
   db.prepare("UPDATE about SET since = ?").run(since);
   db.close();
   backup.close();
-  return { file, backup: new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE }) };
+  return { file, backup: new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE, ...ios }) };
 }
 
 let { file, backup } = open();
@@ -62,6 +70,10 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname === "fcm.googleapis.com") {
     rings.push(((await request.json()) as any).message.token);
     return Response.json({ name: "fake" });
+  }
+  if (url.hostname.endsWith("push.apple.com")) {
+    apple.push({ from: "worker", url: url.href, type: request.headers.get("apns-push-type")! });
+    return new Response(null, { status: 200 });
   }
   if (url.hostname === "push.test") {
     const headers = Object.fromEntries(request.headers);
@@ -120,6 +132,7 @@ beforeEach(() => {
   route = "worker";
   backupDown = false;
   rings = [];
+  apple = [];
   reachedBackup = 0;
   backup.forgetNetworks();
 });
@@ -132,7 +145,7 @@ test("both servers give the same answers to the same requests", async () => {
     ["/v1/wake/message", handle], ["/v1/wake/reads", handle], ["/v1/wake/widgets", handle], ["/v1/wake/message", handle + "A"],
     ["/v1/wake/message", "x"], ["/v1/wake/message", ""], ["/v1/wake/message", "A".repeat(5000)], ["/v1/wake/message?a=b", handle],
     ["/v1/wake/message", expired], ["/v1/revoke", expired], ["/v1/revoke", "x"], ["/v1/register/android", "short"],
-    ["/v1/register/ios", t], ["/", "x"], ["/v2/wake/message", handle], ["/v1/wake/message", undefined, "GET"], ["/v1/wake/message", handle, "PUT"],
+    ["/v1/register/ios", t], ["/v1/register/ios", "ab".repeat(31)], ["/", "x"], ["/v2/wake/message", handle], ["/v1/wake/message", undefined, "GET"], ["/v1/wake/message", handle, "PUT"],
   ];
   const run = async () => {
     const seen = [];
@@ -214,7 +227,7 @@ test("the note survives a restart", async () => {
   const handle = await register(token());
   await ask("/v1/revoke", handle);
   const path = file;
-  await swap({ file: path, backup: new Backup({ file: path, sealKey: SEAL_KEY, account, primary: SITE }) });
+  await swap({ file: path, backup: new Backup({ file: path, sealKey: SEAL_KEY, account, primary: SITE, ...ios }) });
   assert.equal(await status("/v1/wake/message", handle), 410);
   route = "worker";
   await backup.settle();
@@ -225,7 +238,7 @@ test("the note survives a restart", async () => {
 test("a backup with a new or lost file does not trust older handles, and takes their revocation", async () => {
   const t = token();
   const handle = await register(t);
-  const good = { file, backup: new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE }) };
+  const good = { file, backup: new Backup({ file, sealKey: SEAL_KEY, account, primary: SITE, ...ios }) };
   await swap(open(today(Date.now())));
   route = "backup";
   const answer = await ask("/v1/wake/message", handle);
@@ -312,4 +325,34 @@ test("the backup's file and output hold no token, address or key", async () => {
     assert.ok(!printed.join().includes(secret));
   }
   error.mock.restore();
+});
+
+test("an iPhone's handle works at both, each reaching Apple its own way", async () => {
+  const device = randomBytes(32).toString("hex");
+  const response = await ask("/v1/register/ios", "sandbox:" + device, { headers: { "cf-connecting-ip": `198.51.${100 + (ip >> 8)}.${ip++ & 255}` } });
+  assert.equal(response.status, 201);
+  const handle = await response.text();
+  assert.equal(await status("/v1/wake/message", handle), 204);
+  route = "backup";
+  assert.equal(await status("/v1/wake/reads", handle), 204);
+  const url = `https://api.sandbox.push.apple.com/3/device/${device}`;
+  assert.deepEqual(apple, [{ from: "worker", url, type: "alert" }, { from: "backup", url, type: "background" }]);
+  assert.equal(await status("/v1/revoke", handle), 204);
+  route = "worker";
+  await backup.settle();
+  assert.equal(await status("/v1/wake/message", handle), 410);
+  assert.deepEqual(rings, []);
+});
+
+test("a backup without Apple's key still serves Android and turns iPhones away like the Worker would", async () => {
+  const path = join(folder, "no-apple.sqlite");
+  const plain = new Backup({ file: path, sealKey: SEAL_KEY, account, primary: SITE });
+  try {
+    const ask = (p: string, body: string) => plain.answer(new Request("http://relay" + p, { method: "POST", body, headers: { "cf-connecting-ip": "192.0.2.77" } }));
+    const refused = await ask("/v1/register/ios", randomBytes(32).toString("hex"));
+    assert.deepEqual([refused.status, await refused.text()], [503, "not set up"]);
+    assert.equal((await ask("/v1/register/android", token())).status, 201);
+  } finally {
+    plain.close();
+  }
 });
