@@ -420,3 +420,43 @@ fn a_row_carries_the_start_of_its_own_turn() {
 fn at(v: &V) -> i64 {
     chrono::DateTime::parse_from_rfc3339(s(v)).map_or(0, |t| t.timestamp_millis())
 }
+
+/// Work handed to another assistant is a row like a session of a tool. Who has it
+/// is passed on as written. The field is provisional.
+#[test]
+fn who_has_the_work_is_passed_on() {
+    let (_tmp, mut st) = ready();
+    read(
+        &st,
+        json!([
+            {"id":"t1","title":"빌드","state":"working","assignee":"t3","startedAt":ago(60),"updatedAt":ago(0)},
+            {"id":"d1","title":"설계 검토","state":"working","updatedAt":ago(0)},
+            {"id":"x1","title":"그냥 일","state":"working","assignee":"  ","updatedAt":ago(0)},
+        ]),
+    );
+    note(
+        &st,
+        json!([
+            {"id":"d1","title":"설계 검토","state":"waiting","assignee":"helper","assigneeName":"도우미","updatedAt":ago(0)},
+            {"id":"m1","title":"이름 짓기","state":"waiting","assignee":"assistant","turnStartedAt":ago(3),"updatedAt":ago(0)},
+            {"id":"n1","title":"사람에게","state":"waiting","assignee":"가".repeat(60),"updatedAt":ago(0)},
+        ]),
+    );
+    assert_eq!(st.file_problems(), Vec::<String>::new());
+    let got = rows(&mut st);
+    let who = |id: &str| got.iter().find(|r| r["id"] == id).unwrap()["assignee"].clone();
+    assert_eq!(who("t1"), "t3");
+    // The program says nothing: the note of the assistant tells who has it.
+    assert_eq!(who("d1"), "helper");
+    let name = |id: &str| got.iter().find(|r| r["id"] == id).unwrap()["assigneeName"].clone();
+    assert_eq!(name("d1"), "도우미");
+    assert!(name("t1").is_null());
+    assert_eq!(who("m1"), "assistant");
+    assert!(who("x1").is_null());
+    assert_eq!(s(&who("n1")).chars().count(), 40);
+    let open = st.open_handoffs().unwrap();
+    assert!(
+        open.iter()
+            .any(|r| r["id"] == "m1" && r["assignee"] == "assistant")
+    );
+}

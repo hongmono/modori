@@ -1977,7 +1977,9 @@ as String,
 mixin _$WorkSession {
 
  String get id; String get title; String get progress; String? get sessionTitle; String? get model; bool get pending; List<SessionRequest> get requests; List<String> get steps;@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState get state;/// Where the work is, in the words of whoever wrote the row. The app knows no tool.
- String? get source;/// Who or what it waits for.
+ String? get source;/// Who has the work, as a short id such as helper. Provisional.
+ String? get assignee;/// The name to show for [assignee], such as 도우미. Provisional.
+ String? get assigneeName;/// Who or what it waits for.
  String? get waitingOn;/// When [progress] was last checked, and whether that is too long ago to believe.
  DateTime? get progressAt; bool get stale;/// The assistant does this itself.
  bool get own; WorkOrigin? get origin; DateTime get startedAt;/// When the current or last turn began. A session can take many turns, and
@@ -1994,20 +1996,20 @@ $WorkSessionCopyWith<WorkSession> get copyWith => _$WorkSessionCopyWithImpl<Work
 @override
 bool operator ==(Object other) {
   final _this = this as WorkSession;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WorkSession&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.progress, _this.progress) || other.progress == _this.progress)&&(identical(other.sessionTitle, _this.sessionTitle) || other.sessionTitle == _this.sessionTitle)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.pending, _this.pending) || other.pending == _this.pending)&&const DeepCollectionEquality().equals(other.requests, _this.requests)&&const DeepCollectionEquality().equals(other.steps, _this.steps)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.source, _this.source) || other.source == _this.source)&&(identical(other.waitingOn, _this.waitingOn) || other.waitingOn == _this.waitingOn)&&(identical(other.progressAt, _this.progressAt) || other.progressAt == _this.progressAt)&&(identical(other.stale, _this.stale) || other.stale == _this.stale)&&(identical(other.own, _this.own) || other.own == _this.own)&&(identical(other.origin, _this.origin) || other.origin == _this.origin)&&(identical(other.startedAt, _this.startedAt) || other.startedAt == _this.startedAt)&&(identical(other.turnStartedAt, _this.turnStartedAt) || other.turnStartedAt == _this.turnStartedAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.link, _this.link) || other.link == _this.link));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is WorkSession&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.progress, _this.progress) || other.progress == _this.progress)&&(identical(other.sessionTitle, _this.sessionTitle) || other.sessionTitle == _this.sessionTitle)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.pending, _this.pending) || other.pending == _this.pending)&&const DeepCollectionEquality().equals(other.requests, _this.requests)&&const DeepCollectionEquality().equals(other.steps, _this.steps)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.source, _this.source) || other.source == _this.source)&&(identical(other.assignee, _this.assignee) || other.assignee == _this.assignee)&&(identical(other.assigneeName, _this.assigneeName) || other.assigneeName == _this.assigneeName)&&(identical(other.waitingOn, _this.waitingOn) || other.waitingOn == _this.waitingOn)&&(identical(other.progressAt, _this.progressAt) || other.progressAt == _this.progressAt)&&(identical(other.stale, _this.stale) || other.stale == _this.stale)&&(identical(other.own, _this.own) || other.own == _this.own)&&(identical(other.origin, _this.origin) || other.origin == _this.origin)&&(identical(other.startedAt, _this.startedAt) || other.startedAt == _this.startedAt)&&(identical(other.turnStartedAt, _this.turnStartedAt) || other.turnStartedAt == _this.turnStartedAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.link, _this.link) || other.link == _this.link));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as WorkSession;
-  return Object.hashAll([runtimeType,_this.id,_this.title,_this.progress,_this.sessionTitle,_this.model,_this.pending,const DeepCollectionEquality().hash(_this.requests),const DeepCollectionEquality().hash(_this.steps),_this.state,_this.source,_this.waitingOn,_this.progressAt,_this.stale,_this.own,_this.origin,_this.startedAt,_this.turnStartedAt,_this.updatedAt,_this.link]);
+  return Object.hashAll([runtimeType,_this.id,_this.title,_this.progress,_this.sessionTitle,_this.model,_this.pending,const DeepCollectionEquality().hash(_this.requests),const DeepCollectionEquality().hash(_this.steps),_this.state,_this.source,_this.assignee,_this.assigneeName,_this.waitingOn,_this.progressAt,_this.stale,_this.own,_this.origin,_this.startedAt,_this.turnStartedAt,_this.updatedAt,_this.link]);
 }
 
 @override
 String toString() {
   final _this = this as WorkSession;
-  return 'WorkSession(id: ${_this.id}, title: ${_this.title}, progress: ${_this.progress}, sessionTitle: ${_this.sessionTitle}, model: ${_this.model}, pending: ${_this.pending}, requests: ${_this.requests}, steps: ${_this.steps}, state: ${_this.state}, source: ${_this.source}, waitingOn: ${_this.waitingOn}, progressAt: ${_this.progressAt}, stale: ${_this.stale}, own: ${_this.own}, origin: ${_this.origin}, startedAt: ${_this.startedAt}, turnStartedAt: ${_this.turnStartedAt}, updatedAt: ${_this.updatedAt}, link: ${_this.link})';
+  return 'WorkSession(id: ${_this.id}, title: ${_this.title}, progress: ${_this.progress}, sessionTitle: ${_this.sessionTitle}, model: ${_this.model}, pending: ${_this.pending}, requests: ${_this.requests}, steps: ${_this.steps}, state: ${_this.state}, source: ${_this.source}, assignee: ${_this.assignee}, assigneeName: ${_this.assigneeName}, waitingOn: ${_this.waitingOn}, progressAt: ${_this.progressAt}, stale: ${_this.stale}, own: ${_this.own}, origin: ${_this.origin}, startedAt: ${_this.startedAt}, turnStartedAt: ${_this.turnStartedAt}, updatedAt: ${_this.updatedAt}, link: ${_this.link})';
 }
 
 
@@ -2018,7 +2020,7 @@ abstract mixin class $WorkSessionCopyWith<$Res>  {
   factory $WorkSessionCopyWith(WorkSession value, $Res Function(WorkSession) _then) = _$WorkSessionCopyWithImpl;
 @useResult
 $Res call({
- String id, String title, String progress, String? sessionTitle, String? model, bool pending, List<SessionRequest> requests, List<String> steps,@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState state, String? source, String? waitingOn, DateTime? progressAt, bool stale, bool own, WorkOrigin? origin, DateTime startedAt, DateTime? turnStartedAt, DateTime updatedAt,@JsonKey(readValue: _link) Uri? link
+ String id, String title, String progress, String? sessionTitle, String? model, bool pending, List<SessionRequest> requests, List<String> steps,@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState state, String? source, String? assignee, String? assigneeName, String? waitingOn, DateTime? progressAt, bool stale, bool own, WorkOrigin? origin, DateTime startedAt, DateTime? turnStartedAt, DateTime updatedAt,@JsonKey(readValue: _link) Uri? link
 });
 
 
@@ -2035,7 +2037,7 @@ class _$WorkSessionCopyWithImpl<$Res>
 
 /// Create a copy of WorkSession
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? progress = null,Object? sessionTitle = freezed,Object? model = freezed,Object? pending = null,Object? requests = null,Object? steps = null,Object? state = null,Object? source = freezed,Object? waitingOn = freezed,Object? progressAt = freezed,Object? stale = null,Object? own = null,Object? origin = freezed,Object? startedAt = null,Object? turnStartedAt = freezed,Object? updatedAt = null,Object? link = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? progress = null,Object? sessionTitle = freezed,Object? model = freezed,Object? pending = null,Object? requests = null,Object? steps = null,Object? state = null,Object? source = freezed,Object? assignee = freezed,Object? assigneeName = freezed,Object? waitingOn = freezed,Object? progressAt = freezed,Object? stale = null,Object? own = null,Object? origin = freezed,Object? startedAt = null,Object? turnStartedAt = freezed,Object? updatedAt = null,Object? link = freezed,}) {
   return _then(WorkSession(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -2047,6 +2049,8 @@ as bool,requests: null == requests ? _self.requests : requests // ignore: cast_n
 as List<SessionRequest>,steps: null == steps ? _self.steps : steps // ignore: cast_nullable_to_non_nullable
 as List<String>,state: null == state ? _self.state : state // ignore: cast_nullable_to_non_nullable
 as SessionState,source: freezed == source ? _self.source : source // ignore: cast_nullable_to_non_nullable
+as String?,assignee: freezed == assignee ? _self.assignee : assignee // ignore: cast_nullable_to_non_nullable
+as String?,assigneeName: freezed == assigneeName ? _self.assigneeName : assigneeName // ignore: cast_nullable_to_non_nullable
 as String?,waitingOn: freezed == waitingOn ? _self.waitingOn : waitingOn // ignore: cast_nullable_to_non_nullable
 as String?,progressAt: freezed == progressAt ? _self.progressAt : progressAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,stale: null == stale ? _self.stale : stale // ignore: cast_nullable_to_non_nullable
@@ -2153,10 +2157,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? assignee,  String? assigneeName,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _WorkSession() when $default != null:
-return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
+return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.assignee,_that.assigneeName,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
   return orElse();
 
 }
@@ -2174,10 +2178,10 @@ return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.mod
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? assignee,  String? assigneeName,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)  $default,) {final _that = this;
 switch (_that) {
 case _WorkSession():
-return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
+return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.assignee,_that.assigneeName,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -2194,10 +2198,10 @@ return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.mod
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String progress,  String? sessionTitle,  String? model,  bool pending,  List<SessionRequest> requests,  List<String> steps, @JsonKey(readValue: _state, unknownEnumValue: SessionState.working)  SessionState state,  String? source,  String? assignee,  String? assigneeName,  String? waitingOn,  DateTime? progressAt,  bool stale,  bool own,  WorkOrigin? origin,  DateTime startedAt,  DateTime? turnStartedAt,  DateTime updatedAt, @JsonKey(readValue: _link)  Uri? link)?  $default,) {final _that = this;
 switch (_that) {
 case _WorkSession() when $default != null:
-return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
+return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.model,_that.pending,_that.requests,_that.steps,_that.state,_that.source,_that.assignee,_that.assigneeName,_that.waitingOn,_that.progressAt,_that.stale,_that.own,_that.origin,_that.startedAt,_that.turnStartedAt,_that.updatedAt,_that.link);case _:
   return null;
 
 }
@@ -2209,7 +2213,7 @@ return $default(_that.id,_that.title,_that.progress,_that.sessionTitle,_that.mod
 @JsonSerializable(createToJson: false)
 
 class _WorkSession extends WorkSession {
-  const _WorkSession({required this.id, required this.title, required this.progress, required this.sessionTitle, this.model, this.pending = false,  List<SessionRequest> requests = const [],  List<String> steps = const [], @JsonKey(readValue: _state, unknownEnumValue: SessionState.working) required this.state, this.source, this.waitingOn, this.progressAt, this.stale = false, this.own = false, this.origin, required this.startedAt, this.turnStartedAt, required this.updatedAt, @JsonKey(readValue: _link) required this.link}): _requests = requests,_steps = steps,super._();
+  const _WorkSession({required this.id, required this.title, required this.progress, required this.sessionTitle, this.model, this.pending = false,  List<SessionRequest> requests = const [],  List<String> steps = const [], @JsonKey(readValue: _state, unknownEnumValue: SessionState.working) required this.state, this.source, this.assignee, this.assigneeName, this.waitingOn, this.progressAt, this.stale = false, this.own = false, this.origin, required this.startedAt, this.turnStartedAt, required this.updatedAt, @JsonKey(readValue: _link) required this.link}): _requests = requests,_steps = steps,super._();
   factory _WorkSession.fromJson(Map<String, dynamic> json) => _$WorkSessionFromJson(json);
 
 @override final  String id;
@@ -2235,6 +2239,10 @@ class _WorkSession extends WorkSession {
 @override@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) final  SessionState state;
 /// Where the work is, in the words of whoever wrote the row. The app knows no tool.
 @override final  String? source;
+/// Who has the work, as a short id such as helper. Provisional.
+@override final  String? assignee;
+/// The name to show for [assignee], such as 도우미. Provisional.
+@override final  String? assigneeName;
 /// Who or what it waits for.
 @override final  String? waitingOn;
 /// When [progress] was last checked, and whether that is too long ago to believe.
@@ -2260,18 +2268,18 @@ _$WorkSessionCopyWith<_WorkSession> get copyWith => __$WorkSessionCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WorkSession&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.progress, progress) || other.progress == progress)&&(identical(other.sessionTitle, sessionTitle) || other.sessionTitle == sessionTitle)&&(identical(other.model, model) || other.model == model)&&(identical(other.pending, pending) || other.pending == pending)&&const DeepCollectionEquality().equals(other.requests, _requests)&&const DeepCollectionEquality().equals(other.steps, _steps)&&(identical(other.state, state) || other.state == state)&&(identical(other.source, source) || other.source == source)&&(identical(other.waitingOn, waitingOn) || other.waitingOn == waitingOn)&&(identical(other.progressAt, progressAt) || other.progressAt == progressAt)&&(identical(other.stale, stale) || other.stale == stale)&&(identical(other.own, own) || other.own == own)&&(identical(other.origin, origin) || other.origin == origin)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.turnStartedAt, turnStartedAt) || other.turnStartedAt == turnStartedAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.link, link) || other.link == link));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WorkSession&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.progress, progress) || other.progress == progress)&&(identical(other.sessionTitle, sessionTitle) || other.sessionTitle == sessionTitle)&&(identical(other.model, model) || other.model == model)&&(identical(other.pending, pending) || other.pending == pending)&&const DeepCollectionEquality().equals(other.requests, _requests)&&const DeepCollectionEquality().equals(other.steps, _steps)&&(identical(other.state, state) || other.state == state)&&(identical(other.source, source) || other.source == source)&&(identical(other.assignee, assignee) || other.assignee == assignee)&&(identical(other.assigneeName, assigneeName) || other.assigneeName == assigneeName)&&(identical(other.waitingOn, waitingOn) || other.waitingOn == waitingOn)&&(identical(other.progressAt, progressAt) || other.progressAt == progressAt)&&(identical(other.stale, stale) || other.stale == stale)&&(identical(other.own, own) || other.own == own)&&(identical(other.origin, origin) || other.origin == origin)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.turnStartedAt, turnStartedAt) || other.turnStartedAt == turnStartedAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.link, link) || other.link == link));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,title,progress,sessionTitle,model,pending,const DeepCollectionEquality().hash(_requests),const DeepCollectionEquality().hash(_steps),state,source,waitingOn,progressAt,stale,own,origin,startedAt,turnStartedAt,updatedAt,link]);
+    return Object.hashAll([runtimeType,id,title,progress,sessionTitle,model,pending,const DeepCollectionEquality().hash(_requests),const DeepCollectionEquality().hash(_steps),state,source,assignee,assigneeName,waitingOn,progressAt,stale,own,origin,startedAt,turnStartedAt,updatedAt,link]);
 }
 
 @override
 String toString() {
-    return 'WorkSession(id: $id, title: $title, progress: $progress, sessionTitle: $sessionTitle, model: $model, pending: $pending, requests: $requests, steps: $steps, state: $state, source: $source, waitingOn: $waitingOn, progressAt: $progressAt, stale: $stale, own: $own, origin: $origin, startedAt: $startedAt, turnStartedAt: $turnStartedAt, updatedAt: $updatedAt, link: $link)';
+    return 'WorkSession(id: $id, title: $title, progress: $progress, sessionTitle: $sessionTitle, model: $model, pending: $pending, requests: $requests, steps: $steps, state: $state, source: $source, assignee: $assignee, assigneeName: $assigneeName, waitingOn: $waitingOn, progressAt: $progressAt, stale: $stale, own: $own, origin: $origin, startedAt: $startedAt, turnStartedAt: $turnStartedAt, updatedAt: $updatedAt, link: $link)';
 }
 
 
@@ -2282,7 +2290,7 @@ abstract mixin class _$WorkSessionCopyWith<$Res> implements $WorkSessionCopyWith
   factory _$WorkSessionCopyWith(_WorkSession value, $Res Function(_WorkSession) _then) = __$WorkSessionCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String title, String progress, String? sessionTitle, String? model, bool pending, List<SessionRequest> requests, List<String> steps,@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState state, String? source, String? waitingOn, DateTime? progressAt, bool stale, bool own, WorkOrigin? origin, DateTime startedAt, DateTime? turnStartedAt, DateTime updatedAt,@JsonKey(readValue: _link) Uri? link
+ String id, String title, String progress, String? sessionTitle, String? model, bool pending, List<SessionRequest> requests, List<String> steps,@JsonKey(readValue: _state, unknownEnumValue: SessionState.working) SessionState state, String? source, String? assignee, String? assigneeName, String? waitingOn, DateTime? progressAt, bool stale, bool own, WorkOrigin? origin, DateTime startedAt, DateTime? turnStartedAt, DateTime updatedAt,@JsonKey(readValue: _link) Uri? link
 });
 
 
@@ -2299,7 +2307,7 @@ class __$WorkSessionCopyWithImpl<$Res>
 
 /// Create a copy of WorkSession
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? progress = null,Object? sessionTitle = freezed,Object? model = freezed,Object? pending = null,Object? requests = null,Object? steps = null,Object? state = null,Object? source = freezed,Object? waitingOn = freezed,Object? progressAt = freezed,Object? stale = null,Object? own = null,Object? origin = freezed,Object? startedAt = null,Object? turnStartedAt = freezed,Object? updatedAt = null,Object? link = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? progress = null,Object? sessionTitle = freezed,Object? model = freezed,Object? pending = null,Object? requests = null,Object? steps = null,Object? state = null,Object? source = freezed,Object? assignee = freezed,Object? assigneeName = freezed,Object? waitingOn = freezed,Object? progressAt = freezed,Object? stale = null,Object? own = null,Object? origin = freezed,Object? startedAt = null,Object? turnStartedAt = freezed,Object? updatedAt = null,Object? link = freezed,}) {
   return _then(_WorkSession(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -2311,6 +2319,8 @@ as bool,requests: null == requests ? _self._requests : requests // ignore: cast_
 as List<SessionRequest>,steps: null == steps ? _self._steps : steps // ignore: cast_nullable_to_non_nullable
 as List<String>,state: null == state ? _self.state : state // ignore: cast_nullable_to_non_nullable
 as SessionState,source: freezed == source ? _self.source : source // ignore: cast_nullable_to_non_nullable
+as String?,assignee: freezed == assignee ? _self.assignee : assignee // ignore: cast_nullable_to_non_nullable
+as String?,assigneeName: freezed == assigneeName ? _self.assigneeName : assigneeName // ignore: cast_nullable_to_non_nullable
 as String?,waitingOn: freezed == waitingOn ? _self.waitingOn : waitingOn // ignore: cast_nullable_to_non_nullable
 as String?,progressAt: freezed == progressAt ? _self.progressAt : progressAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,stale: null == stale ? _self.stale : stale // ignore: cast_nullable_to_non_nullable

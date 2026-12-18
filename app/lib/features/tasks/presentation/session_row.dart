@@ -102,7 +102,11 @@ class SessionDetail extends StatelessWidget {
                       // Old words are kept, but they do not look like news.
                       Text(session.progress, style: t.bodyLarge!.copyWith(color: session.stale ? p.textMuted : null)),
                     ],
-                    for (final (name, value) in [('맡긴 곳', session.source), ('기다리는 것', session.waitingOn)])
+                    for (final (name, value) in [
+                      ('맡은 쪽', session.who),
+                      ('맡긴 곳', session.source == session.who ? null : session.source),
+                      ('기다리는 것', session.waitingOn),
+                    ])
                       if (value != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),

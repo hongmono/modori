@@ -46,6 +46,8 @@ class BoardItem {
         session?.progress,
         session?.model,
         session?.source,
+        session?.assignee,
+        session?.who,
         session?.waitingOn,
         ...?session?.requests.map((r) => r.text),
       ].any((text) => text?.toLowerCase().contains(query) ?? false);
@@ -80,6 +82,13 @@ String span(Duration time) => switch (time.inMinutes) {
 const _running = '일하는 중';
 
 extension SessionWords on WorkSession {
+  /// Who has the work: the name the row gives, else its id as written.
+  String? get who => switch ((assigneeName?.trim(), assignee?.trim())) {
+    (final name?, _) when name.isNotEmpty => name,
+    (_, null || '') => null,
+    (_, final id?) => id,
+  };
+
   /// What is worth saying beside the title. Nothing while it simply runs.
   String? get mark {
     if (state == SessionState.needsInput) return '답 필요';
@@ -111,7 +120,12 @@ extension SessionWords on WorkSession {
   }
 
   /// Where, what and nothing else. The time stands beside it so that a long line never cuts it off.
-  String get line => [mark, source, if (!stale || state == SessionState.needsInput) doing].nonNulls.join(' · ');
+  String get line => [
+    mark,
+    who,
+    if (source != who) source,
+    if (!stale || state == SessionState.needsInput) doing,
+  ].nonNulls.join(' · ');
 }
 
 /// Work that was handed over and is still open, the answers the owner owes first.

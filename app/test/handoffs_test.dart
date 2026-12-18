@@ -91,6 +91,75 @@ void main() {
     work('c', SessionState.needsInput, minutes: 12, progress: '색을 골라 주세요', source: '폴더 작업실'),
   ];
 
+  test('who has the work is said in plain words, and nothing changes without it', () {
+    WorkSession by(String? who, {String? source = '코덱스'}) => work('a', SessionState.waiting, progress: '', source: source).copyWith(assignee: who);
+    expect([for (final w in ['t3', ' 도우미 ', 'helper', '', null]) by(w).who], ['t3', '도우미', 'helper', null, null]);
+    expect(by(null).line, '코덱스 · 기다리는 중');
+    expect(by('도우미').line, '도우미 · 코덱스 · 기다리는 중');
+    expect(by('도우미', source: '도우미').line, '도우미 · 기다리는 중');
+    expect(BoardItem(null, by('helper')).matches('helper'), isTrue);
+    // A name to show wins over the id. A blank one does not count.
+    WorkSession named(String? id, String? name) => by(id).copyWith(assigneeName: name);
+    expect([named('helper', '도우미').who, named('helper', ' ').who, named(null, '도우미').who, named(null, '').who], ['도우미', 'helper', '도우미', null]);
+    expect(BoardItem(null, named('helper', '도우미')).matches('도우미'), isTrue);
+  });
+
+  testWidgets('work handed to another assistant has a row of its own and no thread to open', (t) async {
+    // What the hub serves for a row that names only its title, state, turn and who has it.
+    Map<String, dynamic> row(String id, String title, String state, String who, {String? status, String? name}) => {
+      'id': id,
+      'title': title,
+      'state': state,
+      'status': ?status,
+      'pending': status == 'waiting',
+      'progress': '',
+      'sessionTitle': null,
+      'steps': [],
+      'requests': [],
+      'assignee': who,
+      'assigneeName': ?name,
+      'turnStartedAt': fixedNow.subtract(const Duration(minutes: 40)).toIso8601String(),
+      'progressAt': fixedNow.toIso8601String(),
+      'startedAt': fixedNow.subtract(const Duration(days: 3)).toIso8601String(),
+      'updatedAt': fixedNow.toIso8601String(),
+      'link': null,
+    };
+    final hub = HandoffHub()
+      ..fillChat(5)
+      ..rows = [
+        WorkSession.fromJson(row('d1', '설계 검토', 'working', 'helper', name: '도우미')),
+        WorkSession.fromJson(row('m1', '이름 짓기', 'needs_input', 'assistant')),
+        WorkSession.fromJson(row('t1', '사진 정리', 'working', 'designer', status: 'waiting')),
+      ];
+    final app = await pumpApp(t, phone, hub: hub);
+    await t.tap(line);
+    await t.pumpAndSettle();
+    Finder text(String s) => find.descendant(of: list, matching: find.text(s, findRichText: true));
+    expect(text('답 필요 · assistant'), findsOneWidget);
+    expect(text('도우미 · 일하는 중'), findsOneWidget);
+    expect(text('designer · 기다리는 중'), findsOneWidget);
+    // The turn, not the three days of the session.
+    expect(text(' · 40분째'), findsOneWidget);
+    expect(find.textContaining('3일'), findsNothing);
+
+    await t.tap(find.descendant(of: list, matching: find.text('설계 검토')));
+    await t.pumpAndSettle();
+    expect(app.tab, AppTab.tasks);
+    expect(find.text('작업 상세'), findsOneWidget);
+    expect(find.text('맡은 쪽  도우미', findRichText: true), findsOneWidget);
+    expect(find.text('열기'), findsNothing);
+
+    // The board says it where the time stands.
+    app.work.closeDetail();
+    app.selectTab(AppTab.tasks);
+    await t.pumpAndSettle();
+    if (find.byKey(const ValueKey('board-pages')).evaluate().isNotEmpty) {
+      await t.tap(find.byKey(const ValueKey('lane-running')));
+      await t.pumpAndSettle();
+    }
+    expect(find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('맡은 쪽 도우미 · 시작 ')), findsOneWidget);
+  });
+
   testWidgets('one line opens the list in place, the owed answer first, and closes it again', (t) async {
     final hub = HandoffHub()
       ..fillChat(20)
