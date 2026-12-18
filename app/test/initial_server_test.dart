@@ -42,7 +42,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('hub-address')), 'http://example.org');
     await tester.tap(find.text('연결하기'));
     await tester.pumpAndSettle();
-    expect(find.text('허브를 설치할 때 나온 주소를 그대로 넣어 주세요.'), findsOneWidget);
+    expect(find.text('허브 이름(…ts.net)이나 설치할 때 나온 주소를 넣어 주세요.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     app.dispose();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
