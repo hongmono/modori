@@ -18,15 +18,15 @@ class ServerVersion {
   bool get busy => const {'downloading', 'verifying', 'draining', 'restarting', 'reconnecting'}.contains(phase);
   bool get available => latest != null && !busy;
   bool get notify => available || busy;
-  String get title => current == null ? '서버 버전' : '서버 $current';
+  String get title => current == null ? '허브 버전' : '허브 $current';
   String get subtitle => switch (phase) {
-    'loading' => '서버 정보를 확인하고 있어요',
-    'unsupported' => '이 서버는 앱에서 업데이트할 수 없어요',
+    'loading' => '허브 정보를 확인하고 있어요',
+    'unsupported' => '이 허브는 앱에서 업데이트할 수 없어요',
     'unavailable' => '새 버전을 확인하지 못했어요',
     'downloading' => '$target 다운로드 중',
     'verifying' => '서명과 파일 확인 중',
     'draining' => '메시지 저장과 진행 중인 작업을 기다리고 있어요',
-    'restarting' => '서버를 다시 시작하고 있어요',
+    'restarting' => '허브를 다시 시작하고 있어요',
     'reconnecting' => '다시 연결한 뒤 결과를 확인할게요',
     'rolledBack' => '새 버전이 응답하지 않아 이전 버전으로 복구했어요',
     'failed' => '업데이트를 마치지 못했어요. 현재 버전을 유지해요',
@@ -103,8 +103,8 @@ class ServerUpdateTile extends ConsumerWidget {
       final ok = await openDialog<bool>(
         context: context,
         builder: (ctx) => ModoriDialog(
-          title: Text('서버를 ${info.latest} 버전으로 업데이트할까요?'),
-          content: Text('$server\n\n연결된 모든 기기에서 잠시 연결이 끊겨요. 서버가 응답하지 않으면 이전 버전으로 돌아가요.'),
+          title: Text('허브를 ${info.latest} 버전으로 업데이트할까요?'),
+          content: Text('$server\n\n연결된 모든 기기에서 잠시 연결이 끊겨요. 허브가 응답하지 않으면 이전 버전으로 돌아가요.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('업데이트 시작')),
@@ -133,7 +133,7 @@ class ServerUpdateTile extends ConsumerWidget {
           if (info.available)
             TextButton(onPressed: confirm, child: const Text('업데이트'))
           else if (!info.busy && info.phase != 'loading' && info.phase != 'unsupported')
-            IconButton(tooltip: '서버 버전 확인', onPressed: () => controller.check(), icon: const Icon(Icons.refresh)),
+            IconButton(tooltip: '허브 버전 확인', onPressed: () => controller.check(), icon: const Icon(Icons.refresh)),
         ],
       ),
     );

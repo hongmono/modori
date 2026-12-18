@@ -22,6 +22,7 @@ WorkSession work(
   bool stale = false,
   bool own = false,
   WorkOrigin? origin,
+  bool turn = true,
 }) => WorkSession(
   id: id,
   title: '일 $id',
@@ -30,7 +31,9 @@ WorkSession work(
   model: null,
   source: source,
   waitingOn: waitingOn,
-  startedAt: fixedNow.subtract(const Duration(hours: 2)),
+  // The session is days old. Its last turn began two hours ago.
+  startedAt: fixedNow.subtract(const Duration(days: 2, hours: 22)),
+  turnStartedAt: turn ? fixedNow.subtract(const Duration(hours: 2)) : null,
   updatedAt: fixedNow.subtract(Duration(minutes: minutes)),
   progressAt: fixedNow.subtract(Duration(minutes: minutes)),
   state: state,
@@ -123,6 +126,18 @@ void main() {
     expect((row.line, row.ago(fixedNow)), ('코덱스 · 일하는 중', '2시간 0분째'));
     final quiet = work('b', SessionState.working, progress: '', stale: true);
     expect((quiet.line, quiet.ago(fixedNow)), ('확인 못 함 · 코덱스', '마지막 확인 5분 전'));
+  });
+
+  test('the time is that of the turn, never of the whole session', () {
+    // Without its turn only the last news is known, not the age of the session.
+    final unknown = work('a', SessionState.working, progress: '', turn: false);
+    expect(unknown.ago(fixedNow), '5분 전');
+    expect(BoardItem(null, unknown).ongoing(fixedNow), '5분 전');
+    final running = work('b', SessionState.working, progress: '');
+    expect(BoardItem(null, running).ongoing(fixedNow), '2시간 0분째');
+    // A finished turn says how long it took.
+    final done = work('c', SessionState.done, minutes: 30);
+    expect(BoardItem(null, done).elapsed(fixedNow), '1시간 30분');
   });
 
   testWidgets('a row opens its detail, and back leads to the open list', (t) async {

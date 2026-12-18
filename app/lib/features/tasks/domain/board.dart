@@ -50,19 +50,22 @@ class BoardItem {
         ...?session?.requests.map((r) => r.text),
       ].any((text) => text?.toLowerCase().contains(query) ?? false);
 
+  /// How long this turn took or takes. A session can take many turns, so its own
+  /// start is never used. Without the turn only the last news is known.
   String elapsed(DateTime now) {
-    final start = session?.startedAt ?? updated;
-    if (start == null) return '기록 없음';
-    final end = lane == Lane.done && session != null ? updated! : now;
-    final value = span(end.difference(start));
-    return session == null && value != '방금' ? '$value 전' : value;
+    final turn = session?.turnStartedAt;
+    if (turn == null) {
+      if (updated == null) return '기록 없음';
+      final value = span(now.difference(updated!));
+      return value == '방금' ? value : '$value 전';
+    }
+    return span((lane == Lane.done ? updated! : now).difference(turn));
   }
 
-  /// For work in progress. Only a session knows when it started; a plain task
-  /// only has its last activity.
+  /// For work in progress. Only a turn has a start; anything else has its last news.
   String ongoing(DateTime now) {
     final value = elapsed(now);
-    if (session == null || updated == null) return value;
+    if (session?.turnStartedAt == null) return value;
     return value == '방금' ? '방금 시작' : '$value째';
   }
 }
@@ -100,9 +103,10 @@ extension SessionWords on WorkSession {
   /// Old news never looks like new news: what could not be checked says so.
   String ago(DateTime now) {
     if (stale) return '마지막 확인 ${relative(progressAt ?? updatedAt, now)}';
-    if (doing != _running) return relative(updatedAt, now);
-    // Nobody said what it does, so only how long it runs is known.
-    final value = span(now.difference(startedAt));
+    final turn = turnStartedAt;
+    if (doing != _running || turn == null) return relative(updatedAt, now);
+    // Nobody said what it does, so only how long this turn runs is known.
+    final value = span(now.difference(turn));
     return value == '방금' ? '방금 시작' : '$value째';
   }
 

@@ -7,6 +7,7 @@ import 'package:modori/core/generated/api.dart' show Store;
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/runtime.dart';
+import 'package:modori/features/settings/presentation/connect_hub.dart';
 import 'package:modori/main.dart';
 
 import 'support/fake_hub.dart';
@@ -21,11 +22,11 @@ void main() {
     addTearDown(app.dispose);
     expect(app.serverUrl, isEmpty);
     await app.refresh();
-    expect(app.error, '설정에서 설치할 때 받은 허브 주소를 입력해 주세요.');
+    expect(app.error, '허브를 설치할 때 나온 주소를 넣어 주세요.');
     expect(app.dashboard, isNull);
   });
 
-  testWidgets('a phone without an address leads to the field for it', (tester) async {
+  testWidgets('a phone without an address opens the same first screen as a computer', (tester) async {
     setSize(tester, const Size(390, 844));
     const defined = String.fromEnvironment('MODORI_DEFAULT_SERVER', defaultValue: AppState.defaultServer);
     final seed = jsonEncode({if (defined.isNotEmpty) 'serverUrl': ''});
@@ -34,11 +35,14 @@ void main() {
     );
     await tester.pumpWidget(ModoriApp(state: app!));
     await tester.pumpAndSettle();
-    expect(find.text('허브 주소 넣고 시작하기'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('enter-hub-address')));
+    expect(app.setup.value, isTrue);
+    expect(find.byType(ConnectHub), findsOneWidget);
+    expect(find.text('허브에 연결'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hub-address')).hitTestable(), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('hub-address')), 'http://example.org');
+    await tester.tap(find.text('연결하기'));
     await tester.pumpAndSettle();
-    // At the top, without searching or scrolling.
-    expect(find.byKey(const ValueKey('server-url')).hitTestable(), findsOneWidget);
+    expect(find.text('허브를 설치할 때 나온 주소를 그대로 넣어 주세요.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     app.dispose();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

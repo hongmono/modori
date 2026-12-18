@@ -296,7 +296,7 @@ class _Card extends StatelessWidget {
                       Tooltip(
                         message: row == null
                             ? (item.updated == null ? '실행 기록 없음' : '갱신 ${kstStamp(item.updated!)} KST')
-                            : '시작 ${kstStamp(row.startedAt)} · 갱신 ${kstStamp(row.updatedAt)} KST',
+                            : [if (row.turnStartedAt case final turn?) '시작 ${kstStamp(turn)}', '갱신 ${kstStamp(row.updatedAt)} KST'].join(' · '),
                         child: Text(row?.ago(now) ?? item.elapsed(now), style: muted),
                       ),
                       if (row != null && item.task != null)

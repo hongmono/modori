@@ -154,7 +154,7 @@ class _Block extends StatelessWidget {
       final error = await s.boards.writeSpace(space, 'actions', {'widgetId': w['id'], 'value': ?value});
       if (!context.mounted) return;
       if (error != null || w['type'] == 'button' || w['type'] == 'form') {
-        showNotice(context, error ?? '${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.');
+        showNotice(context, error ?? '${context.assistant.name}에게 요청했어요.');
       }
     }
 
@@ -310,7 +310,7 @@ class _Block extends StatelessWidget {
                           });
                         } else {
                           if (!note) {
-                            showNotice(context, '${context.assistant.name}에게 요청했어요. 승인 후 진행돼요.');
+                            showNotice(context, '${context.assistant.name}에게 요청했어요.');
                           }
                           Navigator.pop(context);
                         }

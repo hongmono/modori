@@ -29,6 +29,10 @@ fn short(text: &str, max: usize) -> String {
 fn finished(row: &V) -> bool {
     row["state"] == "done"
 }
+/// A turn runs from the instruction until the work rests again.
+fn busy(state: &V) -> bool {
+    matches!(s(state), "working" | "waiting")
+}
 /// What the owner has to look at. Work that stopped leaves by itself after a day,
 /// like work that is done.
 fn needs_owner(row: &V, now: i64) -> bool {
@@ -93,7 +97,7 @@ impl Store {
                 };
                 json!({"id":format!("own:{}", s(&r["room"])),"title":title,"state":"working","own":true,
                     "source":self.c.profile.name,"progress":r["status"],"progressAt":seen,"sessionTitle":null,
-                    "steps":[],"requests":[],"startedAt":started,"updatedAt":seen,"link":null,
+                    "steps":[],"requests":[],"startedAt":started.clone(),"turnStartedAt":started,"updatedAt":seen,"link":null,
                     "origin":event.get("id").unwrap_or(&event["messageId"])})
             })
             .collect())
@@ -151,8 +155,14 @@ impl Store {
     pub(super) fn file_sessions(&self) -> Result<V> {
         let mut rows = self.all_work()?;
         rows.extend(self.own_work()?);
+        let seen = self.state("work")?;
         for row in &mut rows {
-            self.resolve_origin(row)?
+            self.resolve_origin(row)?;
+            // What the hub saw begin when the writer does not say.
+            let turn = &seen[s(&row["id"])]["turn"];
+            if row["turnStartedAt"].is_null() && turn.is_string() {
+                row["turnStartedAt"] = turn.clone()
+            }
         }
         let (_, gone, _) = self.read_sessions();
         Ok(
@@ -247,10 +257,27 @@ impl Store {
             if moved && !first && needs_owner(row, now) {
                 news.push(announcement(row))
             }
-            seen.insert(
-                s(&row["id"]).to_owned(),
-                json!({"state":row["state"],"look":look}),
-            );
+            // Only the start of a turn the hub watched is known. Work that was
+            // already busy before the list was read has none.
+            let turn =
+                if !row["turnStartedAt"].is_null() || !busy(&row["state"]) || busy(&old["state"]) {
+                    old["turn"].clone()
+                } else if old.is_null() {
+                    // New work began with its session, if that was just now.
+                    let at = millis(&row["startedAt"]);
+                    if first || now - at > 600_000 {
+                        V::Null
+                    } else {
+                        stamp(at)
+                    }
+                } else {
+                    stamp(now)
+                };
+            let mut memo = json!({"state":row["state"],"look":look});
+            if turn.is_string() {
+                memo["turn"] = turn
+            }
+            seen.insert(s(&row["id"]).to_owned(), memo);
         }
         // A reader can miss a session once. It is the same work when it comes back.
         seen.retain(|id, old| {

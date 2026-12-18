@@ -176,7 +176,7 @@ impl Room {
             if std::mem::replace(&mut self.told, true) {
                 return self.ledger.finish(seq);
             }
-            let text = "일하던 중에 서버가 다시 시작됐어요. 같은 일을 두 번 하지 않도록 멈췄어요. 어디까지 됐는지 확인한 뒤 다시 말씀해 주세요.";
+            let text = "일하던 중에 허브가 다시 시작됐어요. 같은 일을 두 번 하지 않도록 멈췄어요. 어디까지 됐는지 확인한 뒤 다시 말씀해 주세요.";
             if engine::post(&self.h, &self.name, text.into())
                 .await
                 .is_err()
@@ -262,7 +262,7 @@ impl Room {
             if !std::mem::replace(&mut reported, true) {
                 let name = adapter.as_ref().map_or("AI", |a| a.name());
                 let text = format!(
-                    "{name}을(를) 실행하지 못했어요. 서버 컴퓨터에 설치되어 있는지 확인해 주세요. 실행할 수 있게 되면 이 요청을 이어서 처리해요."
+                    "{name}을(를) 실행하지 못했어요. 허브를 설치한 컴퓨터에 깔려 있는지 확인해 주세요. 실행할 수 있게 되면 이 요청을 이어서 처리해요."
                 );
                 let _ = engine::post(&self.h, &self.name, text).await;
             }

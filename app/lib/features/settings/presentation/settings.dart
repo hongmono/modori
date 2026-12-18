@@ -134,7 +134,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     setState(() => _probe = '확인 중');
     final url = hubOrigin(_url!.text);
     if (url == null) {
-      setState(() => _probe = 'HTTPS · ts.net 주소 필요');
+      setState(() => _probe = '주소를 확인해 주세요');
       return;
     }
     try {
@@ -508,12 +508,12 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       (
         '허브 연결',
         [
-          if (s.repository is ServerUpdates) (label: '서버 버전 업데이트 허브', row: const ServerUpdateTile()),
+          if (s.repository is ServerUpdates) (label: '허브 버전 업데이트', row: const ServerUpdateTile()),
           (
-            label: '허브 서버 주소',
+            label: '허브 주소',
             row: _Row(
               icon: Symbols.dns,
-              label: '허브 서버 주소',
+              label: '허브 주소',
               below: TextField(
                 key: const ValueKey('server-url'),
                 controller: _url,

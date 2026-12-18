@@ -138,7 +138,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(state.updates.update, isA<UpdateFailed>());
-      expect(find.textContaining('SHA-256 불일치'), findsOneWidget);
+      expect(find.textContaining('받은 파일이 올린 파일과 달라요'), findsOneWidget);
       expect(dir.listSync(), isEmpty);
       expect(await tester.runAsync(state.updates.installUpdate), isFalse);
     });

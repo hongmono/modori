@@ -66,14 +66,14 @@ void main() {
     await pumpApp(tester, const Size(410, 920));
     await openSettings(tester);
     expect(find.text('화면 모드'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '서버 주소');
+    await tester.enterText(find.byKey(const ValueKey('settings-search')), '주소');
     await tester.pumpAndSettle();
-    expect(find.text('허브 서버 주소'), findsOneWidget);
+    expect(find.text('허브 주소'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('settings-search')), '다크');
     await tester.pumpAndSettle();
     expect(find.text('화면 모드'), findsOneWidget);
-    expect(find.text('허브 서버 주소'), findsNothing);
+    expect(find.text('허브 주소'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
