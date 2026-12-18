@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sign, notarize and staple the official Mac app, then pack it as the release file.
-# usage: scripts/release/sign-mac-app.sh UNSIGNED.zip OUTPUT.zip
+# usage: scripts/release/sign-mac-app.sh UNSIGNED.zip OUTPUT.zip [OUTPUT.dmg]
+# The zip feeds the in-app update; the disk image is what people download.
 # The app has no provisioning profile, so it uses plain notifications.
 set -euo pipefail
 umask 077
@@ -29,3 +30,6 @@ xcrun stapler validate "$app"
 spctl --assess --type execute "$app"
 ditto -c -k --keepParent "$app" "$output"
 echo "$output"
+if [[ $# -ge 3 ]]; then
+  scripts/release/mac-dmg.sh "$app" "$3"
+fi

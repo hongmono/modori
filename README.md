@@ -38,7 +38,7 @@ curl -fsSL https://github.com/hongmono/modori/releases/latest/download/install.s
 iex ([Net.WebClient]::new().DownloadString('https://github.com/hongmono/modori/releases/latest/download/install.ps1'))
 ```
 
-앱은 [릴리스 페이지](https://github.com/hongmono/modori/releases/latest)에 있습니다. Android는 `modori.apk`, Mac은 `modori-macos.zip`입니다. 준비물, 확인한 범위와 문제 해결은 [설치 안내](docs/설치.md)에 있습니다.
+앱은 [릴리스 페이지](https://github.com/hongmono/modori/releases/latest)에 있습니다. Android는 `modori.apk`, Mac은 `modori-macos.dmg`입니다([바로 받기](https://github.com/hongmono/modori/releases/latest/download/modori-macos.dmg)). 준비물, 확인한 범위와 문제 해결은 [설치 안내](docs/설치.md)에 있습니다.
 
 소스에서 설치하려면 [Rust](https://rustup.rs)와 C 빌드 도구를 준비한 뒤 저장소 루트에서 실행합니다.
 

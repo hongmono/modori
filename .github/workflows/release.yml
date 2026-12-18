@@ -275,7 +275,7 @@ jobs:
           NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
-        run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip"'
+        run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip" "$REL/modori-macos.dmg"'
       - name: Build and sign the iPhone app
         run: |
           # A second official source: the iPhone build writes into its folder.
@@ -403,7 +403,7 @@ jobs:
           cd "$official"
           # The draft must still hold exactly the files that were signed and tested.
           python3 scripts/public-release.py publish "$TAG" "$RUNNER_TEMP/release"
-          for f in install.sh hub-update.json release.json release-macos.json; do
+          for f in install.sh hub-update.json release.json release-macos.json modori-macos.dmg; do
             for _ in 1 2 3 4 5 6 7 8 9 10; do
               code=$(curl -sL -o /dev/null -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$f")
               [[ "$code" = 200 ]] && break

@@ -189,10 +189,11 @@ def main(base):
         subprocess.run(["sh", "scripts/package-kit.sh", f"https://github.com/{NEW}/releases/download/v{version}"], cwd=source, check=True, stdout=subprocess.DEVNULL)
         subprocess.run([sys.executable, "-B", "scripts/sign-hub-update.py", f"v{version}", folder], cwd=source, check=True,
                        env={**os.environ, "MODORI_HUB_SIGNING_KEY": str(base / "key.pem")})
-        for name in ("modori.apk", "modori-macos.zip", *tool.DESKTOP.values()):
+        for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg", *tool.DESKTOP.values()):
             (folder / name).write_bytes(f"{name} {version}".encode())
         # Reading a signed APK and a notarized app needs real ones.
         tool.PACKAGES = {name: (package, lambda path: (version, 7)) for name, (package, _) in tool.PACKAGES.items()}
+        tool.disk_image = lambda path: (version, 7)
         tool.prepare("v" + version, folder)
 
         def run(*args, **_):

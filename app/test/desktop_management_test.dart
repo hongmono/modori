@@ -213,6 +213,16 @@ void main() {
     }
     expect(hubOrigin('https://h.ts.net:9000/'), 'https://h.ts.net:9000');
   });
+
+  test('a bare hub name connects on the default port', () {
+    expect(hubOrigin('modori.tail1234.ts.net'), 'https://modori.tail1234.ts.net:17862');
+    expect(hubOrigin('  Modori.Tail1234.ts.net/ '), 'https://modori.tail1234.ts.net:17862');
+    expect(hubOrigin('modori.tail1234.ts.net:9000'), 'https://modori.tail1234.ts.net:9000');
+    expect(hubOrigin('https://modori.tail1234.ts.net'), 'https://modori.tail1234.ts.net');
+    for (final bad in ['', 'modori', 'modori.example.org', 'modori.ts.net/x', 'u@modori.ts.net']) {
+      expect(hubOrigin(bad), isNull);
+    }
+  });
   testWidgets('desktop uses a standalone server and preserves a former local connection', (tester) async {
     setSize(tester, const Size(410, 650));
     final prefs = await tester.runAsync(() async => PreferencesStore.load(await Store.open(path: ':memory:', legacy: '{}')));

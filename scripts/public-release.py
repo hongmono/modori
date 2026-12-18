@@ -27,7 +27,7 @@ BRAND = json.loads((ROOT / "branding.json").read_text(encoding="utf8"))
 SLUG = BRAND["slug"]
 BINARIES = [f"{SLUG}-{target}" for target in ("macos-arm64", "macos-x64", "linux-arm64", "linux-x64", "windows-x64.exe")]
 HUB = [*BINARIES, "install.sh", "install.ps1", "SHA256SUMS", "SHA256SUMS.sig", "hub-update.json"]
-APPS = ["modori.apk", "release.json", "modori-macos.zip", "release-macos.json"]
+APPS = ["modori.apk", "release.json", "modori-macos.zip", "release-macos.json", "modori-macos.dmg"]
 DESKTOP = {"linux": "modori-linux-x64.tar.gz", "windows": "modori-windows-x64.zip"}
 
 
@@ -81,6 +81,22 @@ def mac(package):
 PACKAGES = {"release.json": ("modori.apk", android), "release-macos.json": ("modori-macos.zip", mac)}
 
 
+def disk_image(image):
+    """Versions of the app in the notarized disk image people download. The in-app update keeps the zip."""
+    run("codesign", "--verify", "--strict", image)
+    run("xcrun", "stapler", "validate", image)
+    with tempfile.TemporaryDirectory() as folder:
+        run("hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", folder, image)
+        try:
+            apps = list(Path(folder).glob("*.app"))
+            need(len(apps) == 1, f"{image.name} must hold one app")
+            with tempfile.TemporaryDirectory() as packed:
+                run("ditto", "-c", "-k", "--keepParent", apps[0], Path(packed) / "app.zip")
+                return mac(Path(packed) / "app.zip")
+        finally:
+            run("hdiutil", "detach", folder, "-quiet")
+
+
 def repository():
     need(BRAND["appReleases"] and BRAND["appReleases"] == BRAND["hubReleases"],
          "appReleases and hubReleases in branding.json must name the same repository")
@@ -115,6 +131,7 @@ def check(tag, folder, without=()):
         listed = json.loads((folder / name).read_text(encoding="utf8"))
         need((listed["versionName"], listed["versionCode"]) == read(folder / package) and listed["versionName"] == version
              and listed["sha256"] == sha256(folder / package), f"{name} does not describe {package}")
+    need(disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
     # Installed hubs trust only this key, whatever the release page says.
     hashes = {name: sha256(folder / name) for name in [*BINARIES, "install.sh", "install.ps1"]}
     sums = (folder / "SHA256SUMS").read_text(encoding="utf8").splitlines()

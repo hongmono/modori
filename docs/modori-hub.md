@@ -137,6 +137,7 @@ python3 scripts/app-fixtures.py target/debug/modori
 | 허브 업데이트 | `hub-update.json`, 플랫폼별 허브 5개 |
 | Android 앱 업데이트 | `release.json`, `modori.apk` |
 | Mac 앱 업데이트 | `release-macos.json`, `modori-macos.zip` |
+| Mac 앱 첫 설치 | `modori-macos.dmg` |
 | 사람 | `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
 
 `scripts/public-release.py`가 이 순서를 지킵니다.

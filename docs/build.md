@@ -83,7 +83,7 @@ keyPassword=...
 | 기기 | 파일 |
 |---|---|
 | Android | `release.json`, `modori.apk` |
-| macOS | `release-macos.json`, `modori-macos.zip` |
+| macOS | `release-macos.json`, `modori-macos.zip` (사람이 받는 파일은 `modori-macos.dmg`) |
 
 ```json
 {"versionCode": 12, "versionName": "1.2.0", "sha256": "설치 파일의 SHA-256", "notes": "바뀐 점"}
@@ -113,7 +113,7 @@ MODORI_HUB_SIGNING_KEY=~/hub-signing.pem python3 scripts/sign-hub-update.py v1.2
 
 앱과 허브를 같은 저장소의 같은 릴리스에 올립니다. `appReleases`와 `hubReleases`에 같은 저장소를 넣습니다. 모두 최신 릴리스를 읽으므로 **빠진 파일이 있는 릴리스를 최신으로 공개하면 업데이트가 끊깁니다.** 아래 명령은 파일이 모두 있을 때만 공개합니다.
 
-서명한 `modori.apk`, 공증한 `modori-macos.zip`, `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`을 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
+서명한 `modori.apk`, 공증한 `modori-macos.zip`과 `modori-macos.dmg`, `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`을 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
 
 ```sh
 python3 scripts/public-release.py prepare v1.2.0 dist/<slug>
