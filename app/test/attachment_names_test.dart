@@ -17,7 +17,7 @@ void main() {
       expect(
         fileLabels([
           _file('a', '01-launch.png', 'image/png'),
-          _file('b', '/Users/me/Downloads/very/long/path/스크린샷 2026-12-18 오후 3.14.15.JPG', 'image/jpeg'),
+          _file('b', '/home/me/Downloads/very/long/path/스크린샷 2026-12-18 오후 3.14.15.JPG', 'image/jpeg'),
           _file('c', '제안서 최종_v3.pdf', 'application/pdf'),
           _file('d', 'screen-recording.mov', 'video/quicktime'),
           _file('e', '회의.m4a', 'audio/mp4'),

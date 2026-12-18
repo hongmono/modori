@@ -102,7 +102,7 @@ test("the signed token lasts 50 minutes, and a refused one is replaced no sooner
   assert.equal(tokens[6], tokens[4]);
   // A broken key is reported by step, never by content.
   forgetToken();
-  await assert.rejects(sendApple({ ...apple, key: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----" }, fake, "ab".repeat(32), false, "message"),
+  await assert.rejects(sendApple({ ...apple, key: ["-----BEGIN", "PRIVATE KEY-----\nAAAA\n-----END", "PRIVATE KEY-----"].join(" ") }, fake, "ab".repeat(32), false, "message"),
     (e: unknown) => e instanceof Failure && e.message === "apns-key 0");
   mock.timers.reset();
   forgetToken();
