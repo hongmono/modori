@@ -35,7 +35,7 @@ python3 scripts/branding.py
 | `color`, `notificationColor` | 대표 색 |
 | `defaultHubUrl` | 앱에 미리 넣을 허브 주소. 비우면 첫 화면에서 물어봅니다 |
 | `appReleases`, `hubReleases`, `hubUpdateKey` | [업데이트 주소](#업데이트-주소) |
-| `pushRelay` | 앱이 꺼진 폰을 깨울 [내 릴레이](../relay/README.md#내-릴레이-올리기)의 `https` 주소. 앱과 허브를 같은 값으로 빌드합니다. Android 앱에는 그 릴레이와 같은 Firebase 프로젝트의 `app/android/app/google-services.json`도 필요합니다. 비우면 앱을 열어 둔 동안에만 새 소식을 받습니다 |
+| `pushRelay` | 앱이 꺼진 폰을 깨울 [내 릴레이](../relay/README.md#내-릴레이-올리기)의 `https` 주소. 앱과 허브를 같은 값으로 빌드합니다. Android 앱에는 그 릴레이와 같은 Firebase 프로젝트의 `app/android/app/google-services.json`도 필요합니다. iOS 앱은 그 릴레이의 APNs 키와 같은 팀으로 서명합니다. 비우면 앱을 열어 둔 동안에만 새 소식을 받고, iOS에서는 알림 설정이 나오지 않습니다 |
 | `privacyUrl` | 설정의 "개인정보 안내"가 브라우저로 여는 `https` 주소. 내 릴레이를 운영한다면 본인의 안내를 적습니다. 비우면 줄이 나오지 않습니다 |
 | `sponsorUrl` | 설정의 "개발자 후원하기"가 브라우저로 여는 `https` 주소. 비우면 줄이 나오지 않습니다. iOS에서는 값이 있어도 나오지 않습니다 |
 
@@ -56,6 +56,8 @@ flutter build windows --release --split-debug-info=build/symbols
 macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
 
 iOS는 Xcode와 Apple 개발자 계정이 필요합니다. 처음에는 `PLATFORM_NAME=iphoneos sh scripts/build-ios-core.sh`로 코어를 먼저 빌드합니다(시뮬레이터는 `iphonesimulator`). `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
+
+iOS 앱에는 알림 서비스 확장(`<bundleId>.NotificationService`)이 들어 있습니다. 릴레이가 깨우면 이 확장이 Tailscale 안에서 허브에 새 메시지를 물어 알림 글을 채우고, 닿지 않으면 "새 소식이 있어요"를 그대로 보여 줍니다. 앱과 확장은 Keychain 그룹 `<팀 ID>.<bundleId>.shared`로 허브 주소와 설정을 나눕니다. 앱 ID에는 Push Notifications를 켜고, App Group은 쓰지 않습니다. Debug 빌드는 APNs 개발 환경, Release 빌드는 운영 환경을 씁니다. 명령줄 Release 빌드는 앱과 확장의 프로필 이름을 `MODORI_IOS_PROFILE`, `MODORI_IOS_EXTENSION_PROFILE`로 넘깁니다(`app/ios/Flutter/Release.xcconfig`, `app/ios/NotificationService/Release.xcconfig`). 같은 이름의 명령줄 `PROVISIONING_PROFILE_SPECIFIER`는 Swift 패키지가 거부하므로 쓰지 않습니다.
 
 ### Android 서명
 
