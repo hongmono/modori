@@ -249,7 +249,9 @@
 			files = ();
 			inputPaths = ();
 			name = "Build Rust core";
-			outputPaths = ();
+			outputPaths = (
+				"$(SRCROOT)/../../target/$(MODORI_TARGET)/release/libmodori_core.a",
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/../../scripts/build-ios-core.sh\"";
