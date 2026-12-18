@@ -46,7 +46,8 @@ void main() {
     expect(s.chat.attachments.single.name, '제안서.pdf');
     expect(s.chat.draft, isEmpty);
     expect(find.byType(InputChip), findsOneWidget);
-    final link = find.descendant(of: draft, matching: find.text('제안서.pdf'));
+    // The chat shows kind and number. The stored name stays for opening.
+    final link = find.descendant(of: draft, matching: find.text('file1.pdf'));
     expect(link, findsOneWidget);
     await tester.tap(link);
     await tester.pumpAndSettle();
@@ -82,23 +83,23 @@ void main() {
     expect(field.controller!.text, '사진\uFFFC');
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(find.byType(DraftPhoto)).dy, lessThan(tester.getTopLeft(draft).dy));
-    await tester.tap(find.descendant(of: draft, matching: find.text('홈.png')));
+    await tester.tap(find.descendant(of: draft, matching: find.text('image1.png')));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: draft, matching: find.text('홈.png')));
+    await tester.tap(find.descendant(of: draft, matching: find.text('image1.png')));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsNothing);
     expect(s.chat.attachments, hasLength(1));
-    await tester.tap(find.byTooltip('홈.png 빼기'));
+    await tester.tap(find.byTooltip('image1.png 빼기'));
     await tester.pumpAndSettle();
     expect(s.chat.attachments, isEmpty);
     expect(field.controller!.text, '사진');
-    expect(find.text('홈.png'), findsNothing);
+    expect(find.text('image1.png'), findsNothing);
   });
 
   for (final size in const [Size(475, 709), Size(342, 466), Size(880, 900)]) {

@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:modori/features/chat/domain/attachment_names.dart';
 part 'conversations.freezed.dart';
 part 'conversations.g.dart';
 
@@ -105,7 +106,7 @@ abstract class ChatMessage with _$ChatMessage {
   }) = _ChatMessage;
   factory ChatMessage.fromJson(Map<String, dynamic> json) => _$ChatMessageFromJson(json);
   bool get mine => author == 'owner';
-  String get preview => text.isNotEmpty ? text : files.firstOrNull?['filename'] ?? '첨부 파일';
+  String get preview => text.isNotEmpty ? text : fileLabels(files).firstOrNull ?? '첨부 파일';
 }
 
 typedef MessagePage = ({List<ChatMessage> messages, int? more});

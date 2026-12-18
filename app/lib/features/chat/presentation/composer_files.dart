@@ -10,6 +10,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/domain/attachment_names.dart';
 import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
@@ -88,13 +89,56 @@ Future<List<PlatformFile>> pastedFiles(int remaining, KeyboardInsertedContent? c
   return [for (final row in rows ?? []) LocalAttachment(XFile(row['path'] as String), row['name'] as String)];
 }
 
-Future<void> previewDraft(BuildContext context, PlatformFile file) async {
+/// Pasted text longer than this goes out as a .txt file instead of the draft.
+const longPasteLimit = 4000;
+
+/// The text one edit inserted, when it is longer than [longPasteLimit].
+/// Typing adds a few characters at a time, so it never qualifies.
+String? longInsertion(TextEditingValue old, TextEditingValue next, {int limit = longPasteLimit}) {
+  final a = old.text, b = next.text;
+  if (b.length - limit <= 0) return null;
+  final shorter = a.length < b.length ? a.length : b.length;
+  var start = 0;
+  while (start < shorter && a.codeUnitAt(start) == b.codeUnitAt(start)) {
+    start++;
+  }
+  var end = 0;
+  while (end < shorter - start && a.codeUnitAt(a.length - 1 - end) == b.codeUnitAt(b.length - 1 - end)) {
+    end++;
+  }
+  // Keep a surrogate pair whole.
+  if (start > 0 && start < b.length && _lowSurrogate(b.codeUnitAt(start))) start--;
+  if (end > 0 && _lowSurrogate(b.codeUnitAt(b.length - end))) end--;
+  if (b.length - start - end <= limit) return null;
+  return b.substring(start, b.length - end).replaceAll(LinkedDraft.marker, '');
+}
+
+bool _lowSurrogate(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
+
+/// Writes long pasted text to a private temporary file for the tray.
+Future<PlatformFile> pastedText(String text, Iterable<PlatformFile> attached) async {
+  final names = {for (final file in attached) file.name};
+  var name = '붙여넣은 글.txt';
+  for (var i = 2; names.contains(name); i++) {
+    name = '붙여넣은 글 $i.txt';
+  }
+  final dir = await Directory.systemTemp.createTemp('attachment-');
+  final file = File('${dir.path}${Platform.pathSeparator}$name');
+  await file.writeAsString(text, flush: true);
+  return LocalAttachment(XFile(file.path), name);
+}
+
+/// Draft attachments as chat shows them, like image1.png, in tray order.
+List<String> draftLabels(List<PlatformFile> files) => attachmentLabels([for (final file in files) (name: file.name, type: null)]);
+
+Future<void> previewDraft(BuildContext context, PlatformFile file, {String? label}) async {
+  final shown = label ?? file.name;
   if (file.path != null && RegExp(r'\.(mp4|webm|m4v|mov|mkv)$', caseSensitive: false).hasMatch(file.name)) {
     return showVideo(context, Uri.file(file.path!), local: true);
   }
   if (draftPhoto(file) == null) {
     try {
-      await openExternalFile(context, file.name, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
+      await openExternalFile(context, shown, () => composerChannel.invokeMethod<void>('open', {'path': file.path, 'name': file.name}));
     } catch (_) {
       if (context.mounted) showNotice(context, '이 파일을 열 수 없어요.');
     }
@@ -109,7 +153,7 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
             middle: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
-                file.name,
+                shown,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
@@ -121,7 +165,9 @@ Future<void> previewDraft(BuildContext context, PlatformFile file) async {
             child: ZoomPhoto(
               FileImage(File(file.path!)),
               thumbnail: draftPhoto(file),
-              error: const Center(child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white))),
+              error: const Center(
+                child: Text('사진을 열 수 없어요.', style: TextStyle(color: Colors.white)),
+              ),
             ),
           ),
         ],
@@ -232,9 +278,10 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
     }
 
     var start = 0;
+    final labels = draftLabels(_files);
     for (final (i, match) in marker.allMatches(text).indexed) {
       words(start, match.start);
-      final file = _files[i];
+      final file = _files[i], label = labels[i];
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
@@ -244,11 +291,11 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
               link: true,
               child: Builder(
                 builder: (link) => GestureDetector(
-                  onTap: () => previewDraft(link, file),
+                  onTap: () => previewDraft(link, file, label: label),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 172),
                     child: Text(
-                      file.name,
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: style?.copyWith(color: context.palette.link, decoration: TextDecoration.underline),

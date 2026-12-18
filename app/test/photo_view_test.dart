@@ -409,17 +409,17 @@ void main() {
     }
   });
 
-  for (final (name, type) in [('영상.mp4', 'video/mp4'), ('메모.txt', 'text/plain')]) {
+  for (final (name, label, type) in [('영상.mp4', 'video1.mp4', 'video/mp4'), ('메모.txt', 'file1.txt', 'text/plain')]) {
     photos('escape closes $name', (tester) async {
       png = Uint8List.fromList('첫 줄'.codeUnits.map((c) => c & 127).toList());
       await chat(tester, files: [{'id': 'file', 'filename': name, 'size': 900, 'contentType': type}]);
-      await tester.tap(find.text(name));
+      await tester.tap(find.text(label));
       await load(tester);
       expect(find.byType(EscapeCloses), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(EscapeCloses), findsNothing);
-      expect(find.text(name), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
     });
   }
 

@@ -32,6 +32,7 @@ import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/command_bar.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
+import 'package:modori/features/chat/presentation/keyboard_swipe.dart';
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
@@ -104,6 +105,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final docs = <FileOrigin>[];
     final files = <Json>[];
     final tray = bubbleBounds(_surface, _tray);
+    final labels = draftLabels(s.chat.attachments);
     for (final (i, file) in s.chat.attachments.indexed) {
       final image = draftPhoto(file);
       final bounds = bubbleBounds(_surface, _previews[i]);
@@ -113,7 +115,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         final x = from.left.clamp(tray!.left, tray.right - tray.height);
         photos.add((image: image, from: Rect.fromLTWH(x, tray.top, tray.height, tray.height)));
       } else {
-        docs.add((name: file.name, from: from, target: GlobalKey()));
+        docs.add((name: labels[i], from: from, target: GlobalKey()));
       }
       files.add({
         'filename': file.name,
@@ -149,7 +151,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final composer = bubbleBounds(_surface, _composer);
     _flight = BubbleFlight(
       from: from,
-      label: text.isEmpty ? s.chat.attachments.first.name : text,
+      label: text.isEmpty ? draftLabels(s.chat.attachments).first : text,
       draft: draft,
       previous: anchor is RenderBox && before != null ? (box: anchor, top: before.top) : null,
       wrapWidth: composer == null ? null : (composer.width - ownerIndent - ownerInsets.horizontal).clamp(1.0, double.infinity),
@@ -690,13 +692,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                             covered: _covered,
                             child: FadeWhenReady(
                               ready: !s.chat.loadingRoom,
-                              child: ListView(
-                                key: PageStorageKey(s.chat.roomId),
-                                controller: _scroll,
-                                reverse: !s.chat.alerts,
-                                scrollCacheExtent: _opening == _Opening.onScreen ? const ScrollCacheExtent.pixels(0) : null,
-                                padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
-                                children: children,
+                              // A swipe down closes the keyboard and still scrolls to older messages.
+                              child: KeyboardSwipeDismiss(
+                                child: ListView(
+                                  key: PageStorageKey(s.chat.roomId),
+                                  controller: _scroll,
+                                  reverse: !s.chat.alerts,
+                                  scrollCacheExtent: _opening == _Opening.onScreen ? const ScrollCacheExtent.pixels(0) : null,
+                                  padding: EdgeInsets.fromLTRB(edge, _topInset = inset(), edge, s.chat.alerts ? 16 : underlay),
+                                  children: children,
+                                ),
                               ),
                             ),
                           ),
@@ -744,37 +749,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     );
   }
 
-  Widget _attachmentTray(AppState s, double trayHeight) => SizedBox(
-    key: _tray,
-    height: trayHeight,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      children: [
-        for (final (i, f) in s.chat.attachments.indexed)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: switch (draftPhoto(f)) {
-              final image? => GestureDetector(
-                onTap: () => previewDraft(_previews[i].currentContext!, f),
-                child: DraftPhoto(key: _previews[i], image: image, name: f.name, remove: () => s.chat.removeAttachment(i)),
-              ),
-              null => Center(
-                child: InputChip(
-                  key: _previews[i],
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(f.name, overflow: TextOverflow.ellipsis),
-                  ),
-                  onPressed: () => previewDraft(_previews[i].currentContext!, f),
-                  onDeleted: () => s.chat.removeAttachment(i),
+  Widget _attachmentTray(AppState s, double trayHeight) {
+    final labels = draftLabels(s.chat.attachments);
+    return SizedBox(
+      key: _tray,
+      height: trayHeight,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        children: [
+          for (final (i, f) in s.chat.attachments.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: switch (draftPhoto(f)) {
+                final image? => GestureDetector(
+                  onTap: () => previewDraft(_previews[i].currentContext!, f, label: labels[i]),
+                  child: DraftPhoto(key: _previews[i], image: image, name: labels[i], remove: () => s.chat.removeAttachment(i)),
                 ),
-              ),
-            },
-          ),
-      ],
-    ),
-  );
+                null => Center(
+                  child: InputChip(
+                    key: _previews[i],
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(labels[i], overflow: TextOverflow.ellipsis),
+                    ),
+                    onPressed: () => previewDraft(_previews[i].currentContext!, f, label: labels[i]),
+                    onDeleted: () => s.chat.removeAttachment(i),
+                  ),
+                ),
+              },
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _composerArea(AppState s, bool cramped, double height, double edge) {
     final p = context.palette;
@@ -1324,6 +1332,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_focusChanged);
     _c.addListener(_caretMoved);
+    _c.addListener(_followCaret);
     if (_android) {
       // ignore: deprecated_member_use
       RawKeyboard.instance.addListener(_readAndroidKeySource);
@@ -1382,6 +1391,64 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   late final _c = LinkedDraft()..skills = _skills;
   final _fieldScroll = ScrollController();
   late final _tagged = Listenable.merge([_c, _fieldScroll]);
+
+  // EditableText scrolls to the caret right after an edit, but the composer
+  // then grows over several frames. Keep the caret in view on each of them.
+  // Only edits and caret moves start this, never a manual scroll.
+  TextEditingValue? _followed;
+  bool _chasing = false;
+
+  void _followCaret() {
+    final value = _c.value, last = _followed;
+    _followed = value;
+    if (last != null && last.text == value.text && last.selection.extent == value.selection.extent) return;
+    _chasing = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) => _revealCaret());
+  }
+
+  void _chaseCaret({required bool settled}) {
+    if (!_chasing) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _revealCaret();
+      if (settled) _chasing = false;
+    });
+  }
+
+  void _revealCaret() {
+    final selection = _c.selection;
+    if (!mounted || !selection.isValid || !_fieldScroll.hasClients) return;
+    final editable = _focus.context?.findAncestorStateOfType<EditableTextState>()?.renderEditable;
+    if (editable == null || !editable.attached || !editable.hasSize) return;
+    // The rect is relative to the visible part of the field. Like EditableText,
+    // reveal the caret's whole line.
+    final caret = editable.getLocalRectForCaret(selection.extent);
+    final height = caret.height < editable.preferredLineHeight ? editable.preferredLineHeight : caret.height;
+    final line = Rect.fromCenter(center: caret.center, width: caret.width, height: height);
+    final view = editable.size.height;
+    final double by;
+    if (line.height >= view) {
+      by = line.center.dy - view / 2;
+    } else if (line.bottom > view) {
+      by = line.bottom - view;
+    } else if (line.top < 0) {
+      by = line.top;
+    } else {
+      return;
+    }
+    final position = _fieldScroll.position;
+    final target = (position.pixels + by).clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((target - position.pixels).abs() > .5) _fieldScroll.jumpTo(target);
+  }
+
+  // A keyboard clipboard or the system paste can insert a whole document at once.
+  TextEditingValue _holdLongPaste(TextEditingValue old, TextEditingValue next) {
+    final text = longInsertion(old, next);
+    if (text == null) return next;
+    scheduleMicrotask(() {
+      if (mounted) _import(text: text);
+    });
+    return old;
+  }
 
   Set<String> _skills() {
     final s = readApp(context);
@@ -1606,8 +1673,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _import({bool picker = false, bool drop = false, KeyboardInsertedContent? content}) async {
-    if (_importing) return;
+  Future<void> _import({bool picker = false, bool drop = false, KeyboardInsertedContent? content, String? text}) async {
+    if (_importing) {
+      if (text != null) _notice('전송이나 첨부가 끝나면 다시 시도해 주세요.');
+      return;
+    }
     final s = readApp(context);
     final room = s.chat.roomId;
     // Losing window focus during a cross-app drag may invalidate the selection.
@@ -1616,8 +1686,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     try {
       final remaining = 10 - s.chat.attachments.length;
       List<PlatformFile> files;
+      var long = text != null;
       if (picker) {
         files = await chooseAttachments(context, remaining);
+      } else if (long) {
+        files = [];
       } else {
         try {
           files = await pastedFiles(remaining, content, drop: drop);
@@ -1626,10 +1699,17 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           files = [];
         }
         if (!drop && content == null && files.isEmpty) {
-          final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-          if (mounted && room == s.chat.roomId && text != null && text.isNotEmpty) _insert(s, text);
-          return;
+          text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+          if (!mounted || room != s.chat.roomId || text == null || text.isEmpty) return;
+          if (text.length <= longPasteLimit) return _insert(s, text);
+          long = true;
         }
+      }
+      // Very long text becomes a file, so the draft stays light and readable.
+      if (long) {
+        if (s.chat.sending) return _notice('전송이 끝나면 다시 첨부해 주세요.');
+        if (s.chat.attachments.length >= 10) return _notice('첨부는 한 번에 10개까지 가능해요.');
+        files = [await pastedText(text!, s.chat.attachments)];
       }
       if (!mounted || room != s.chat.roomId || files.isEmpty) return;
       if (s.chat.sending) return _notice('전송이 끝나면 다시 첨부해 주세요.');
@@ -1637,6 +1717,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       final index = _c.insertFiles(files, original.text == _c.text ? original.selection : _c.selection);
       s.chat.setDraft(_c.plain, linked: _c.text);
       s.chat.attach(files, at: index);
+      if (long) _notice('긴 글이라 파일로 붙였어요.');
     } on PlatformException catch (e) {
       _notice(switch (e.code) {
         'count' => '첨부는 한 번에 10개까지 가능해요.',
@@ -1664,7 +1745,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           if (mounted && _focus.hasPrimaryFocus) _focus.unfocus();
         }),
         groupId: _focus,
-        inputFormatters: [if (_android) TextInputFormatter.withFunction(_filterCommit), _c],
+        inputFormatters: [
+          if (_android) TextInputFormatter.withFunction(_filterCommit),
+          TextInputFormatter.withFunction(_holdLongPaste),
+          _c,
+        ],
         onChanged: (_) {
           _submitted = false;
           _queryCommands();
@@ -1902,6 +1987,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                   tween: Tween(end: Offset(expanded ? 1 : 0, target)),
                   child: editor,
                   builder: (context, frame, child) {
+                    _chaseCaret(settled: frame == Offset(expanded ? 1 : 0, target));
                     final t = frame.dx;
                     final top = gap * t;
                     final height = frame.dy.clamp(controls, controls + widget.fieldHeight + 2 * gap);
@@ -1954,7 +2040,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         body(chip),
       ],
     );
-    return TextFieldTapRegion(
+    final composer = TextFieldTapRegion(
       groupId: _focus,
       child: s.atHome && s.repository is CommandApi
           ? CommandBar(
@@ -1967,6 +2053,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
               builder: card,
             )
           : card(null),
+    );
+    // A swipe down closes the keyboard unless it scrolls a long draft back up.
+    return KeyboardSwipeDismiss(
+      armed: () => !_fieldScroll.hasClients || _fieldScroll.offset <= 0,
+      child: composer,
     );
   }
 }

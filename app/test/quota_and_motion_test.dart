@@ -130,7 +130,7 @@ void main() {
       await tester.runAsync(() => precacheImage(draftPhoto(files.first)!, tester.element(find.byType(Composer))));
       s.chat.attach(files);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('photo1.png 빼기'));
+      await tester.tap(find.byTooltip('image2.png 빼기'));
       await tester.pumpAndSettle();
       expect(s.chat.attachments, hasLength(3));
       await tester.enterText(find.byKey(const ValueKey('draft')), '사진이에요');
@@ -171,7 +171,7 @@ void main() {
     expect(find.descendant(of: find.byType(Attachment), matching: find.byKey(transfer.target)), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byType(PhotoTransfer), findsNothing);
-    await tester.tap(find.text('한장.png'));
+    await tester.tap(find.text('image1.png'));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });

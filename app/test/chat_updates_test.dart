@@ -147,7 +147,7 @@ void main() {
     expect(find.byType(AndroidView), findsNothing);
   });
 
-  testWidgets('drag and drag-back keep the IME attached, outside tap releases it', (tester) async {
+  testWidgets('drag-back keeps the IME attached, a swipe down and an outside tap release it', (tester) async {
     await pumpApp(tester, const Size(410, 920), hub: ChatHub()..fillChat(32));
     final draft = find.byKey(const ValueKey('draft'));
     await tester.tap(draft);
@@ -155,15 +155,18 @@ void main() {
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
     final node = tester.widget<TextField>(draft).focusNode!;
-    for (final back in [false, true]) {
+    for (final back in [true, false]) {
       final drag = await tester.startGesture(const Offset(145, 250));
       await drag.moveBy(const Offset(0, 120));
       await tester.pump();
       if (back) await drag.moveBy(const Offset(0, -120));
       await drag.up();
       await tester.pumpAndSettle();
-      expect(node.hasFocus && tester.testTextInput.isVisible, true);
+      expect(node.hasFocus, back);
     }
+    await tester.tap(draft);
+    await tester.pumpAndSettle();
+    expect(node.hasFocus && tester.testTextInput.isVisible, true);
     await tester.tapAt(const Offset(24, 230));
     await tester.pumpAndSettle();
     expect(node.hasFocus, false);

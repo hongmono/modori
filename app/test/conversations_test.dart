@@ -463,12 +463,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     final layer = tester.widget<FlightLayer>(find.byType(FlightLayer));
     expect(layer.flight.fileOnly, isTrue);
-    expect(layer.flight.label, '문서.pdf');
+    expect(layer.flight.label, 'file1.pdf');
     expect(find.byKey(layer.flight.target), findsOneWidget);
     expect(tester.widget<ListView>(find.byKey(const PageStorageKey('chat'))).controller!.offset, 0);
     await tester.pumpAndSettle();
     expect(find.byType(FlightLayer), findsNothing);
-    expect(find.text('문서.pdf'), findsOneWidget);
+    expect(find.text('file1.pdf'), findsOneWidget);
   });
 
   testWidgets('a capsule expands from its last position and replies without a capsule rise in order', (tester) async {
