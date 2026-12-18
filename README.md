@@ -1,6 +1,6 @@
 # 모도리
 
-내 컴퓨터의 Claude Code, Codex, omo와 휴대폰이나 PC에서 대화하는 앱입니다. 대화와 파일은 내 컴퓨터의 허브에 저장되고, 앱은 [Tailscale](https://tailscale.com)로 허브에 직접 연결합니다. 대화가 거치는 모도리 서버는 없습니다. 대화 내용은 선택한 AI 서비스로 전달됩니다.
+내 컴퓨터의 Claude Code, Codex, omo, pi와 휴대폰이나 PC에서 대화하는 앱입니다. 대화와 파일은 내 컴퓨터의 허브에 저장되고, 앱은 [Tailscale](https://tailscale.com)로 허브에 직접 연결합니다. 대화가 거치는 모도리 서버는 없습니다. 대화 내용은 선택한 AI 서비스로 전달됩니다.
 
 **[처음 시작하기](docs/시작하기.md)**: 그림을 보며 설치하고, 연결하고, 첫 화면을 만들어 봅니다.
 
@@ -25,7 +25,7 @@
 필요한 것은 세 가지입니다.
 
 - 허브를 켜 둘 컴퓨터 한 대 (macOS, Linux, Windows)
-- 그 컴퓨터에 설치하고 로그인한 Claude Code, Codex CLI, omo 중 하나
+- 그 컴퓨터에 설치하고 로그인한 Claude Code, Codex CLI, omo, pi 중 하나
 - 컴퓨터와 앱을 쓸 기기 모두에 같은 계정으로 로그인한 Tailscale
 
 macOS와 Linux는 터미널에서, Windows는 PowerShell에서 한 줄을 실행합니다. 로그인 서비스로 등록하고 앱에 넣을 주소를 보여 줍니다.
