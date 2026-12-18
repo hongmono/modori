@@ -183,7 +183,7 @@ pub(crate) async fn verify(path: &str, expected: &str) -> Result<()> {
     drop(input);
     if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(expected) {
         tokio::fs::remove_file(path).await?;
-        anyhow::bail!("받은 파일이 올린 파일과 달라요 (SHA-256 불일치). 다시 받아 주세요.");
+        anyhow::bail!("받은 파일이 올린 파일과 달라요. 다시 받아 주세요.");
     }
     Ok(())
 }

@@ -127,7 +127,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('settings-search')), '화면 모드');
     await tester.pumpAndSettle();
-    expect(find.text('허브 서버 주소'), findsNothing);
+    expect(find.text('허브 주소'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
     native(tester, 'desktop', 'rooms');

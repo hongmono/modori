@@ -28,7 +28,7 @@ import 'package:modori/features/settings/presentation/settings_controller.dart';
     UpToDate() => (title: '최신 버전이에요', sub: '새 버전이 올라오면 앱을 켤 때 알려 드려요', action: '다시 확인', onTap: s.updates.checkUpdate),
     UpdateAvailable(:final release) => (title: '새 버전 ${release.versionName}', sub: '${_mb(release.size)} · ${mac ? '설치 전에 확인을 요청해요' : '받은 뒤 설치 화면을 열어요'}', action: '받기', onTap: s.updates.downloadUpdate),
     UpdateDownloading(:final release, :final progress) => (title: '새 버전 ${release.versionName} 받는 중', sub: '${(progress * 100).round()}% · ${_mb(release.size)}', action: null, onTap: null),
-    UpdateReady(:final release) => (title: '새 버전 ${release.versionName} 준비됨', sub: '파일 확인(SHA-256)까지 끝났어요', action: '설치', onTap: install),
+    UpdateReady(:final release) => (title: '새 버전 ${release.versionName} 준비됨', sub: '받은 파일 확인까지 끝났어요', action: '설치', onTap: install),
     UpdateFailed(:final message, :final release) => (title: '업데이트를 못 했어요', sub: message, action: release == null ? '다시 확인' : '다시 받기', onTap: release == null ? s.updates.checkUpdate : s.updates.downloadUpdate),
   };
 }

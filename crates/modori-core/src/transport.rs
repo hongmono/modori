@@ -98,7 +98,7 @@ impl Transport {
             }
             let res=match result {
                 Ok(Ok(r))=>r,
-                Ok(Err(e)) if !e.is_timeout()=>bail!("허브에 연결할 수 없어요. {}의 Tailscale이 켜져 있는지, 서버 주소가 맞는지 확인해 주세요.",if self.mac{"Mac"}else{"폰"}),
+                Ok(Err(e)) if !e.is_timeout()=>bail!("허브에 연결할 수 없어요. {}의 Tailscale이 켜져 있는지, 허브 주소가 맞는지 확인해 주세요.",if self.mac{"Mac"}else{"폰"}),
                 _=>bail!("허브가 응답하지 않아요. Tailscale 연결이나 허브 실행 상태를 확인해 주세요."),
             };
             ensure!(

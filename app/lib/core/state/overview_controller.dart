@@ -54,7 +54,7 @@ class OverviewController extends Notifier<Overview> {
     final id = ++_generation;
     final answers = ++_answers;
     if (app.serverUrl.isEmpty) {
-      state = (dashboard: null, requests: null, error: '설정에서 설치할 때 받은 허브 주소를 입력해 주세요.');
+      state = (dashboard: null, requests: null, error: '허브를 설치할 때 나온 주소를 넣어 주세요.');
       return;
     }
     final api = app.repository;

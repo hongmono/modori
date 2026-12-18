@@ -37,11 +37,11 @@ void main() {
     final app = await pumpApp(tester, const Size(360, 800), hub: HandKeptHub());
     expect(find.byType(ServerUpdateTile), findsNothing);
     await openSettings(tester);
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '서버 버전');
+    await tester.enterText(find.byKey(const ValueKey('settings-search')), '허브 버전');
     await tester.pumpAndSettle();
     final tile = find.byType(ServerUpdateTile);
-    expect(find.descendant(of: tile, matching: find.text('서버 1.0.0')), findsOneWidget);
-    expect(find.descendant(of: tile, matching: find.text('이 서버는 앱에서 업데이트할 수 없어요')), findsOneWidget);
+    expect(find.descendant(of: tile, matching: find.text('허브 1.0.0')), findsOneWidget);
+    expect(find.descendant(of: tile, matching: find.text('이 허브는 앱에서 업데이트할 수 없어요')), findsOneWidget);
     for (final button in [TextButton, IconButton]) {
       expect(find.descendant(of: tile, matching: find.byType(button)), findsNothing);
     }
@@ -57,7 +57,7 @@ void main() {
     testWidgets('server restart needs confirmation and reconnects on $platform', (tester) async {
       final hub = UpgradeHub();
       final app = await pumpApp(tester, platform == TargetPlatform.android ? const Size(360, 800) : const Size(1150, 800), hub: hub);
-      expect(find.text('서버 1.0.0'), findsOneWidget);
+      expect(find.text('허브 1.0.0'), findsOneWidget);
       final button = find.descendant(of: find.byType(ServerUpdateTile), matching: find.text('업데이트'));
       await tester.tap(button);
       await tester.pumpAndSettle();

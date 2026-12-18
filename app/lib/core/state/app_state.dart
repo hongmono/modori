@@ -50,11 +50,15 @@ class AppState {
        _connect = connect,
        now = now ?? DateTime.now {
     final saved = prefs.getString(_kServer);
+    final url = saved ?? initialServer;
+    // Phones and computers open the same first screen while no hub is set. A new
+    // computer asks even when the build names a hub.
     setup.value =
+        url.isEmpty ||
         desktop &&
-        (saved == null || saved.isEmpty) &&
-        (prefs.containsKey('desktopMode') || (!prefs.containsKey('draft') && !prefs.containsKey('notifications')));
-    serverUrl = setup.value ? '' : saved ?? initialServer;
+            (saved == null || saved.isEmpty) &&
+            (prefs.containsKey('desktopMode') || (!prefs.containsKey('draft') && !prefs.containsKey('notifications')));
+    serverUrl = setup.value ? '' : url;
 
     repository = connect(serverUrl);
     container = ProviderContainer(overrides: [appProvider.overrideWithValue(this)]);
@@ -96,7 +100,7 @@ class AppState {
     await setServer(url);
     if (_disposed) return;
     setup.value = false;
-    if (first && Platform.isMacOS && repository is HttpHubRepository && _socket == null) await initNotifications();
+    if (first && (Platform.isMacOS || Platform.isAndroid) && repository is HttpHubRepository && _socket == null) await initNotifications();
   }
 
   Future<void> refreshChannels() async {

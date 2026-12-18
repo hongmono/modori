@@ -259,9 +259,9 @@ class _A2uiState extends State<_A2ui> {
     super.initState();
     try {
       _processor.processMessages([for (final m in widget.messages) _offline(m)]);
-      if (_processor.model.allSurfaces.isEmpty) _error = 'A2UI 화면에 그릴 내용이 없어요';
+      if (_processor.model.allSurfaces.isEmpty) _error = '화면에 그릴 내용이 없어요';
     } on Object catch (e) {
-      _error = 'A2UI를 읽지 못했어요: $e';
+      _error = '화면을 읽지 못했어요: $e';
     }
   }
 

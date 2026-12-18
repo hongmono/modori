@@ -66,7 +66,7 @@ void main() {
     expect(chats, 1);
     reply = {'online': false, 'canPin': true, 'widgets': []};
     await open();
-    expect(find.textContaining('서버에 연결하지 못했어요'), findsOneWidget);
+    expect(find.textContaining('허브에 연결하지 못했어요'), findsOneWidget);
     expect(find.text('채팅으로 가기'), findsNothing);
   });
 }

@@ -26,7 +26,7 @@ class _ConnectHubState extends State<ConnectHub> {
     if (busy) return;
     final url = hubOrigin(address.text);
     if (url == null) {
-      setState(() => error = 'https로 시작하는 ts.net 주소를 입력해 주세요.');
+      setState(() => error = '허브를 설치할 때 나온 주소를 그대로 넣어 주세요.');
       return;
     }
     setState(() {
@@ -56,13 +56,14 @@ class _ConnectHubState extends State<ConnectHub> {
                 children: [
                   Text('허브에 연결', style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 12),
-                  const Text('Tailscale에 로그인한 뒤 서버를 설치한 컴퓨터에서 받은 주소를 입력해 주세요.'),
+                  const Text('허브를 설치할 때 나온 주소를 넣어 주세요. 이 기기도 같은 계정으로 Tailscale에 로그인해 있어야 해요.'),
                   const SizedBox(height: 24),
                   TextField(
+                    key: const ValueKey('hub-address'),
                     controller: address,
                     enabled: !busy,
                     keyboardType: TextInputType.url,
-                    decoration: floatField(context, InputDecoration(labelText: '허브 서버 주소', errorText: error), radius: 16),
+                    decoration: floatField(context, InputDecoration(labelText: '허브 주소', errorText: error), radius: 16),
                     onSubmitted: (_) => connect(),
                   ),
                   const SizedBox(height: 16),

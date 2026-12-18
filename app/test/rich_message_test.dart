@@ -172,7 +172,7 @@ void main() {
 
   testWidgets('an a2ui block with no surface says so instead of drawing nothing', (tester) async {
     await pumpMessage(tester, '```a2ui\n{"version":"v0.9","createSurface":{"surfaceId":"x","catalogId":"nope"}}\n```');
-    expect(find.textContaining('A2UI', findRichText: true), findsOneWidget);
+    expect(find.textContaining(RegExp('화면에 그릴 내용이 없어요|화면을 읽지 못했어요'), findRichText: true), findsOneWidget);
   });
 
   for (final dark in [false, true]) {

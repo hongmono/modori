@@ -37,7 +37,6 @@ import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
-import 'package:modori/features/settings/presentation/settings.dart' show showSettings;
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/tasks/presentation/handoff_strip.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
@@ -1214,11 +1213,11 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final d = state.dashboard;
-    // A phone that was never connected shows an empty chat. This is its way to the address.
+    // Without an address the app opens the same first screen on every device.
     if (state.serverUrl.isEmpty) {
       return TextButton.icon(
         key: const ValueKey('enter-hub-address'),
-        onPressed: () => showSettings(context),
+        onPressed: () => state.setup.value = true,
         icon: const Icon(Symbols.dns, size: 18),
         label: const Text('허브 주소 넣고 시작하기'),
       );

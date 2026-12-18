@@ -68,7 +68,7 @@ class _HomeWidgetsScreenState extends State<HomeWidgetsScreen> with WidgetsBindi
   Future<void> style(Object? id, String background) async {
     final saved = await homeWidgets.invokeMethod<bool>('style', {'id': id, 'background': background}) == true;
     if (!mounted) return;
-    if (!saved) say('배경을 바꾸지 못했어요. 서버 연결을 확인해 주세요.');
+    if (!saved) say('배경을 바꾸지 못했어요. 허브 연결을 확인해 주세요.');
     await load();
   }
 
@@ -98,7 +98,7 @@ class _HomeWidgetsScreenState extends State<HomeWidgetsScreen> with WidgetsBindi
                     if (!online)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
-                        child: Text('서버에 연결하지 못했어요. 저장된 내용이에요.', style: muted, textAlign: TextAlign.center),
+                        child: Text('허브에 연결하지 못했어요. 저장된 내용이에요.', style: muted, textAlign: TextAlign.center),
                       ),
                     for (final item in list)
                       Padding(
