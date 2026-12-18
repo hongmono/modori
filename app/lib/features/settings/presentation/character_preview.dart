@@ -15,7 +15,7 @@ extension GestureDescription on CharacterMood {
     CharacterMood.surprised => ('놀람', '새 질문이 도착했을 때'),
     CharacterMood.celebrating => ('축하', '맡긴 작업이 끝났을 때'),
     CharacterMood.embarrassed => ('당황', '메시지 전송에 실패했을 때'),
-    CharacterMood.waiting => ('기다림', '답변이나 승인을 기다릴 때'),
+    CharacterMood.waiting => ('기다림', '답변이나 허락을 기다릴 때'),
     CharacterMood.listening => ('귀 기울이기', '메시지를 입력할 때'),
     CharacterMood.supervising => ('감독', '맡긴 작업이 진행 중일 때'),
   };

@@ -33,7 +33,7 @@
 
 모도리는 대화에서 요청받은 배치, 카드 모양, 필드 매핑, 필터, 정렬과 태그 노출을 엔진에서 문서로 변경한다. 허브가 기존 SSE 스트림으로 변경을 알리면 앱이 열어 둔 화면을 다시 읽는다. 재연결과 주기 동기화 때도 변경 번호를 비교한다. 지원하는 속성의 조합은 앱 릴리스 없이 바뀐다. 새 네이티브 동작을 추가할 때는 렌더러 업데이트가 필요하다.
 
-체크·메모는 허브에 즉시 반영하고 wake:false로 기록한다. 기본 감시는 이 이벤트의 커서만 진행한다. 버튼과 폼 제출 버튼은 요청만 전달하고 모도리가 기존 승인 절차를 거친다.
+체크·메모는 허브에 즉시 반영하고 wake:false로 기록한다. 기본 감시는 이 이벤트의 커서만 진행한다. 버튼과 폼 제출 버튼은 요청만 전달한다. 모도리는 따로 묻지 않고, CLI 설정이 확인받게 한 일만 채팅에 허락·거절 버튼으로 나온다([설치](설치.md#연결한-ai가-일하는-방식)).
 
 ## 글 상세 문서
 
@@ -79,7 +79,7 @@ bun engine/hub.ts space rollback "$id" 1
 | `await modori.getData()` | 이 스페이스에 저장한 JSON 객체의 복사본 |
 | `await modori.setData({stars:true})` | JSON Merge Patch 적용 후 최신 객체 반환. null은 키 삭제, 배열은 전체 교체. 64 KiB 한도. 충돌하면 거절하고 최신 값을 다시 전달 |
 | `modori.onData(callback)` | 데이터만 바뀌면 HTML을 유지하고 새 값으로 호출. 반환한 함수로 구독 해제 |
-| `await modori.send("wave", {stars:true})` | 16 KiB 한도. MODORI_APP_SPACE의 action은 html, name은 wave, payload는 입력값. wake와 requiresApproval은 항상 true. 엔진이 요청을 검토한 뒤 위험한 작업은 기존 승인 절차를 거침 |
+| `await modori.send("wave", {stars:true})` | 16 KiB 한도. MODORI_APP_SPACE의 action은 html, name은 wave, payload는 입력값. wake와 requiresApproval은 항상 true. 모도리는 따로 묻지 않고, CLI 설정이 확인받게 한 일만 채팅에 물음 |
 | `modori.theme` | mode, dark, width, height, folded, landscape. folded는 창의 짧은 변이 700dp 미만인지로 추정. 변경 시 window에 modori-theme 이벤트 발생 |
 
 배경·글자·보조 글자·표면·구분선·강조색은 CSS 변수 `--modori-background`, `--modori-text`, `--modori-muted`, `--modori-surface`, `--modori-line`, `--modori-accent`에 대응한다.
