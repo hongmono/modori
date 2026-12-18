@@ -26,7 +26,8 @@ Map<String, dynamic> sample(String status) => {
   'state': status,
   'progress': '펼친 화면에서 전송 속도를 확인하고 있어요.',
   'link': official,
-  'startedAt': '2026-12-11T23:30:00Z',
+  'startedAt': '2026-12-10T23:30:00Z',
+  'turnStartedAt': '2026-12-11T23:30:00Z',
   'updatedAt': '2026-12-12T00:05:00Z',
 };
 
@@ -135,6 +136,9 @@ void main() {
       await tester.tap(find.text('사진 전송 애니메이션 다듬는 중').first);
       await tester.pumpAndSettle();
       expect(find.text('작업 상세'), findsOneWidget);
+      // This turn began at 08:30 KST. The session is a day older.
+      expect(find.text('시작 12/12 08:30'), findsOneWidget);
+      expect(find.textContaining('12/11 08:30'), findsNothing);
       expect(find.text('사진 전송 애니메이션 다듬는 중'), findsWidgets);
       expect(find.text('펼친 화면에서 전송 속도를 확인하고 있어요.'), findsWidgets);
       expect(tester.getTopLeft(find.text('펼친 화면에서 전송 속도를 확인하고 있어요.').last).dy, lessThan(tester.getTopLeft(find.text('현재 요청')).dy));

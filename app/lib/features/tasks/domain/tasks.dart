@@ -114,6 +114,10 @@ abstract class WorkSession with _$WorkSession {
     @Default(false) bool own,
     WorkOrigin? origin,
     required DateTime startedAt,
+
+    /// When the current or last turn began. A session can take many turns, and
+    /// its own start says nothing about the work going on now. Null when nobody knows.
+    DateTime? turnStartedAt,
     required DateTime updatedAt,
     @JsonKey(readValue: _link) required Uri? link,
   }) = _WorkSession;

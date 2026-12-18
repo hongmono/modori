@@ -39,8 +39,10 @@ class _Times extends StatelessWidget {
       spacing: 12,
       runSpacing: 2,
       children: [
-        Text('시작 ${kstStamp(row.startedAt)}'),
-        Text('갱신 ${kstStamp(row.updatedAt)}'),
+        // The start of this turn, not of the whole session.
+        if (row.turnStartedAt case final turn?) Text('시작 ${kstStamp(turn)}'),
+        Text('${row.state == SessionState.done ? '끝남' : '갱신'} ${kstStamp(row.updatedAt)}'),
+        if (row.turnStartedAt case final turn? when row.state == SessionState.done) Text('걸린 시간 ${span(row.updatedAt.difference(turn))}'),
         const Text('KST'),
         if (row.stale) Text(row.ago(readApp(context).now())),
       ],

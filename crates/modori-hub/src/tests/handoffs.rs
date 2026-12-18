@@ -346,3 +346,77 @@ async fn a_list_without_its_program_is_served_as_unchecked() {
     assert_eq!(code, 200);
     assert_eq!(body["sessions"][0]["stale"], true);
 }
+
+/// A session can take many turns. The time on a row is that of its last one.
+#[test]
+fn a_row_carries_the_start_of_its_own_turn() {
+    let (_tmp, mut st) = ready(); // The assistant's own turn starts with the message that asked for it.
+    st.command(false, "chat", "send", &json!({"text":"정리해 줘"}), vec![])
+        .unwrap();
+    st.received_chat(1).unwrap();
+    st.command(true, "chat", "status", &json!({"text":"보는 중"}), vec![])
+        .unwrap();
+    let own = rows(&mut st)
+        .into_iter()
+        .find(|r| r["id"] == "own:chat")
+        .unwrap();
+    assert_eq!(own["turnStartedAt"], own["startedAt"]);
+    st.command(true, "chat", "send", &json!({"text":"정리했어요"}), vec![])
+        .unwrap();
+
+    let work = |state: &str, started: i64| json!([{"id":"s1","title":"빌드","state":state,"progress":"빌드 진행 중","startedAt":ago(started),"updatedAt":ago(0)}]);
+    // Busy before the hub first read the list: nobody knows when this turn began.
+    read(&st, work("working", 4200));
+    st.refresh().unwrap();
+    assert!(rows(&mut st)[0]["turnStartedAt"].is_null());
+    // It rests, then a new instruction starts the next turn.
+    read(&st, work("needs_input", 4200));
+    st.refresh().unwrap();
+    assert!(rows(&mut st)[0]["turnStartedAt"].is_null());
+    read(&st, work("working", 4200));
+    st.refresh().unwrap();
+    let turn = rows(&mut st)[0]["turnStartedAt"].clone();
+    let age = Utc::now().timestamp_millis() - at(&turn);
+    assert!((0..60_000).contains(&age), "{turn}");
+    // The same turn goes on and ends with it.
+    read(&st, work("waiting", 4200));
+    st.refresh().unwrap();
+    assert_eq!(rows(&mut st)[0]["turnStartedAt"], turn);
+    read(&st, work("done", 4200));
+    st.refresh().unwrap();
+    assert_eq!(rows(&mut st)[0]["turnStartedAt"], turn);
+
+    // New work starts with its session. Old work that only now shows up has no known turn.
+    let both = json!([
+        {"id":"new","title":"새 일","state":"working","startedAt":ago(3),"updatedAt":ago(0)},
+        {"id":"old","title":"옛 일","state":"working","startedAt":ago(600),"updatedAt":ago(0)},
+    ]);
+    read(&st, both);
+    st.refresh().unwrap();
+    let got = rows(&mut st);
+    let row = |id: &str| got.iter().find(|r| r["id"] == id).unwrap().clone();
+    assert_eq!(
+        at(&row("new")["turnStartedAt"]) / 1000,
+        at(&row("new")["startedAt"]) / 1000
+    );
+    assert!(row("old")["turnStartedAt"].is_null());
+
+    // What the writer says wins, from either file.
+    let said = ago(5);
+    read(
+        &st,
+        json!([{"id":"s2","title":"리뷰","state":"working","startedAt":ago(3000),"turnStartedAt":said,"updatedAt":ago(0)}]),
+    );
+    note(
+        &st,
+        json!([{"id":"n1","title":"메모","state":"waiting","turnStartedAt":ago(7),"updatedAt":ago(0)}]),
+    );
+    st.refresh().unwrap();
+    let got = rows(&mut st);
+    let s2 = got.iter().find(|r| r["id"] == "s2").unwrap();
+    assert_eq!(at(&s2["turnStartedAt"]) / 1000, at(&json!(said)) / 1000);
+    assert!(!got.iter().find(|r| r["id"] == "n1").unwrap()["turnStartedAt"].is_null());
+}
+fn at(v: &V) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(s(v)).map_or(0, |t| t.timestamp_millis())
+}

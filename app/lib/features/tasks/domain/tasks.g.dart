@@ -125,6 +125,9 @@ _WorkSession _$WorkSessionFromJson(Map<String, dynamic> json) => _WorkSession(
       ? null
       : WorkOrigin.fromJson(json['origin'] as Map<String, dynamic>),
   startedAt: DateTime.parse(json['startedAt'] as String),
+  turnStartedAt: json['turnStartedAt'] == null
+      ? null
+      : DateTime.parse(json['turnStartedAt'] as String),
   updatedAt: DateTime.parse(json['updatedAt'] as String),
   link: _link(json, 'link') == null
       ? null

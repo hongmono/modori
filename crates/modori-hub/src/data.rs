@@ -153,6 +153,10 @@ fn sessions_from(doc: &V, list: &str, at: &V) -> Result<Vec<V>, String> {
             if x["model"].is_string() {
                 row["model"] = x["model"].clone()
             }
+            // When the current or last turn began. A session can take many turns.
+            if let turn @ V::String(_) = date(&x["turnStartedAt"]) {
+                row["turnStartedAt"] = turn
+            }
             if flag(&x["pending"]) {
                 row["pending"] = json!(true)
             }
