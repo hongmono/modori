@@ -129,7 +129,7 @@ class AppState {
       final profile = await api.assistant();
       if (_disposed || generation != _identityGeneration || !identical(api, repository)) return;
       assistant.value = profile;
-      if (Platform.isAndroid || Platform.isMacOS) {
+      if (Platform.isAndroid || Platform.isMacOS || Platform.isIOS) {
         unawaited(_alerts.invokeMethod<void>('profile', {'name': profile.name}).catchError((Object _) {}));
       }
       if ((tab == AppTab.tasks && !profile.tasks) ||

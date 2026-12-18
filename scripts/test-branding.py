@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory() as directory:
         runner = app / platform / 'Runner'
         assert 'org.example.star' in (runner / 'Configs/AppInfo.xcconfig').read_text()
         assert '달 & 별' in (runner / 'ko.lproj/InfoPlist.strings').read_text()
+    # The notification service and its Keychain group follow the app id.
+    assert 'MODORI_APP_ID = org.example.star\n' in (app / 'ios/Runner/Configs/AppInfo.xcconfig').read_text()
     assert 'Moon Star.app' in (app / 'macos/Runner.xcodeproj/project.pbxproj').read_text()
     assert 'identifier "org.example.star"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
     assert 'subject.OU] = "AA01112223"' in (app / 'macos/Runner/MacUpdate.swift').read_text()

@@ -1,5 +1,7 @@
 // Shared defaults for the iPhone and iPad runner.
 PRODUCT_BUNDLE_IDENTIFIER = org.example.modori
+// The notification service and the shared Keychain group are named after the app.
+MODORI_APP_ID = org.example.modori
 PRODUCT_NAME = Modori
 TARGETED_DEVICE_FAMILY = 1,2
 

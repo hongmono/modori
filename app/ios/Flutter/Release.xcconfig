@@ -1,4 +1,5 @@
 #include "Generated.xcconfig"
 #include "../Runner/Configs/AppInfo.xcconfig"
-// Only the app is provisioned. Swift package resources have no profile.
+MODORI_APS_ENVIRONMENT = production
+// Each target names its own profile. Swift package resources have none.
 PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(MODORI_IOS_PROFILE)

@@ -1,2 +1,4 @@
 #include "Generated.xcconfig"
 #include "../Runner/Configs/AppInfo.xcconfig"
+// Debug builds run from Xcode get development push tokens.
+MODORI_APS_ENVIRONMENT = development

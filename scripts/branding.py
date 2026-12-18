@@ -139,6 +139,9 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
         previous = re.search(r'^PRODUCT_NAME = (.+)$', (APP / config).read_text(), re.M)[1]
         replace(config, r'^PRODUCT_NAME = .*$', 'PRODUCT_NAME = ' + en)
         replace(config, r'^PRODUCT_BUNDLE_IDENTIFIER = .*$', 'PRODUCT_BUNDLE_IDENTIFIER = ' + bundle)
+        if os == 'ios':
+            # The notification service is <bundleId>.NotificationService and shares <bundleId>.shared.
+            replace(config, r'^MODORI_APP_ID = .*$', 'MODORI_APP_ID = ' + bundle)
         path = APP / config
         text = re.sub(r'^BRAND_NAME = .*\n', '', path.read_text(), flags=re.M)
         write(config, text.rstrip() + '\nBRAND_NAME = ' + en + '\n')
