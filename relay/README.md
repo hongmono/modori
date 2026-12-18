@@ -48,7 +48,7 @@
 - **하루 횟수, 등록 제한, 폐기, 만료:** Android와 똑같습니다. 등록 제한은 두 플랫폼을 합쳐 셉니다.
 - **신호:** `message`는 보이는 알림입니다. 앱의 알림 서비스 확장이 이 알림을 받아 허브에서 가져온 내용으로 바꿉니다. 확장이 제때 끝내지 못하면 "새 소식이 있어요"가 그대로 보입니다. Apple은 꺼진 폰을 위해 이 알림을 하루 동안 보관합니다. `reads`와 `widgets`는 소리 없는 백그라운드 신호이고 보관하지 않습니다(`apns-expiration: 0`). 폰이 바로 받지 못하면 버려지고, 앱을 열 때 어차피 다시 맞춥니다.
 - **백그라운드 신호는 보장되지 않습니다:** iOS는 배터리 상태와 앱 사용 빈도에 따라 소리 없는 신호를 미루거나 버립니다. 사용자가 앱을 강제로 종료하면 다시 열 때까지 받지 않습니다.
-- **Apple의 답:** `410`, 또는 `400`이면서 `BadDeviceToken`이나 `DeviceTokenNotForTopic`이면 `410`(끝난 토큰)으로 알립니다. `403` `ExpiredProviderToken`이나 `InvalidProviderToken`이면 서명한 인증 토큰을 버리고 `503`입니다. `429`와 `5xx`도 `503`입니다. `DeviceTokenNotForTopic`은 `APNS_TOPIC`을 잘못 넣어도 나오니, 넣은 뒤 꼭 한 번 시험해 보세요. 잘못 넣으면 iPhone 핸들이 모두 끊기고 앱을 한 번씩 열어야 다시 이어집니다.
+- **Apple의 답:** `410`, 또는 `400`이면서 `BadDeviceToken`이면 `410`(끝난 토큰)으로 알립니다. `403` `ExpiredProviderToken`이나 `InvalidProviderToken`이면 서명한 인증 토큰을 버리고 `503`입니다. `429`와 `5xx`도 `503`입니다. `DeviceTokenNotForTopic`은 `APNS_TOPIC`을 잘못 넣어도 나오므로 `503`으로 두어 핸들을 지우지 않습니다. 넣은 뒤 꼭 한 번 시험해 보세요.
 - **인증 토큰:** Apple 푸시 키로 ES256 JWT를 직접 서명합니다. 메모리에만 두고 50분마다 새로 만듭니다. Apple이 거절한 뒤에도 만든 지 20분이 지나기 전에는 새로 만들지 않습니다. Apple이 그보다 잦은 교체를 거절하기 때문입니다. 그동안 iPhone 신호는 `503`입니다.
 - **키가 없을 때:** Apple 키가 없는 릴레이도 Android는 그대로 돕니다. iPhone 등록과 깨우기에만 `503` `not set up`을 답합니다. 폐기는 키 없이도 됩니다.
 - **HTTP/2:** Apple은 HTTP/2로만 받습니다. Cloudflare Worker의 `fetch`는 Cloudflare 프록시를 거쳐 나가며, 그 프록시가 Apple과 HTTP/2로 이야기합니다([workerd #4841](https://github.com/cloudflare/workerd/issues/4841)). 로컬 실행기(workerd)에는 HTTP/2가 없어서 시험에서는 Apple을 가짜로 바꿉니다. 예비 서버는 Node의 `fetch`에 HTTP/2가 없어서 `node:http2`로 직접 연결하고, 호스트마다 연결 하나를 열어 둡니다.

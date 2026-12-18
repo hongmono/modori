@@ -339,12 +339,12 @@ test("an iPhone has the same daily limit, revocation and expiry as Android", asy
 
 test("Apple's answers: a dead token is gone, everything else keeps the handle", async () => {
   const handle = await registerIos(hex());
-  for (const answer of [appleError(410, "Unregistered"), appleError(400, "BadDeviceToken"), appleError(400, "DeviceTokenNotForTopic")]) {
+  for (const answer of [appleError(410, "Unregistered"), appleError(400, "BadDeviceToken")]) {
     apns = answer;
     assert.equal((await post("/v1/wake/message", handle)).status, 410);
   }
   for (const answer of [
-    appleError(400, "BadTopic"), appleError(400, "PayloadTooLarge"), appleError(403, "BadCertificate"), appleError(404, "BadPath"),
+    appleError(400, "BadTopic"), appleError(400, "DeviceTokenNotForTopic"), appleError(400, "PayloadTooLarge"), appleError(403, "BadCertificate"), appleError(404, "BadPath"),
     appleError(413, "PayloadTooLarge"), appleError(429, "TooManyRequests"), appleError(500, "InternalServerError"),
     appleError(503, "ServiceUnavailable"), () => new Response("<html>", { status: 502 }), () => new Response(null, { status: 400 }),
   ]) {

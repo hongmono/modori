@@ -103,7 +103,8 @@ export async function sendApple(apple: Apple, post: Post, token: string, sandbox
   const { status, reason } = answer;
   if (status === 200) return "sent";
   if (status === 410) return "gone";
-  if (status === 400 && (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic")) return "gone";
+  // DeviceTokenNotForTopic also follows a wrong APNS_TOPIC, which must not cost every phone its handle.
+  if (status === 400 && reason === "BadDeviceToken") return "gone";
   if (status === 403 && (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") && signed?.token === bearer) {
     signed.good = false;
   }
