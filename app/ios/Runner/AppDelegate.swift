@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,15 +9,48 @@ import UniformTypeIdentifiers
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
+    NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { _ in PushAlerts.shared.resumed() }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    PushAlerts.shared.registered(deviceToken)
+  }
+
+  override func application(
+    _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    PushAlerts.shared.pushed(userInfo, done: completionHandler)
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler(PushAlerts.shared.present(notification))
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    PushAlerts.shared.opened(response.notification.request.content.userInfo)
+    completionHandler()
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
-    for name in ["modori/alerts", "modori/composer"] {
-      FlutterMethodChannel(name: name, binaryMessenger: messenger).setMethodCallHandler(handleShare)
+    let alerts = FlutterMethodChannel(name: "modori/alerts", binaryMessenger: messenger)
+    PushAlerts.shared.channel = alerts
+    alerts.setMethodCallHandler { [weak self] call, result in
+      if !PushAlerts.shared.handle(call, result) { self?.handleShare(call, result: result) }
     }
+    FlutterMethodChannel(name: "modori/composer", binaryMessenger: messenger).setMethodCallHandler(handleShare)
     // Flutter reports increased contrast on iOS, but not reduced transparency.
     let surface = FlutterMethodChannel(name: "modori/surface", binaryMessenger: messenger)
     surface.setMethodCallHandler { call, result in

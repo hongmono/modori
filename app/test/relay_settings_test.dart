@@ -89,6 +89,14 @@ void main() {
     expect(calls, isNot(contains('relay')));
   }, variant: android);
 
+  testWidgets('an iPhone turns alerts on through the relay and Apple', (tester) async {
+    final calls = await _settings(tester, _relay, 'ok');
+    expect(find.descendant(of: _row, matching: find.textContaining('push.example.org과 Apple를')), findsOneWidget);
+    expect(find.text('이 버전은 백그라운드 알림을 지원하지 않아요.'), findsNothing);
+    expect(find.text('알림 미리보기'), findsOneWidget);
+    expect(calls, contains('relay'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('a Mac does not use the relay', (tester) async {
     final calls = await _settings(tester, _relay, 'ok');
     expect(_row, findsNothing);

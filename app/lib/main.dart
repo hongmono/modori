@@ -36,7 +36,7 @@ Future<void> main() async {
   if (state.setup.value) return;
   state.refresh();
   state.updates.checkUpdate();
-  if (Platform.isAndroid || Platform.isMacOS) {
+  if (Platform.isAndroid || Platform.isMacOS || Platform.isIOS) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       state.initNotifications();
     });

@@ -1,0 +1,7 @@
+#include "../Flutter/Release.xcconfig"
+// The extension shares the app's version and team, but not its Rust core.
+PRODUCT_NAME = NotificationService
+PRODUCT_BUNDLE_IDENTIFIER = $(MODORI_APP_ID).NotificationService
+OTHER_LDFLAGS =
+STRIP_STYLE = all
+PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $(MODORI_IOS_EXTENSION_PROFILE)

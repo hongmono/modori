@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/settings/data/updater.dart';
 
@@ -137,7 +138,13 @@ class SettingsController extends Notifier<Preferences> {
     try {
       allowed =
           await const MethodChannel('modori/alerts')
-              .invokeMethod<bool>('configure', {'base': base, 'enable': enabled, 'preview': preview}) ??
+              .invokeMethod<bool>('configure', {
+                'base': base,
+                'enable': enabled,
+                'preview': preview,
+                // Android reads its relay from resources. iOS asks only when a relay can wake it.
+                'relay': pushRelay,
+              }) ??
           false;
     } on MissingPluginException {
       allowed = false;

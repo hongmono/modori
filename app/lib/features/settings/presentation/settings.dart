@@ -81,7 +81,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   String? _relay;
   Timer? _relayAgain;
 
-  bool get _usesRelay => widget.relay.isNotEmpty && defaultTargetPlatform == TargetPlatform.android;
+  bool get _usesRelay =>
+      widget.relay.isNotEmpty &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<void> _checkRelay() async {
     if (!_usesRelay) return;
@@ -240,6 +242,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     final muted = t.bodyLarge!.copyWith(color: p.textMuted);
 
     final ios = Theme.of(context).platform == TargetPlatform.iOS;
+    // Only a relay can wake an iPhone.
+    final noPush = ios && widget.relay.isEmpty;
     final up = updateLine(s, context);
     final product = productName(View.of(context).platformDispatcher.locale);
     void page(Widget child) {
@@ -411,16 +415,18 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           (
             label: '알림 푸시',
             row: _Row(
-              icon: ios ? Symbols.notifications_off : Symbols.notifications,
+              icon: noPush ? Symbols.notifications_off : Symbols.notifications,
               label: '채팅과 질문 알림',
-              sub: ios
+              sub: noPush
                   ? '이 버전은 백그라운드 알림을 지원하지 않아요.'
                   : s.settings.notifications
                   ? '알림 피드는 조용히 받습니다.'
                   : isMac
                   ? '시스템 설정에서 $product 앱의 알림 권한을 확인해 주세요.'
+                  : ios
+                  ? '알림이 꺼져 있어요. iPhone 설정에서 $product 앱의 알림 권한을 확인해 주세요.'
                   : '알림이 꺼져 있어요. 안드로이드 알림 권한을 확인해 주세요.',
-              trailing: ios
+              trailing: noPush
                   ? null
                   : Switch(
                       value: s.settings.notifications,
@@ -436,7 +442,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 icon: Symbols.cell_tower,
                 label: '알림이 오는 길',
                 sub:
-                    '앱이 꺼져 있을 때는 새 소식이 있다는 신호만 ${Uri.parse(widget.relay).host}과 Google을 거쳐 와요. '
+                    '앱이 꺼져 있을 때는 새 소식이 있다는 신호만 ${Uri.parse(widget.relay).host}과 ${ios ? 'Apple를' : 'Google을'} 거쳐 와요. '
                     '메시지 내용, 제목, 이름은 보내지 않아요.',
                 below: _relayProblem == null
                     ? null
@@ -446,7 +452,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                       ),
               ),
             ),
-          if (!ios)
+          if (!noPush)
             (
               label: '알림 미리보기 내용',
               row: _Row(
