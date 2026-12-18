@@ -561,7 +561,7 @@ class _CountdownState extends State<_Countdown> {
         if (remaining == 0) {
           stop(0);
           HapticFeedback.mediumImpact();
-          _notice(context, '조리 시간이 다 됐어요.');
+          _notice(context, '타이머가 끝났어요.');
         }
       });
     });

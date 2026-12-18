@@ -163,8 +163,11 @@ class _QuotaPanelState extends State<QuotaPanel> {
           row('claude', 'Claude'),
           Divider(height: 1, color: p.line),
           row('codex', 'Codex'),
-          Divider(height: 1, color: p.line),
-          row('agy', 'agy · Gemini'),
+          // Only a hub whose usage file names agy has it.
+          if (providers.any((q) => q.id == 'agy')) ...[
+            Divider(height: 1, color: p.line),
+            row('agy', 'agy · Gemini'),
+          ],
           Row(
             children: [
               Expanded(child: Text(offline ? '허브 연결을 확인해 주세요.' : '서비스별 마지막 확인 시각은 한국 시간이에요.', style: t.bodySmall)),

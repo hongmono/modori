@@ -24,7 +24,7 @@ final class _Picture extends PlatformFile {
 }
 
 class _QuotaHub extends MotionHub implements QuotaApi {
-  bool offline = false, expired = false;
+  bool offline = false, expired = false, agy = true;
   int staleMinutes = 0;
   @override
   Future<Usage> usage() async {
@@ -50,7 +50,7 @@ class _QuotaHub extends MotionHub implements QuotaApi {
           'five': {'remaining': null},
           'week': {'remaining': 33},
         },
-        {
+        if (agy) {
           'id': 'agy',
           'at': fixedNow.toIso8601String(),
           'five': {'remaining': 98, 'resetsAt': expired ? '2026-12-11T02:00:00.000Z' : '2026-12-11T03:01:00.000Z'},
@@ -105,6 +105,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('45분 전 기준'), findsNothing);
     expect(find.text('12/11 12:00 갱신'), findsNWidgets(3));
+    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.pumpAndSettle();
+  });
+  testWidgets('settings leave out a service that the usage file does not name', (tester) async {
+    final hub = _QuotaHub()
+      ..agy = false
+      ..fillChat(2);
+    await pumpApp(tester, const Size(410, 920), hub: hub, now: fixedNow);
+    showSettings(tester.element(find.byType(Composer)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('settings-search')), 'codex');
+    await tester.pumpAndSettle();
+    expect(find.text('Codex'), findsOneWidget);
+    expect(find.text('agy · Gemini'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
   });
