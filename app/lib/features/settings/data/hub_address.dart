@@ -3,7 +3,7 @@ const defaultHubPort = 17862;
 
 /// The hub origin for what someone typed, or null if it cannot be a hub.
 ///
-/// A bare name such as `my-mac.tail1234.ts.net` means HTTPS on [defaultHubPort].
+/// A bare name such as `my-mac.example.ts.net` means HTTPS on [defaultHubPort].
 /// A scheme or port written out is kept as written.
 String? hubOrigin(String? text) {
   final typed = text?.trim() ?? '';

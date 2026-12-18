@@ -531,7 +531,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   isDense: true,
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.only(top: 4),
-                  hintText: AppState.initialServer.isEmpty ? '내-컴퓨터.tail1234.ts.net' : AppState.initialServer,
+                  hintText: AppState.initialServer.isEmpty ? '내-컴퓨터.….ts.net' : AppState.initialServer,
                   hintStyle: t.bodyMedium!.copyWith(color: p.textMuted),
                 ),
               ),

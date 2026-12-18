@@ -63,7 +63,7 @@ class _ConnectHubState extends State<ConnectHub> {
                     controller: address,
                     enabled: !busy,
                     keyboardType: TextInputType.url,
-                    decoration: floatField(context, InputDecoration(labelText: '허브 주소', hintText: '내-컴퓨터.tail1234.ts.net', errorText: error), radius: 16),
+                    decoration: floatField(context, InputDecoration(labelText: '허브 주소', hintText: '내-컴퓨터.….ts.net', errorText: error), radius: 16),
                     onSubmitted: (_) => connect(),
                   ),
                   const SizedBox(height: 16),
