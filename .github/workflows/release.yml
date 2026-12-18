@@ -257,7 +257,8 @@ jobs:
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
         run: |
-          scripts/release/sign-mac-hub.sh "$REL"
+          # The official source holds the official team and identity, the checkout a fork's.
+          "$OFFICIAL"/scripts/release/sign-mac-hub.sh "$REL"
           # Signing changes the hashes, so the installers are written after it.
           slug=$(cd "$OFFICIAL" && sh scripts/package-kit.sh --slug)
           mkdir -p "$OFFICIAL/dist/$slug"
@@ -274,7 +275,7 @@ jobs:
           NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
-        run: scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip"
+        run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip"'
       - name: Build and sign the iPhone app
         run: |
           # A second official source: the iPhone build writes into its folder.
