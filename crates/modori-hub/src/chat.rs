@@ -34,6 +34,15 @@ fn replied(p: &V) -> V {
     if !files.is_empty() {
         r["attachments"] = json!(files)
     }
+    // A reply to a widget block usually asks to change that widget.
+    let widgets: Vec<&V> = items(&p["blocks"])
+        .iter()
+        .filter(|b| b["type"] == "widget")
+        .map(|b| &b["id"])
+        .collect();
+    if !widgets.is_empty() {
+        r["widgets"] = json!(widgets)
+    }
     r
 }
 fn text(v: &V) -> Result<&str> {
@@ -736,7 +745,12 @@ impl Store {
                 if let Some(blocks) = b.get("blocks") {
                     check(engine && !self.c.transcript(room), 403)?;
                     check(cmd == "send" && s(&m["text"]).trim().is_empty(), 400)?;
-                    content::blocks(&mut m, blocks)?;
+                    content::blocks(&mut m, blocks, &|id| {
+                        let doc = self
+                            .widget_doc(id)
+                            .map_err(|_| fail(400, "unknown widget"))?;
+                        Ok(s(&doc["title"]).to_owned())
+                    })?;
                 }
                 if let Some(reply) = b.get("replyTo") {
                     let reply = label(reply, 100)?;

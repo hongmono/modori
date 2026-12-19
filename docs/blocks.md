@@ -6,6 +6,7 @@
 bun hub.ts send chat --blocks blocks.json
 echo '[{"type":"heading","text":"이번 주 작업"},{"type":"progress","label":"진행률","value":75}]' | bun hub.ts send chat --blocks -
 echo '[{"type":"image","file":0,"alt":"표지 시안"}]' | bun hub.ts send chat --blocks - --file cover.png
+echo '[{"type":"text","text":"날씨 위젯을 만들었어요."},{"type":"widget","id":"widget-…"}]' | bun hub.ts send chat --blocks -
 ```
 
 | type | 필드와 동작 |
@@ -20,6 +21,7 @@ echo '[{"type":"image","file":0,"alt":"표지 시안"}]' | bun hub.ts send chat 
 | divider | 구분선 |
 | image | file은 함께 보낸 --file 목록에서 0부터 세는 이미지 번호입니다. alt는 설명입니다. 참조하지 않은 첨부는 위쪽에 묶어서 표시합니다. |
 | buttons | key와 options 배열을 지정합니다. multi와 other는 선택 필드입니다. 기존 ask와 같은 버튼·다중 선택·직접 입력 이벤트가 전달됩니다. |
+| widget | id에 [홈 화면 위젯](widgets.md) ID를 씁니다. 보관하지 않은 위젯만 받습니다. 앱이 허브의 현재 정의와 값으로 위젯을 직접 그리고, 값이 바뀌면 다시 그립니다. 버튼은 홈 화면 위젯과 같은 명령을 보냅니다. 허브가 위젯 제목을 title에 넣어 대체 문구로 씁니다. |
 
 한 메시지에 최대 64블록, 128 KiB, 질문 한 묶음(선택지 1~25개)을 보낼 수 있습니다. 알림 방에는 질문을 넣지 않습니다. 다른 비서와 나눈 대화를 옮겨 적는 방(`transcript`)은 일반 텍스트 기록만 받습니다. 새 블록을 모르는 허브는 text, fallback, label, title 순서로 대체 문구를 고릅니다. 기존 앱과 알림에는 허브가 조합한 글이 전달됩니다. 기존 edit으로 고치면 블록은 새 본문으로 교체됩니다.
 
