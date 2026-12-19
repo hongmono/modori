@@ -81,6 +81,7 @@ final class PushAlerts {
   private func configure(base: String, enable: Bool, preview: Bool, relay: String, result: @escaping FlutterResult) {
     setPreview(preview)
     let base = trim(base)
+    HomeWidgetLink.connect(base)
     if self.base != base {
       setEnabled(false)
       change { $0["base"] = base }
@@ -245,8 +246,13 @@ final class PushAlerts {
 
   // MARK: Notifications
 
-  /// Another device read a room. Clears what was read here too.
+  /// Another device read a room, or widget values changed. Clears what was read here too.
   func pushed(_ info: [AnyHashable: Any], done: @escaping (UIBackgroundFetchResult) -> Void) {
+    // Home-screen widget values changed. The widget extension fetches them itself.
+    if info["syncWidgets"] as? String == "1" {
+      HomeWidgetLink.changed()
+      return done(.newData)
+    }
     guard info["syncReads"] as? String == "1", enabled else { return done(.noData) }
     let base = self.base
     network.async {

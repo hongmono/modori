@@ -1430,6 +1430,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "modori-art-ffi"
+version = "0.1.0"
+dependencies = [
+ "modori-art",
+]
+
+[[package]]
 name = "modori-core"
 version = "0.1.0"
 dependencies = [

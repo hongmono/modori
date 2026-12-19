@@ -43,7 +43,13 @@ enum HubRequest {
     guard let root = URLComponents(string: base), root.user == nil, root.password == nil, root.query == nil,
       let host = root.host?.lowercased()
     else { return nil }
-    guard root.scheme == "https", host.hasSuffix(".ts.net") else { return nil }
+    #if MODORI_LOCAL_HUB
+      // Only the widget extension's Debug build sets this, for a test hub on the same Mac.
+      let local = root.scheme == "http" && ["127.0.0.1", "localhost"].contains(host)
+    #else
+      let local = false
+    #endif
+    guard local || root.scheme == "https", local || host.hasSuffix(".ts.net") else { return nil }
     let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
     return URL(string: trimmed + "/v1/" + path)
   }

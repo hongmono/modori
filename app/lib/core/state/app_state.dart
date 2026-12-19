@@ -333,7 +333,8 @@ class AppState {
     if (serverUrl.isEmpty) return;
     work.syncSessions();
     if (active || Platform.isMacOS) _socket?.connect(serverUrl);
-    if (_socket != null || settings.notifications) await settings.setNotifications(settings.notifications);
+    // iOS also passes the new hub to its home-screen widgets this way.
+    if (_socket != null || settings.notifications || Platform.isIOS) await settings.setNotifications(settings.notifications);
     if (Platform.isMacOS) unawaited(updates.checkUpdate());
     await refresh();
   }

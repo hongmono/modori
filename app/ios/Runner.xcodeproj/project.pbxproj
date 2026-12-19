@@ -22,6 +22,18 @@
 		EE0000000000000000000103 /* HubPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000001 /* HubPush.swift */; };
 		EE0000000000000000000104 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000004 /* NotificationService.swift */; };
 		EE0000000000000000000105 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000009 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EE0000000000000000000631 /* HomeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000601 /* HomeWidgets.swift */; };
+		EE0000000000000000000632 /* WidgetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000602 /* WidgetStore.swift */; };
+		EE0000000000000000000633 /* WidgetTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000603 /* WidgetTime.swift */; };
+		EE0000000000000000000634 /* WidgetArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000604 /* WidgetArt.swift */; };
+		EE0000000000000000000635 /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000605 /* WidgetViews.swift */; };
+		EE0000000000000000000636 /* HubPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000001 /* HubPush.swift */; };
+		EE0000000000000000000637 /* Pretendard-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000612 /* Pretendard-Regular.otf */; };
+		EE0000000000000000000638 /* Pretendard-Medium.otf in Resources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000613 /* Pretendard-Medium.otf */; };
+		EE0000000000000000000639 /* Pretendard-SemiBold.otf in Resources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000614 /* Pretendard-SemiBold.otf */; };
+		EE0000000000000000000640 /* Pretendard-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000615 /* Pretendard-Bold.otf */; };
+		EE0000000000000000000641 /* HomeWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000611 /* HomeWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EE0000000000000000000642 /* HomeWidgetLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0000000000000000000616 /* HomeWidgetLink.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,6 +50,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = EE0000000000000000000200;
 			remoteInfo = NotificationService;
+		};
+		EE0000000000000000000650 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000000000000000000660;
+			remoteInfo = HomeWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -59,6 +78,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				EE0000000000000000000105 /* NotificationService.appex in Embed Foundation Extensions */,
+				EE0000000000000000000641 /* HomeWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -94,6 +114,22 @@
 		EE0000000000000000000007 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		EE0000000000000000000008 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		EE0000000000000000000009 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE0000000000000000000601 /* HomeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgets.swift; sourceTree = "<group>"; };
+		EE0000000000000000000602 /* WidgetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetStore.swift; sourceTree = "<group>"; };
+		EE0000000000000000000603 /* WidgetTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTime.swift; sourceTree = "<group>"; };
+		EE0000000000000000000604 /* WidgetArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetArt.swift; sourceTree = "<group>"; };
+		EE0000000000000000000605 /* WidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetViews.swift; sourceTree = "<group>"; };
+		EE0000000000000000000606 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EE0000000000000000000607 /* HomeWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HomeWidgets.entitlements; sourceTree = "<group>"; };
+		EE0000000000000000000608 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		EE0000000000000000000609 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		EE0000000000000000000610 /* ModoriArt.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ModoriArt.h; sourceTree = "<group>"; };
+		EE0000000000000000000611 /* HomeWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HomeWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE0000000000000000000612 /* Pretendard-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Pretendard-Regular.otf"; path = "../../assets/fonts/Pretendard-Regular.otf"; sourceTree = "<group>"; };
+		EE0000000000000000000613 /* Pretendard-Medium.otf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Pretendard-Medium.otf"; path = "../../assets/fonts/Pretendard-Medium.otf"; sourceTree = "<group>"; };
+		EE0000000000000000000614 /* Pretendard-SemiBold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Pretendard-SemiBold.otf"; path = "../../assets/fonts/Pretendard-SemiBold.otf"; sourceTree = "<group>"; };
+		EE0000000000000000000615 /* Pretendard-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Pretendard-Bold.otf"; path = "../../assets/fonts/Pretendard-Bold.otf"; sourceTree = "<group>"; };
+		EE0000000000000000000616 /* HomeWidgetLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetLink.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +142,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		EE0000000000000000000202 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000000000000000000662 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -143,6 +186,7 @@
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				EE0000000000000000000010 /* NotificationService */,
+				EE0000000000000000000670 /* HomeWidgets */,
 			);
 			sourceTree = "<group>";
 		};
@@ -158,12 +202,34 @@
 			path = NotificationService;
 			sourceTree = "<group>";
 		};
+		EE0000000000000000000670 /* HomeWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				EE0000000000000000000601 /* HomeWidgets.swift */,
+				EE0000000000000000000602 /* WidgetStore.swift */,
+				EE0000000000000000000603 /* WidgetTime.swift */,
+				EE0000000000000000000604 /* WidgetArt.swift */,
+				EE0000000000000000000605 /* WidgetViews.swift */,
+				EE0000000000000000000610 /* ModoriArt.h */,
+				EE0000000000000000000612 /* Pretendard-Regular.otf */,
+				EE0000000000000000000613 /* Pretendard-Medium.otf */,
+				EE0000000000000000000614 /* Pretendard-SemiBold.otf */,
+				EE0000000000000000000615 /* Pretendard-Bold.otf */,
+				EE0000000000000000000606 /* Info.plist */,
+				EE0000000000000000000607 /* HomeWidgets.entitlements */,
+				EE0000000000000000000608 /* Debug.xcconfig */,
+				EE0000000000000000000609 /* Release.xcconfig */,
+			);
+			path = HomeWidgets;
+			sourceTree = "<group>";
+		};
 		97C146EF1CF9000F007C117D /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				EE0000000000000000000009 /* NotificationService.appex */,
+				EE0000000000000000000611 /* HomeWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -181,6 +247,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				EE0000000000000000000001 /* HubPush.swift */,
 				EE0000000000000000000002 /* PushAlerts.swift */,
+				EE0000000000000000000616 /* HomeWidgetLink.swift */,
 				EE0000000000000000000003 /* Runner.entitlements */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -225,6 +292,7 @@
 			);
 			dependencies = (
 				EE0000000000000000000302 /* PBXTargetDependency */,
+				EE0000000000000000000651 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -251,6 +319,25 @@
 			productReference = EE0000000000000000000009 /* NotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		EE0000000000000000000660 /* HomeWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EE0000000000000000000680 /* Build configuration list for PBXNativeTarget "HomeWidgets" */;
+			buildPhases = (
+				EE0000000000000000000663 /* Build Rust art */,
+				EE0000000000000000000661 /* Sources */,
+				EE0000000000000000000662 /* Frameworks */,
+				EE0000000000000000000664 /* Resources */,
+				EE0000000000000000000665 /* Allow the local test hub */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HomeWidgets;
+			productName = HomeWidgets;
+			productReference = EE0000000000000000000611 /* HomeWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -270,6 +357,9 @@
 						LastSwiftMigration = 1100;
 					};
 					EE0000000000000000000200 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					EE0000000000000000000660 = {
 						CreatedOnToolsVersion = 27.3;
 					};
 				};
@@ -294,6 +384,7 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				EE0000000000000000000200 /* NotificationService */,
+				EE0000000000000000000660 /* HomeWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -322,6 +413,17 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000000000000000000664 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EE0000000000000000000637 /* Pretendard-Regular.otf in Resources */,
+				EE0000000000000000000638 /* Pretendard-Medium.otf in Resources */,
+				EE0000000000000000000639 /* Pretendard-SemiBold.otf in Resources */,
+				EE0000000000000000000640 /* Pretendard-Bold.otf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -373,6 +475,32 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
 		};
+		EE0000000000000000000663 /* Build Rust art */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Build Rust art";
+			outputPaths = (
+				"$(SRCROOT)/../../target/$(MODORI_TARGET)/release/libmodori_art_ffi.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/../../scripts/build-ios-art.sh\"";
+		};
+		EE0000000000000000000665 /* Allow the local test hub */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Allow the local test hub";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Debug builds may reach a test hub on this Mac over plain HTTP. Release builds never do.\n[ \"$CONFIGURATION\" = Debug ] || exit 0\nplist=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\n/usr/libexec/PlistBuddy -c 'Delete :NSAppTransportSecurity' \"$plist\" 2>/dev/null || true\n/usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' \"$plist\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -393,6 +521,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				EE0000000000000000000101 /* HubPush.swift in Sources */,
 				EE0000000000000000000102 /* PushAlerts.swift in Sources */,
+				EE0000000000000000000642 /* HomeWidgetLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -402,6 +531,19 @@
 			files = (
 				EE0000000000000000000104 /* NotificationService.swift in Sources */,
 				EE0000000000000000000103 /* HubPush.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000000000000000000661 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EE0000000000000000000631 /* HomeWidgets.swift in Sources */,
+				EE0000000000000000000632 /* WidgetStore.swift in Sources */,
+				EE0000000000000000000633 /* WidgetTime.swift in Sources */,
+				EE0000000000000000000634 /* WidgetArt.swift in Sources */,
+				EE0000000000000000000635 /* WidgetViews.swift in Sources */,
+				EE0000000000000000000636 /* HubPush.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -417,6 +559,11 @@
 			isa = PBXTargetDependency;
 			target = EE0000000000000000000200 /* NotificationService */;
 			targetProxy = EE0000000000000000000301 /* PBXContainerItemProxy */;
+		};
+		EE0000000000000000000651 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000000000000000000660 /* HomeWidgets */;
+			targetProxy = EE0000000000000000000650 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -782,6 +929,70 @@
 			};
 			name = Profile;
 		};
+		EE0000000000000000000681 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EE0000000000000000000608 /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = HomeWidgets/HomeWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = HomeWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+		EE0000000000000000000682 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EE0000000000000000000609 /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = HomeWidgets/HomeWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = HomeWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		EE0000000000000000000683 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EE0000000000000000000609 /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = HomeWidgets/HomeWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = HomeWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -821,6 +1032,16 @@
 				EE0000000000000000000501 /* Debug */,
 				EE0000000000000000000502 /* Release */,
 				EE0000000000000000000503 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EE0000000000000000000680 /* Build configuration list for PBXNativeTarget "HomeWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EE0000000000000000000681 /* Debug */,
+				EE0000000000000000000682 /* Release */,
+				EE0000000000000000000683 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

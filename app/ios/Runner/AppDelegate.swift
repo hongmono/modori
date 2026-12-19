@@ -51,6 +51,12 @@ import UserNotifications
       if !PushAlerts.shared.handle(call, result) { self?.handleShare(call, result: result) }
     }
     FlutterMethodChannel(name: "modori/composer", binaryMessenger: messenger).setMethodCallHandler(handleShare)
+    // The chat saw a widget change. The rest of this channel is Android's widget list.
+    FlutterMethodChannel(name: "modori/widgets", binaryMessenger: messenger).setMethodCallHandler { call, result in
+      guard call.method == "changed" else { return result(FlutterMethodNotImplemented) }
+      HomeWidgetLink.changed()
+      result(nil)
+    }
     // Flutter reports increased contrast on iOS, but not reduced transparency.
     let surface = FlutterMethodChannel(name: "modori/surface", binaryMessenger: messenger)
     surface.setMethodCallHandler { call, result in

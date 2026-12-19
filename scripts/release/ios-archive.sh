@@ -2,7 +2,7 @@
 # Archive the official iPhone app and export the signed .ipa for App Store Connect.
 # usage: scripts/release/ios-archive.sh OFFICIAL_SOURCE_DIR OUTPUT_DIR
 # OFFICIAL_SOURCE_DIR comes from `bash scripts/build-public.sh source DIR`. Needs the
-# "Apple Distribution" identity and the two App Store profiles named below.
+# "Apple Distribution" identity and the three App Store profiles named below.
 set -euo pipefail
 [[ $# = 2 ]] || { sed -n '3,5s/^# *//p' "$0" >&2; exit 1; }
 source_dir=$(cd "$1" && pwd)
@@ -10,6 +10,7 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 app_profile=${MODORI_IOS_PROFILE:-Modori Public App Store}
 extension_profile=${MODORI_IOS_EXTENSION_PROFILE:-Modori Notification Service App Store}
+widgets_profile=${MODORI_IOS_WIDGETS_PROFILE:-Modori Home Widgets App Store}
 read -r team bundle < <(python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print(b["appleTeamId"], b["bundleId"])' "$source_dir/branding.json")
 cd "$source_dir"
 # shellcheck disable=SC1091
@@ -20,14 +21,16 @@ cd app
 xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$out/Runner.xcarchive" -jobs 4 \
   DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
-  MODORI_IOS_PROFILE="$app_profile" MODORI_IOS_EXTENSION_PROFILE="$extension_profile" archive
-python3 - "$out/ExportOptions.plist" "$team" "$bundle" "$app_profile" "$extension_profile" <<'PY'
+  MODORI_IOS_PROFILE="$app_profile" MODORI_IOS_EXTENSION_PROFILE="$extension_profile" \
+  MODORI_IOS_WIDGETS_PROFILE="$widgets_profile" archive
+python3 - "$out/ExportOptions.plist" "$team" "$bundle" "$app_profile" "$extension_profile" "$widgets_profile" <<'PY'
 import plistlib, sys
-path, team, bundle, app, extension = sys.argv[1:]
+path, team, bundle, app, extension, widgets = sys.argv[1:]
 with open(path, 'wb') as f:
     plistlib.dump(dict(method='app-store-connect', destination='export', teamID=team,
                        signingStyle='manual', signingCertificate='Apple Distribution',
-                       provisioningProfiles={bundle: app, bundle + '.NotificationService': extension},
+                       provisioningProfiles={bundle: app, bundle + '.NotificationService': extension,
+                                             bundle + '.HomeWidgets': widgets},
                        uploadSymbols=True, manageAppVersionAndBuildNumber=False), f)
 PY
 xcodebuild -exportArchive -archivePath "$out/Runner.xcarchive" -exportPath "$out/export" \

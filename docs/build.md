@@ -55,9 +55,9 @@ flutter build windows --release --split-debug-info=build/symbols
 
 macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
 
-iOS는 Xcode와 Apple 개발자 계정이 필요합니다. 처음에는 `PLATFORM_NAME=iphoneos sh scripts/build-ios-core.sh`로 코어를 먼저 빌드합니다(시뮬레이터는 `iphonesimulator`). `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
+iOS는 Xcode와 Apple 개발자 계정이 필요합니다. 처음에는 `PLATFORM_NAME=iphoneos sh scripts/build-ios-core.sh`로 코어를 먼저 빌드합니다(시뮬레이터는 `iphonesimulator`). 위젯 그림 라이브러리는 Xcode가 `scripts/build-ios-art.sh`로 빌드합니다. `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
 
-iOS 앱에는 알림 서비스 확장(`<bundleId>.NotificationService`)이 들어 있습니다. 릴레이가 깨우면 이 확장이 Tailscale 안에서 허브에 새 메시지를 물어 알림 글을 채우고, 닿지 않으면 "새 소식이 있어요"를 그대로 보여 줍니다. 앱과 확장은 Keychain 그룹 `<팀 ID>.<bundleId>.shared`로 허브 주소와 설정을 나눕니다. 앱 ID에는 Push Notifications를 켜고, App Group은 쓰지 않습니다. Debug 빌드는 APNs 개발 환경, Release 빌드는 운영 환경을 씁니다. 명령줄 Release 빌드는 앱과 확장의 프로필 이름을 `MODORI_IOS_PROFILE`, `MODORI_IOS_EXTENSION_PROFILE`로 넘깁니다(`app/ios/Flutter/Release.xcconfig`, `app/ios/NotificationService/Release.xcconfig`). 같은 이름의 명령줄 `PROVISIONING_PROFILE_SPECIFIER`는 Swift 패키지가 거부하므로 쓰지 않습니다.
+iOS 앱에는 알림 서비스 확장(`<bundleId>.NotificationService`)이 들어 있습니다. 릴레이가 깨우면 이 확장이 Tailscale 안에서 허브에 새 메시지를 물어 알림 글을 채우고, 닿지 않으면 "새 소식이 있어요"를 그대로 보여 줍니다. 앱과 확장은 Keychain 그룹 `<팀 ID>.<bundleId>.shared`로 허브 주소와 설정을 나눕니다. 앱 ID에는 Push Notifications와 App Group `group.<bundleId>`를 켭니다. 그룹은 앱과 홈 화면 위젯 확장(`<bundleId>.HomeWidgets`)이 허브 주소를 나누는 데 씁니다. Debug 빌드는 APNs 개발 환경, Release 빌드는 운영 환경을 씁니다. 명령줄 Release 빌드는 앱과 확장의 프로필 이름을 `MODORI_IOS_PROFILE`, `MODORI_IOS_EXTENSION_PROFILE`, `MODORI_IOS_WIDGETS_PROFILE`로 넘깁니다(`app/ios/Flutter/Release.xcconfig`, `app/ios/NotificationService/Release.xcconfig`, `app/ios/HomeWidgets/Release.xcconfig`). 같은 이름의 명령줄 `PROVISIONING_PROFILE_SPECIFIER`는 Swift 패키지가 거부하므로 쓰지 않습니다.
 
 ### Android 서명
 
