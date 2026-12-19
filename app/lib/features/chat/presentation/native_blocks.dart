@@ -6,6 +6,7 @@ import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/files.dart';
+import 'package:modori/features/chat/presentation/hub_widget.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 
 /// The hub validates the block schema. Unknown blocks from a newer hub still
@@ -111,6 +112,8 @@ Widget catalogBlock(BuildContext context, Json b, {ChatMessage? message, String 
       return Text(b['alt'] ?? '사진을 표시할 수 없어요.');
     case 'buttons':
       if (buttons != null) return buttons;
+    case 'widget':
+      if (b['id'] is String) return HubWidgetBlock(b, key: ValueKey('widget-${b['id']}'), message: message);
   }
   return Text('${b['text'] ?? b['fallback'] ?? b['title'] ?? "[${b['type']}]"}');
 }

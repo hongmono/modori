@@ -307,3 +307,60 @@ async fn public_builds_read_release_files_and_treat_a_missing_one_as_no_update()
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn widgets_use_fixed_routes_and_pictures_draw_without_files() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (a, b, c) = (seen.clone(), seen.clone(), seen.clone());
+    let base = serve(
+        Router::new()
+            .route(
+                "/v1/widgets",
+                get(move || async move {
+                    a.lock().unwrap().push("feed".to_owned());
+                    Json(json!({"widgets":[{"id":"w"}]}))
+                }),
+            )
+            .route(
+                "/v1/widgets/{id}/art/{key}",
+                get(move |uri: Uri| async move {
+                    b.lock().unwrap().push(uri.path().to_owned());
+                    Json(json!({"svg":"<svg xmlns='http://www.w3.org/2000/svg'/>"}))
+                }),
+            )
+            .route(
+                "/v1/widgets/{id}/actions",
+                post(move |Json(body): Json<Value>| async move {
+                    c.lock().unwrap().push(body.to_string());
+                    Json(json!({"ok":true}))
+                }),
+            ),
+    )
+    .await;
+    let h = Hub(hub(base));
+    let feed: Value = serde_json::from_str(&h.widgets().await.unwrap()).unwrap();
+    assert_eq!(feed["widgets"][0]["id"], "w");
+    assert!(h
+        .widget_art("w".into(), "a b".into())
+        .await
+        .unwrap()
+        .starts_with("<svg"));
+    h.widget_action("w".into(), "lamp-on".into()).await.unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        ["feed", "/v1/widgets/w/art/a%20b", r#"{"action":"lamp-on"}"#]
+    );
+
+    let fonts = ArtFonts::load(vec![]);
+    let png = draw_art(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2'><rect width='4' height='2' fill='#D97757'/></svg>".into(),
+        &fonts,
+        40.,
+        20.,
+        2.,
+    )
+    .unwrap();
+    assert_eq!(&png[1..4], b"PNG");
+    assert_eq!(&png[16..24], &[0, 0, 0, 80, 0, 0, 0, 40]);
+    assert!(draw_art("<svg".into(), &fonts, 10., 10., 1.).is_err());
+}

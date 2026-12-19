@@ -438,6 +438,34 @@ impl Hub {
         Ok(String::from_utf8(bounded(res, 1048576, false).await?)?)
     }
 
+    /// Every widget with its values filled in, as a home screen receives them.
+    pub async fn widgets(&self) -> Result<String> {
+        let h = &self.0;
+        let feed = h.request(h.url(&["widgets"])?, None, 200, false).await?;
+        ensure!(feed["widgets"].is_array(), "위젯을 불러오지 못했어요.");
+        Ok(feed.to_string())
+    }
+    /// The picture layer of a widget as SVG text. Its key changes with the values drawn in it.
+    pub async fn widget_art(&self, id: String, key: String) -> Result<String> {
+        let h = &self.0;
+        let art = h
+            .request(h.url(&["widgets", &id, "art", &key])?, None, 200, false)
+            .await?;
+        let svg = art["svg"].as_str().unwrap_or_default();
+        ensure!(!svg.is_empty(), "그림을 불러오지 못했어요.");
+        Ok(svg.to_owned())
+    }
+    /// Names one of the widget's declared actions, as a tap on the home screen does.
+    pub async fn widget_action(&self, id: String, action: String) -> Result<()> {
+        let h = &self.0;
+        let url = h.url(&["widgets", &id, "actions"])?;
+        let reply = h
+            .request(url, Some(json!({"action":action})), 200, false)
+            .await?;
+        ensure!(reply["ok"] == true, "요청을 처리하지 못했어요.");
+        Ok(())
+    }
+
     pub async fn subscribe(&self, alerts: bool) -> Result<Feed> {
         Ok(Feed(events::subscribe(self.0.clone(), alerts)))
     }
@@ -512,4 +540,25 @@ impl Hub {
         tokio::fs::rename(tmp, path).await?;
         Ok(())
     }
+}
+
+/// Fonts for the text in widget pictures, loaded once from the app's own font files.
+#[frb(opaque)]
+pub struct ArtFonts(modori_art::Fonts);
+impl ArtFonts {
+    pub fn load(files: Vec<Vec<u8>>) -> ArtFonts {
+        ArtFonts(modori_art::Fonts::new(files))
+    }
+}
+
+/// Draws a widget picture as PNG with the same renderer as the Android home screen.
+/// Nothing here reads a file or the network.
+pub fn draw_art(
+    svg: String,
+    fonts: &ArtFonts,
+    width: f32,
+    height: f32,
+    scale: f32,
+) -> Result<Vec<u8>> {
+    modori_art::render(&svg, &fonts.0, width, height, scale)?.png()
 }
