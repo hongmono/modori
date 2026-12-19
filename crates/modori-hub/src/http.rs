@@ -448,7 +448,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 )
                 .into_response());
             }
-            ["stream"] if !engine => {
+            ["stream"] => {
                 let latest = q["since"] == "latest";
                 let last = if latest {
                     h.run(|st| st.scalar("SELECT coalesce(max(id),0) FROM events", []))
@@ -555,7 +555,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     ["widgets", id, "art"] if engine => st.widget_art_preview(id, &q),
                     ["widgets", id, "art", key] if !st.c.dev => st.widget_art(id, key),
                     ["widgets"] if !st.c.dev => st.widget_feed(q["refresh"] == "1"),
-                    ["events"] if !engine => Ok(json!({"events":st.events(num(q["since"].as_str().unwrap_or("0"))?)?})),
+                    ["events"] => Ok(json!({"events":st.events(num(q["since"].as_str().unwrap_or("0"))?)?})),
                     _ if !engine => st.dashboard(path, &q),
                     _ => Err(fail(404, "not found")),
                 };

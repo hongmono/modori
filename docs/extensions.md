@@ -12,6 +12,7 @@
 | 작업 목록, 맡긴 일, AI 사용량 | `data/tasks.json`, `data/handoffs.json`, `data/usage.json` |
 | 오래 기억할 내용 | `memory/<이름>.md` |
 | 자유로운 HTML 화면 | 로컬 엔진 소켓의 `POST /spaces/create-html` |
+| 허브 이벤트를 받아 바로 반응하는 프로그램 | 로컬 엔진 소켓의 `GET /stream?since=latest`(SSE, 예: `space.updated`)와 `GET /events?since=<id>` |
 | 허브 주인이 직접 관리하는 확장과 `provider` | `settings.json`의 `extensions` |
 
 `modori extensions`는 이 파일들을 검사해 등록된 확장과 잘못된 곳(`problems`)을 보여 줍니다. 잘못된 파일은 쓰지 않고 마지막으로 맞았던 내용을 유지하며, 비서가 방금 만든 파일이 잘못되면 답장 아래에 표시합니다.

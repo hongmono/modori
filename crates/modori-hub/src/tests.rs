@@ -898,6 +898,58 @@ async fn sse_replays_from_last_event_id_in_sqlite_order() {
     );
 }
 
+/// Programs on the hub's computer follow the same event stream over the engine socket.
+#[tokio::test]
+async fn the_engine_socket_reads_events_and_follows_the_stream() {
+    use axum::body::HttpBody;
+    let (_tmp, mut st) = fixture();
+    send(&mut st, true, "one");
+    let h = hub(st);
+    let local = || http::router(h.clone(), true, None);
+    let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let listed = local().oneshot(get("/events?since=0")).await.unwrap();
+    assert_eq!(listed.status(), 200);
+    let listed: V =
+        serde_json::from_slice(&to_bytes(listed.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(!items(&listed["events"]).is_empty());
+    let mut first = |mut response: axum::response::Response| async move {
+        let data = tokio::time::timeout(
+            Duration::from_secs(3),
+            std::future::poll_fn(|cx| std::pin::Pin::new(response.body_mut()).poll_frame(cx)),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+        String::from_utf8(data.to_vec()).unwrap()
+    };
+    let latest = local().oneshot(get("/stream?since=latest")).await.unwrap();
+    assert_eq!(latest.status(), 200);
+    assert!(first(latest).await.contains("event: ready"));
+    let replay = local().oneshot(get("/stream?since=0")).await.unwrap();
+    assert!(first(replay).await.contains("event: chat.updated"));
+    // The app's address still needs a Tailscale login and the /v1/ prefix.
+    let stranger = served(&h).oneshot(get("/v1/stream?since=0")).await.unwrap();
+    assert_eq!(stranger.status(), 401);
+    let owner = |uri: &str| {
+        Request::builder()
+            .uri(uri)
+            .header(LOGIN_HEADER, USER)
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        served(&h)
+            .oneshot(owner("/stream?since=0"))
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+}
+
 #[tokio::test]
 async fn two_desktops_and_a_phone_resume_independently_and_share_read_progress() {
     use futures_util::StreamExt;
