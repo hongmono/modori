@@ -20,6 +20,7 @@ import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/reveal.dart';
 import 'package:modori/core/ui/surface.dart';
@@ -710,6 +711,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                     ),
                   );
                 },
+              ),
+              // Only a room with nothing to show yet. A cached room opens on its messages.
+              Positioned.fill(
+                top: topInset,
+                left: edge,
+                right: edge,
+                bottom: 8,
+                child: IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: Motion.of(context, Motion.quick),
+                    child: s.chat.loadingRoom
+                        ? Skeleton(
+                            key: const ValueKey('chat-skeleton'),
+                            shape: SkeletonShape.bubbles,
+                            label: '메시지 불러오는 중',
+                            fromBottom: !s.chat.alerts,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
               ),
               Positioned(
                 right: edge,

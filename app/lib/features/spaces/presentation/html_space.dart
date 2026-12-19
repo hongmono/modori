@@ -10,6 +10,7 @@ import 'package:modori/core/free_memory.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/external_link.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -281,7 +282,14 @@ class _SandboxState extends State<_Sandbox> {
             ),
           )
         else if (loaded == null)
-          const Center(child: CircularProgressIndicator()),
+          // Covers the blank page until the program has drawn itself.
+          ColoredBox(
+            color: context.palette.background,
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+            ),
+          ),
       ],
     );
   }

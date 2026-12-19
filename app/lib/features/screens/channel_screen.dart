@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/task_attention.dart';
 
 import 'catalog.dart';
@@ -166,6 +167,14 @@ class _ChannelScreenState extends State<ChannelScreen> {
                 Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium)),
               ],
             ),
+          if (messages == null && !failed)
+            const Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Skeleton(key: ValueKey('screen-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+              ),
+            )
+          else
           Expanded(
             child: RefreshIndicator(
               onRefresh: load,
