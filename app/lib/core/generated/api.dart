@@ -29,6 +29,28 @@ Future<String?> checkRive({required List<int> bytes}) =>
 Future<void> verifyRelease({required String path, required String expected}) =>
     RustLib.instance.api.crateApiVerifyRelease(path: path, expected: expected);
 
+/// Draws a widget picture as PNG with the same renderer as the Android home screen.
+/// Nothing here reads a file or the network.
+Future<Uint8List> drawArt({
+  required String svg,
+  required ArtFonts fonts,
+  required double width,
+  required double height,
+  required double scale,
+}) => RustLib.instance.api.crateApiDrawArt(
+  svg: svg,
+  fonts: fonts,
+  width: width,
+  height: height,
+  scale: scale,
+);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ArtFonts>>
+abstract class ArtFonts implements RustOpaqueInterface {
+  static Future<ArtFonts> load({required List<Uint8List> files}) =>
+      RustLib.instance.api.crateApiArtFontsLoad(files: files);
+}
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AttachmentStream>>
 abstract class AttachmentStream implements RustOpaqueInterface {
   Future<Uint8List?> nextChunk();
@@ -113,6 +135,15 @@ abstract class Hub implements RustOpaqueInterface {
 
   /// Returns the picture to save with `update_channel`, as JSON.
   Future<String> uploadIcon({required Upload file});
+
+  /// Names one of the widget's declared actions, as a tap on the home screen does.
+  Future<void> widgetAction({required String id, required String action});
+
+  /// The picture layer of a widget as SVG text. Its key changes with the values drawn in it.
+  Future<String> widgetArt({required String id, required String key});
+
+  /// Every widget with its values filled in, as a home screen receives them.
+  Future<String> widgets();
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Store>>

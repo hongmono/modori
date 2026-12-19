@@ -6,6 +6,7 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/generated/api.dart' show Feed, Upload;
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/features/chat/data/chat_remote.dart';
+import 'package:modori/features/chat/data/widget_feed.dart';
 import 'package:modori/features/library/data/library_remote.dart';
 import 'package:modori/features/settings/data/settings_remote.dart';
 import 'package:modori/features/settings/domain/settings_api.dart';
@@ -72,7 +73,7 @@ abstract interface class OwnerManagement {
 }
 
 class HttpHubRepository
-    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote
+    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, WidgetsRemote
     implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;

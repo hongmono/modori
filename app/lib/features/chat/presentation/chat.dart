@@ -1563,11 +1563,14 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         ..composerShortcut = _shortcut
         ..focusComposer = _focusCurrentComposer;
     }
-    if (isMac && _compose != state.compose) {
+    // The Mac menu and a widget's edit button ask for the composer.
+    if (_compose != state.compose) {
       _compose?.removeListener(_focusComposer);
       _compose = state.compose..addListener(_focusComposer);
-      _dropTarget = this;
-      composerChannel.setMethodCallHandler(_drop);
+      if (isMac) {
+        _dropTarget = this;
+        composerChannel.setMethodCallHandler(_drop);
+      }
     }
   }
 

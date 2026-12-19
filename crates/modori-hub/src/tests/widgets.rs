@@ -342,3 +342,77 @@ fn the_owner_changes_only_the_background() {
         );
     }
 }
+
+#[test]
+fn a_chat_message_can_show_a_widget_by_its_id() {
+    let (_tmp, mut st) = fixture();
+    let (_, id) = lights(&mut st);
+    let title = st.widget_show(&id).unwrap()["title"].clone();
+    let send = |st: &mut Store, blocks: V| {
+        st.command(
+            true,
+            "chat",
+            "send",
+            &json!({"text":"","blocks":blocks}),
+            vec![],
+        )
+    };
+    let sent = send(
+        &mut st,
+        json!([{"type":"heading","text":"새 위젯"},{"type":"widget","id":format!(" {id} ")}]),
+    )
+    .unwrap();
+    let page = st.page("chat", 9_007_199_254_740_991).unwrap();
+    let m = items(&page["messages"])
+        .iter()
+        .find(|m| m["id"] == sent["id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        m["blocks"][1],
+        json!({"type":"widget","id":id,"title":title})
+    );
+    // Apps that do not know the block and notifications read the title.
+    assert_eq!(m["text"], json!(format!("새 위젯\n{}", s(&title))));
+    for bad in [
+        json!([{"type":"widget"}]),
+        json!([{"type":"widget","id":"widget-missing"}]),
+        json!([{"type":"widget","id":id,"title":"other"}]),
+    ] {
+        assert_eq!(code(send(&mut st, bad.clone())), 400, "{bad}");
+    }
+    let shown = st.widget_show(&id).unwrap();
+    st.widget_edit(&id, "archive", &json!({"revision":shown["revision"]}))
+        .unwrap();
+    assert_eq!(code(send(&mut st, json!([{"type":"widget","id":id}]))), 400);
+}
+
+#[test]
+fn a_reply_to_a_widget_names_it_for_the_engine() {
+    let (_tmp, mut st) = fixture();
+    let (_, id) = lights(&mut st);
+    let shown = st
+        .command(
+            true,
+            "chat",
+            "send",
+            &json!({"text":"","blocks":[{"type":"widget","id":id}]}),
+            vec![],
+        )
+        .unwrap();
+    st.command(
+        false,
+        "chat",
+        "send",
+        &json!({"text":"버튼을 더 크게","replyTo":shown["id"]}),
+        vec![],
+    )
+    .unwrap();
+    let d = st.deliveries(true, Some(0), false).unwrap();
+    let event = items(&d["events"])
+        .iter()
+        .find(|e| e["text"] == "버튼을 더 크게")
+        .unwrap()
+        .clone();
+    assert_eq!(event["replyingTo"]["widgets"], json!([id]));
+}

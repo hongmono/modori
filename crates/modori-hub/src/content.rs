@@ -18,7 +18,8 @@ fn labels(v: &V, max: usize) -> Result<Vec<&str>> {
     check((1..=max).contains(&items(v).len()), 400)?;
     items(v).iter().map(|x| label(x, 240)).collect()
 }
-pub fn blocks(m: &mut V, input: &V) -> Result<()> {
+/// `widget` names a home-screen widget by ID and returns its title, or fails when there is none.
+pub fn blocks(m: &mut V, input: &V, widget: &dyn Fn(&str) -> Result<String>) -> Result<()> {
     let mut list = items(input).to_vec();
     check(
         (1..=64).contains(&list.len()) && input.to_string().len() <= 131072,
@@ -32,6 +33,14 @@ pub fn blocks(m: &mut V, input: &V) -> Result<()> {
                 label(&b["text"], if kind == "text" { 32000 } else { 240 })?.to_owned()
             }
             "divider" => continue,
+            // The app draws the widget's current definition. The title is the text for older apps.
+            "widget" => {
+                fields(b, "type id")?;
+                let id = label(&b["id"], 100)?.to_owned();
+                let title = widget(&id)?;
+                merge(b, json!({"id":id,"title":title}));
+                title
+            }
             "image" => {
                 let i = b["file"].as_u64().ok_or(fail(400, "invalid image"))?;
                 check(
