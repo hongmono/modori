@@ -671,7 +671,7 @@ void main() {
     expect(state.chat.channelUnreadCount('chat'), 0);
   });
 
-  testWidgets('cached room is immediately readable without another request, invalidated on version changes', (tester) async {
+  testWidgets('cached room is immediately readable without another request, read again on version changes', (tester) async {
     final hub = ChatHub()..fillChat(25);
     final state = await pumpApp(tester, const Size(880, 900), hub: hub);
     expect(find.byType(MessageTile).evaluate().length, lessThan(25));
@@ -692,7 +692,9 @@ void main() {
     await state.chat.syncChat();
     expect(state.chat.channelUnread('chat'), isTrue);
     state.chat.openRoom('chat');
-    expect(state.chat.messages, isEmpty);
+    // The last page stands in, without the cache's revision, until the new one arrives.
+    expect(state.chat.messages.first.id, 'm25');
+    expect(state.chat.loadingRoom, isFalse);
     await tester.pumpAndSettle();
     expect(state.chat.channelUnread('chat'), isFalse);
     expect(find.byKey(const ValueKey('delivery-paw')), findsOneWidget);

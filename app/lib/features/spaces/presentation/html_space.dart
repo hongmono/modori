@@ -179,11 +179,14 @@ class _SandboxState extends State<_Sandbox> {
     final ticket = ++generation;
     loading = version;
     try {
-      final source = await (widget.state.repository as HtmlApi).html(widget.doc.id, version);
+      final source = await widget.state.boards.htmlSource(widget.doc.id, version);
       if (!mounted || ticket != generation) return;
       failed = false;
       await _update({..._snapshot(), 'html': source, 'theme': widget.theme});
-      if (mounted && ticket == generation && !failed) setState(() => loaded = version);
+      if (mounted && ticket == generation && !failed) {
+        widget.state.boards.markDrawn(widget.doc.id);
+        setState(() => loaded = version);
+      }
     } catch (_) {
       if (mounted && ticket == generation) setState(() => failed = true);
     } finally {
@@ -282,13 +285,18 @@ class _SandboxState extends State<_Sandbox> {
             ),
           )
         else if (loaded == null)
-          // Covers the blank page until the program has drawn itself.
+          // Covers the blank page until the program has drawn itself. Only its
+          // first drawing in this session waits behind cards; a program seen
+          // before comes back from memory in a moment.
           ColoredBox(
+            key: const ValueKey('html-cover'),
             color: context.palette.background,
-            child: const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
-            ),
+            child: widget.state.boards.drewHtml(widget.doc.id)
+                ? null
+                : const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+                  ),
           ),
       ],
     );

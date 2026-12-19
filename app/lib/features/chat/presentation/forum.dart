@@ -25,6 +25,7 @@ class ForumList extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final posts = s.chat.threads(channel.id).toList();
     // The board's own cards are on their way. Its plain list would only flash before them.
+    // A board seen before in this session is kept, so only its first visit waits.
     final waiting = screen != null && s.boards.detail(screen.id) == null && s.boards.spaceError == null;
     return SafeArea(
       bottom: false,
@@ -53,7 +54,11 @@ class ForumList extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                     child: screen.htmlVersion != null
                         ? const Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중')
-                        : const Skeleton(key: ValueKey('forum-skeleton'), shape: SkeletonShape.posts, label: '글 불러오는 중'),
+                        : Skeleton(
+                            key: const ValueKey('forum-skeleton'),
+                            shape: s.boards.gridBoard(screen.id) ? SkeletonShape.grid : SkeletonShape.posts,
+                            label: '글 불러오는 중',
+                          ),
                   ),
                 )
               else
