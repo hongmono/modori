@@ -58,6 +58,9 @@ class ChatScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
+/// How far above the composer messages start to fade out.
+const chatFadeBand = 36.0;
+
 class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProviderStateMixin {
   // Absent around conversations opened outside the shell, which have no face.
   FaceScopeState? _face;
@@ -564,7 +567,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
           child: IgnorePointer(
             child: AnimatedBuilder(
               animation: motion,
-              builder: (_, child) => SizedBox(height: header(), child: child),
+              builder: (_, child) => SizedBox(height: header() * .78, child: child),
               child: DecoratedBox(
                 key: const ValueKey('chat-top-fade'),
                 decoration: BoxDecoration(
@@ -572,7 +575,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [p.background, if (home) p.background.withValues(alpha: .92), p.background.withValues(alpha: 0)],
-                    stops: home ? const [0, .62, 1] : null,
+                    stops: home ? const [0, .5, 1] : null,
                   ),
                 ),
               ),
@@ -827,51 +830,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('chat-bottom-fade'),
-              decoration: BoxDecoration(
-                gradient: s.chat.alerts
-                    ? null
-                    : LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          p.background.withValues(alpha: 0),
-                          p.background.withValues(alpha: 0.78),
-                          p.background,
-                        ],
-                        stops: const [0, 0.34, 0.86],
-                      ),
+        // Messages fade out over a band above the composer, as they do under the header,
+        // and are covered by the middle of the line about handed-over work. The band
+        // appears only once the newest message has scrolled away from the composer.
+        if (!s.chat.alerts)
+          Positioned(
+            top: -chatFadeBand,
+            height: chatFadeBand,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _scroll,
+                builder: (context, _) => DecoratedBox(
+                  key: const ValueKey('chat-fade-band'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        p.background.withValues(alpha: 0),
+                        p.background.withValues(
+                          alpha: .92 * (_scroll.hasClients && _scroll.positions.length == 1 ? (_scroll.offset / chatFadeBand).clamp(0.0, 1.0) : 0.0),
+                        ),
+                      ],
+                    ),
+                  ),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
-        ),
-        // The line has no surface of its own, so no message may be read behind it.
         Positioned.fill(
           child: IgnorePointer(
-            child: AnimatedOpacity(
-              key: const ValueKey('handoff-cover'),
-              opacity: lines > 0 ? 1 : 0,
-              duration: Motion.of(context, Motion.standard),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 10,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
+            child: LayoutBuilder(
+              builder: (context, box) => DecoratedBox(
+                key: const ValueKey('chat-bottom-fade'),
+                decoration: BoxDecoration(
+                  gradient: s.chat.alerts
+                      ? null
+                      : LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [p.background.withValues(alpha: 0), p.background],
+                          colors: [p.background.withValues(alpha: .92), p.background],
+                          stops: [0, ((lines > 0 ? handoffLineHeight / 2 : 24) / box.maxHeight).clamp(0.0, 1.0)],
                         ),
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                  Expanded(child: ColoredBox(color: p.background, child: const SizedBox.expand())),
-                ],
+                ),
+                child: const SizedBox.expand(),
               ),
             ),
           ),

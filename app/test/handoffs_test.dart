@@ -306,20 +306,30 @@ void main() {
     expect(t.getRect(field).bottom, lessThanOrEqualTo(844 - 320));
   });
 
-  testWidgets('no message can be read behind the line', (t) async {
+  testWidgets('messages fade out above the line and are covered behind it', (t) async {
     final hub = HandoffHub()
       ..fillChat(20)
       ..rows = busy;
     await pumpApp(t, phone, hub: hub);
-    final cover = find.byKey(const ValueKey('handoff-cover'));
-    final solid = find.descendant(of: cover, matching: find.byType(ColoredBox));
-    expect(t.widget<AnimatedOpacity>(cover).opacity, 1);
-    expect(t.widget<ColoredBox>(solid).color.a, 1);
-    expect(t.getRect(solid).top, lessThanOrEqualTo(t.getRect(find.text('맡긴 일 3개 · 답 필요 1')).top));
-    expect(t.getRect(solid).bottom, greaterThanOrEqualTo(t.getRect(field).bottom));
-    hub.rows = [];
-    await changed(t, hub);
-    expect(t.widget<AnimatedOpacity>(cover).opacity, 0);
+    final band = find.byKey(const ValueKey('chat-fade-band'));
+    final area = find.byKey(const ValueKey('chat-bottom-fade'));
+    Color edge() => ((t.widget<DecoratedBox>(band).decoration as BoxDecoration).gradient! as LinearGradient).colors.last;
+    // With the newest message against the composer, nothing covers it.
+    expect(edge().a, 0);
+    t.widget<ListView>(chat).controller!.jumpTo(120);
+    await t.pumpAndSettle();
+    // Scrolled up, messages fade out over the band, as under the header.
+    final gradient = (t.widget<DecoratedBox>(band).decoration as BoxDecoration).gradient! as LinearGradient;
+    expect(gradient.colors.first.a, 0);
+    expect(edge().a, closeTo(.92, 0.01));
+    final label = t.getRect(find.text('맡긴 일 3개 · 답 필요 1'));
+    expect(t.getRect(band).bottom, lessThanOrEqualTo(label.top + 0.1));
+    // Covered by the middle of the line and below it.
+    final cover = (t.widget<DecoratedBox>(area).decoration as BoxDecoration).gradient! as LinearGradient;
+    final rect = t.getRect(area);
+    expect(rect.top + rect.height * cover.stops!.last, lessThanOrEqualTo(label.center.dy + 1));
+    expect(cover.colors.last.a, 1);
+    expect(rect.bottom, greaterThanOrEqualTo(t.getRect(field).bottom));
   });
 
   testWidgets('the message being read does not move on any frame', (t) async {
