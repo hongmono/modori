@@ -76,6 +76,7 @@ class ChatController extends Notifier<ChatState> {
     _quotes.clear();
     _attachments.clear();
     _linkedDrafts.clear();
+    _lastPages.clear();
     _openingRoom = true;
     draft = _prefs.getString('draft') ?? '';
     state = ChatState(draft: draft);
@@ -134,7 +135,20 @@ class ChatController extends Notifier<ChatState> {
 
   int _generation = 0;
 
+  /// Nothing of the room to show yet: not in the page cache, nor read before in this session.
   bool get loadingRoom => conversations != null && _loadedVersion == null && chatError == null && !showingForum;
+
+  // The newest page of the rooms read last, by room. The core's cache only
+  // answers for the exact revision; this one stands in until the newer page comes.
+  final _lastPages = <String, (String, MessagePage)>{};
+  void _keepPage(String id, String version, MessagePage page) {
+    _lastPages.remove(id);
+    _lastPages[id] = (version, page);
+    while (_lastPages.length > 8) {
+      _lastPages.remove(_lastPages.keys.first);
+    }
+  }
+
   final _quotes = <String, ChatMessage>{};
   ChatMessage? get quote => _quotes[roomId];
   void replyTo(ChatMessage? message) {
@@ -292,9 +306,11 @@ class ChatController extends Notifier<ChatState> {
       final api = conversations;
       final version = room?.version ?? 'empty';
       final cached = room != null && api is RecentRooms ? (api as RecentRooms).cachedMessages(id, version) : null;
-      messages = cached?.messages ?? [];
-      more = cached?.more;
-      _loadedVersion = cached == null ? null : version;
+      // A room read before in this session opens on its last page while the newer one loads.
+      final (shown, page) = cached != null ? (version, cached) : _lastPages[id] ?? (null, null);
+      messages = page?.messages ?? [];
+      more = page?.more;
+      _loadedVersion = shown;
       chatError = null;
     }
     markRead();
@@ -342,6 +358,7 @@ class ChatController extends Notifier<ChatState> {
           messages = [...page.messages, ...old.where((m) => !latestIds.contains(m.id))];
         }
         _loadedVersion = current?.version ?? 'empty';
+        _keepPage(id, _loadedVersion!, page);
       }
     } catch (e) {
       if (!_disposed && token == _generation) chatError = e.toString();

@@ -21,6 +21,18 @@ class _RefreshingHub extends FixtureHub implements SessionApi {
       (rows: ++calls <= 2 ? <WorkSession>[] : await pending.future, disconnected: <String>{}, archivedIds: <String>{});
 }
 
+/// Holds every read of handed-off work until [answer] is completed.
+class _SlowHub extends FixtureHub implements SessionApi {
+  var answer = Completer<void>();
+  @override
+  Future<List<Task>> tasks() async => [];
+  @override
+  Future<SessionSnapshot> sessions() async {
+    await answer.future;
+    return (rows: <WorkSession>[], disconnected: <String>{}, archivedIds: <String>{});
+  }
+}
+
 void main() {
   for (final brightness in Brightness.values) {
     testWidgets('title highlight moves right in $brightness', (tester) async {
@@ -64,7 +76,7 @@ void main() {
     expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('empty task list shimmers on pull to refresh but not background events', (tester) async {
+  testWidgets('an empty task list read once stays on pull to refresh and background events', (tester) async {
     final hub = _RefreshingHub();
     final state = await pumpApp(tester, const Size(920, 410), hub: hub);
     state.selectTab(AppTab.tasks);
@@ -83,11 +95,42 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(skeleton, findsOneWidget);
+    // The refresh is under way, but the list has answered before.
+    expect(state.workState.loadingSessions, isTrue);
+    expect(skeleton, findsNothing);
+    expect(find.text('현재 활동 없음'), findsOneWidget);
     hub.pending.complete([]);
     await tester.pumpAndSettle();
     expect(skeleton, findsNothing);
     expect(find.text('현재 활동 없음'), findsOneWidget);
+    state.selectTab(AppTab.chat);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the task list shimmers before its first answer, not when the tab is opened again', (tester) async {
+    final hub = _SlowHub();
+    final state = await pumpApp(tester, const Size(920, 410), hub: hub);
+    final skeleton = find.byKey(const ValueKey('tasks-skeleton'));
+    state.selectTab(AppTab.tasks);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(skeleton, findsOneWidget);
+    hub.answer.complete();
+    await tester.pumpAndSettle();
+    expect(skeleton, findsNothing);
+    expect(find.text('현재 활동 없음'), findsOneWidget);
+
+    state.selectTab(AppTab.chat);
+    await tester.pumpAndSettle();
+    hub.answer = Completer<void>();
+    state.selectTab(AppTab.tasks);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(state.workState.loadingSessions, isTrue);
+    expect(skeleton, findsNothing);
+    expect(find.text('현재 활동 없음'), findsOneWidget);
+    hub.answer.complete();
+    await tester.pumpAndSettle();
     state.selectTab(AppTab.chat);
     await tester.pumpAndSettle();
   });

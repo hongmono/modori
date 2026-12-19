@@ -35,6 +35,9 @@ abstract class WorkState with _$WorkState {
     @Default(false) bool loadingTasks,
     @Default(false) bool loadingSessions,
 
+    /// The hub has answered for handed-off work at least once since connecting.
+    @Default(false) bool sessionsRead,
+
     /// The list above the composer is open. It stays so while one of its rows is looked at.
     @Default(false) bool handoffsOpen,
 
@@ -65,7 +68,10 @@ abstract class WorkState with _$WorkState {
     ];
   }
 
-  bool get waitingForWork => sessions.isEmpty && (tasks?.isEmpty ?? true) && (loadingTasks || loadingSessions);
+  /// Nothing to show and a first answer still on its way. A list read once,
+  /// even an empty one, stays on screen while it is read again.
+  bool get waitingForWork =>
+      sessions.isEmpty && (tasks?.isEmpty ?? true) && ((loadingTasks && tasks == null) || (loadingSessions && !sessionsRead));
 }
 
 final taskProvider = NotifierProvider<TaskController, WorkState>(TaskController.new);
@@ -138,13 +144,14 @@ class TaskController extends Notifier<WorkState> {
         archivedIds: archivedIds,
         sessionError: false,
         loadingSessions: false,
+        sessionsRead: true,
         showingSession: !closed && state.showingSession,
         selectedTaskId: closed ? null : state.selectedTaskId,
         fromChat: !closed && state.fromChat,
       );
     } catch (_) {
       if (!ref.mounted || token != _generation) return;
-      state = state.copyWith(sessionError: true, loadingSessions: false);
+      state = state.copyWith(sessionError: true, loadingSessions: false, sessionsRead: true);
     }
     _sessionPending = false;
   }

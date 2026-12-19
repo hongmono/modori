@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/task_attention.dart';
 
 import 'catalog.dart';
@@ -30,6 +31,11 @@ class ChannelScreen extends StatefulWidget {
   State<ChannelScreen> createState() => _ChannelScreenState();
 }
 
+/// What each screen last showed, by hub connection and screen. A screen read
+/// before in this session opens on it while the hub is asked again.
+typedef _Shown = ({Map<String, Object?> doc, Map<String, dynamic> data, String? next});
+final _shown = Expando<Map<String, _Shown>>('screens shown');
+
 class _ChannelScreenState extends State<ChannelScreen> {
   final scroll = ScrollController();
   late List<Map<String, Object?>>? messages = widget.initial;
@@ -42,6 +48,13 @@ class _ChannelScreenState extends State<ChannelScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initial == null) {
+      if (_shown[widget.api]?[widget.id] case final kept?) {
+        messages = [kept.doc];
+        data = kept.data;
+        next = kept.next;
+      }
+    }
     load();
     widget.revision.addListener(schedule);
     scroll.addListener(more);
@@ -117,6 +130,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
       messages = [doc];
       data = fresh;
       next = page['next'] == cursor ? null : page['next'] as String?;
+      if (widget.initial == null) _keep((doc: doc, data: data, next: next));
     } catch (_) {
       failed = true;
     } finally {
@@ -127,6 +141,15 @@ class _ChannelScreenState extends State<ChannelScreen> {
           schedule();
         }
       }
+    }
+  }
+
+  void _keep(_Shown shown) {
+    final screens = _shown[widget.api] ??= {};
+    screens.remove(widget.id);
+    screens[widget.id] = shown;
+    while (screens.length > 8) {
+      screens.remove(screens.keys.first);
     }
   }
 
@@ -166,6 +189,15 @@ class _ChannelScreenState extends State<ChannelScreen> {
                 Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium)),
               ],
             ),
+          // Only a screen with nothing to show yet. One read before opens on it.
+          if (messages == null && !failed)
+            const Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Skeleton(key: ValueKey('screen-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+              ),
+            )
+          else
           Expanded(
             child: RefreshIndicator(
               onRefresh: load,

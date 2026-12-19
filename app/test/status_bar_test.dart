@@ -86,14 +86,16 @@ void main() {
         final fade = find.byKey(const ValueKey('chat-top-fade'));
         final rect = tester.getRect(fade);
         expect(rect.top, 0);
-        expect(rect.bottom, status + (size.height < 480 ? 76 : 104));
+        final header = status + (size.height < 480 ? 76 : 104);
+        // The fade covers the top of the header only, so more of the conversation shows.
+        expect(rect.bottom, closeTo(header * .78, 0.01));
         final box = tester.widget<DecoratedBox>(fade).decoration as BoxDecoration;
         final gradient = box.gradient! as LinearGradient;
         final background = tester.element(fade).palette.background;
         final controls = status + 48;
         final list = find.byKey(const PageStorageKey('chat'));
         expect(tester.getTopLeft(list).dy, rect.top);
-        expect((tester.widget<ListView>(list).padding! as EdgeInsets).top, rect.height);
+        expect((tester.widget<ListView>(list).padding! as EdgeInsets).top, header);
         expect(gradient.begin, Alignment.topCenter);
         expect(gradient.end, Alignment.bottomCenter);
         expect(gradient.colors.first, background);

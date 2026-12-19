@@ -197,7 +197,7 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 - **Places.** Another channel crossfades in 150ms. A list and one of its items share a horizontal axis for 320ms, the same for tasks, posts and pages on Android and the Mac. Folding never replays it.
 - **Rows** above the composer open in 260ms (Unfold), and what is in them fades in the last 150ms. The lines being read stay where they are. Sending clears them at once, because the flying bubble aims at the final layout.
-- **Loading.** PhaseSwitcher moves between loading, empty, error and content in 260ms. The spinner waits 300ms.
+- **Loading.** PhaseSwitcher moves between loading, empty, error and content in 260ms. The spinner waits 300ms. A channel with nothing to show yet draws grey places in its own layout (Skeleton), a grid forum as a grid, with one light band passing over them that stands still with reduced motion. Only a first load waits there: a channel read before in this session opens on what it last showed while the newer content loads.
 - **Sheets and dialogs** come in slower than they go. Android's back preview follows the finger.
 - The line about handed-over work opens its list upwards in 260ms, and the line itself stays where it was pressed. The panel beside the conversation comes and goes in the same 260ms, only with the work.
 - List items, haptics and hover have no motion of their own, and nothing moves as decoration.
@@ -214,7 +214,7 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 **Notices.** A short result appears in an opaque floating capsule 8px above the composer, or above the bottom edge where there is none (showNotice). It lies over sheets, never over the composer, and leaves after four seconds or when pulled down.
 
-**Handed-over work.** One line above the composer, such as "맡긴 일 2개 · 답 필요 1", without a surface of its own. Messages fade out before they reach it. Pressed, it opens a white card above it with at most 264px of rows that scroll inside. A row has a title and one quiet line: where, what is going on, how long ago. The answer the user owes comes first with a dot in the needs-input colour. What could not be checked says "확인 못 함" and never looks like it is running. It stays apart from the assistant's own progress capsule, which belongs to the conversation. With no open work there is no line. Where there is room for a 276px column beside a conversation of 600px, the same rows stand there instead.
+**Handed-over work.** One line above the composer, such as "맡긴 일 2개 · 답 필요 1", without a surface of its own. Messages fade out over a band above it, as under the header, and are covered from the middle of the line. Pressed, it opens a white card above it with at most 264px of rows that scroll inside. A row has a title and one quiet line: where, what is going on, how long ago. The answer the user owes comes first with a dot in the needs-input colour. What could not be checked says "확인 못 함" and never looks like it is running. It stays apart from the assistant's own progress capsule, which belongs to the conversation. With no open work there is no line. Where there is room for a 276px column beside a conversation of 600px, the same rows stand there instead.
 
 **Answer buttons.** White floating capsules without an outline. The free-text answer beside them is a text button that opens a field in place.
 
