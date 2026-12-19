@@ -52,6 +52,49 @@ class SpaceController extends Notifier<SpaceState> {
         (_pages?.source.matches(doc) == true ? _pages!.rows.where((r) => r['id'] == id).firstOrNull : null);
   }
 
+  String _gridKey(String id) => 'boardGrid.${app.serverUrl}.$id';
+
+  /// Whether the board lays its posts out as a grid. Before its first screen
+  /// arrives in this session, the last one seen on this device answers.
+  bool gridBoard(String id) {
+    final screen = _details[id]?.screen;
+    if (screen == null) return app.prefs.getBool(_gridKey(id)) ?? false;
+    return _grid(screen);
+  }
+
+  static bool _grid(Json screen) => switch (screen['widgets']) {
+    final List widgets => widgets.any((w) => w is Map && w['type'] == 'posts' && w['layout'] == 'grid'),
+    _ => false,
+  };
+
+  void _rememberShape(Space doc) {
+    final screen = doc.screen;
+    if (screen == null || doc.htmlVersion != null) return;
+    final grid = _grid(screen);
+    if ((app.prefs.getBool(_gridKey(doc.id)) ?? false) != grid) app.prefs.setBool(_gridKey(doc.id), grid);
+  }
+
+  // The program's source by space and version, and the spaces drawn so far.
+  // A program seen before opens without the loading cards.
+  final _html = <(String, int), String>{};
+  final _drawn = <String>{};
+  bool drewHtml(String id) => _drawn.contains(id);
+  void markDrawn(String id) => _drawn.add(id);
+
+  Future<String> htmlSource(String id, int version) async {
+    final api = repository, key = (id, version);
+    final kept = _html.remove(key);
+    if (kept != null) return _html[key] = kept;
+    final source = await (api as HtmlApi).html(id, version);
+    if (!identical(api, repository)) return source;
+    _html[key] = source;
+    // Each source can be up to a megabyte. Keep the last few.
+    while (_html.length > 3) {
+      _html.remove(_html.keys.first);
+    }
+    return source;
+  }
+
   bool get spaceChat => state.chat;
   bool get spaceBusy => state.busy;
   String? get spaceError => state.error;
@@ -73,6 +116,8 @@ class SpaceController extends Notifier<SpaceState> {
     pauseSpaces(true);
     state = const SpaceState();
     _pages = null;
+    _html.clear();
+    _drawn.clear();
     pauseSpaces(false);
   }
 
@@ -85,15 +130,22 @@ class SpaceController extends Notifier<SpaceState> {
       final items = await api.spaces();
       if (token != _generation) return;
       final open = {roomId, room?.forum};
-      final details = <String, Space>{};
+      // A board seen before opens on what it last showed while the hub is asked again.
+      final listed = {for (final item in items) item.id};
+      final details = <String, Space>{
+        for (final MapEntry(:key, :value) in _details.entries)
+          if (listed.contains(key)) key: value,
+      };
       for (final item in items.where((s) => open.contains(s.id))) {
         final cached = _details[item.id];
         final focus = room?.forum == item.id ? roomId : null;
         if (cached != null && cached.matches(item) && (focus == null || cached.page == null || postFor(cached, focus) != null)) {
           details[item.id] = cached;
         } else {
-          details[item.id] = focus != null && api is PagedSpaces ? await (api as PagedSpaces).spacePage(item.id, focus: focus) : await api.space(item.id);
+          final fresh = focus != null && api is PagedSpaces ? await (api as PagedSpaces).spacePage(item.id, focus: focus) : await api.space(item.id);
           if (token != _generation) return;
+          details[item.id] = fresh;
+          _rememberShape(fresh);
         }
       }
       state = state.copyWith(index: items, details: details, error: null);
@@ -115,6 +167,7 @@ class SpaceController extends Notifier<SpaceState> {
         index: [for (final item in _index!) item.id == result.id ? result : item],
         details: {..._details, space.id: result},
       );
+      _rememberShape(result);
       return null;
     } catch (e) {
       if (ref.mounted && api == _api && !_paused) await syncSpaces();

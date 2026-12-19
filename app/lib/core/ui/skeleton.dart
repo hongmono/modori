@@ -14,6 +14,9 @@ enum SkeletonShape {
   /// A forum: the search field, then post cards.
   posts,
 
+  /// A forum laid out as a grid: the search field, then picture cards side by side.
+  grid,
+
   /// A program or screen: cards of a few heights.
   cards,
 }
@@ -115,6 +118,8 @@ class _Places extends CustomPainter {
         _conversation(size);
       case SkeletonShape.posts:
         _posts(size);
+      case SkeletonShape.grid:
+        _grid(size);
       case SkeletonShape.cards:
         _cards(size);
     }
@@ -191,6 +196,34 @@ class _Places extends CustomPainter {
       _bar(x, y + 46, inner * line, 12);
       _bar(x, y + 72, 46, 18);
       _bar(x + 54, y + 72, 58, 18);
+    }
+  }
+
+  // Columns, gaps and the picture's 1.4 aspect follow a grid board's PostCards.
+  void _grid(Size size) {
+    final w = size.width;
+    _surface(Rect.fromLTWH(0, 8, w, 48), 24, _field);
+    _bar(18, 25, math.min(w * .36, 140), 14);
+    _bar(2, 78, math.min(w * .28, 110), 16);
+    final columns = (w / 165).floor().clamp(1, 4);
+    final cell = (w - 12 * (columns - 1)) / columns;
+    final picture = (cell - 16) / 1.4;
+    final height = picture + 98;
+    const lines = [(.84, .56), (.62, .74), (.76, .48), (.58, .66)];
+    for (var i = 0; ; i++) {
+      final y = 112.0 + i * (height + 12);
+      if (y >= size.height) break;
+      for (var j = 0; j < columns; j++) {
+        final x = j * (cell + 12);
+        final (title, line) = lines[(i * columns + j) % lines.length];
+        final inner = cell - 24;
+        _surface(Rect.fromLTWH(x, y, cell, height), 18, _card);
+        _bar(x + 8, y + 8, cell - 16, picture, 12);
+        final text = y + 8 + picture + 12;
+        _bar(x + 12, text, inner * title, 16);
+        _bar(x + 12, text + 26, inner * line, 12);
+        _bar(x + 12, text + 48, math.min(46, inner), 18);
+      }
     }
   }
 
