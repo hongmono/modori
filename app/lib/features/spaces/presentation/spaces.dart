@@ -9,6 +9,7 @@ import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -114,15 +115,21 @@ class SpaceBoard extends StatelessWidget {
                         Text(s.boards.spaceError ?? '갱신에 실패했어요. 마지막 내용을 표시합니다.', style: TextStyle(color: p.danger))
                       else if (space.lastAttempt case final time?)
                         Text('${relative(time, s.now())} 갱신', style: TextStyle(color: p.textMuted)),
-                      if (screen == null && s.boards.spaceError == null)
-                        const LinearProgressIndicator()
-                      else if (screen != null && screen['schemaVersion'] != 1)
+                      if (screen != null && screen['schemaVersion'] != 1)
                         const Text('이 화면을 보려면 앱 업데이트가 필요해요.')
                       else if (screen != null && (screen['widgets'] as List).isEmpty)
                         const Text('대화에서 원하는 내용을 알려 주세요.'),
                     ],
                   ),
                 ),
+                // Only the first visit waits here. A loaded board stays until the next one arrives.
+                if (screen == null && s.boards.spaceError == null)
+                  const SliverFillRemaining(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Skeleton(key: ValueKey('space-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+                    ),
+                  ),
                 if (screen?['schemaVersion'] == 1)
                   for (final w in screen!['widgets'])
                     SliverPadding(

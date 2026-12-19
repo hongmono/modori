@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -23,6 +24,8 @@ class ForumList extends StatelessWidget {
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final posts = s.chat.threads(channel.id).toList();
+    // The board's own cards are on their way. Its plain list would only flash before them.
+    final waiting = screen != null && s.boards.detail(screen.id) == null && s.boards.spaceError == null;
     return SafeArea(
       bottom: false,
       child: Center(
@@ -44,6 +47,16 @@ class ForumList extends StatelessWidget {
                   ],
                 ),
               ),
+              if (waiting)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: screen.htmlVersion != null
+                        ? const Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중')
+                        : const Skeleton(key: ValueKey('forum-skeleton'), shape: SkeletonShape.posts, label: '글 불러오는 중'),
+                  ),
+                )
+              else
               Expanded(
                 child: ScrollEdge(child: RefreshIndicator(
                   onRefresh: () => s.chat.syncChat(force: true),
