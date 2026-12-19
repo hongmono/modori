@@ -1,0 +1,13 @@
+[package]
+name = "modori-art-ffi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The iOS home-screen widget is a separate program and cannot use the app's Rust core.
+# This links only the picture renderer into it.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+modori-art = { path = "../modori-art" }

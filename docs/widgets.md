@@ -115,9 +115,16 @@ echo '[{"type":"text","text":"날씨 위젯을 만들었어요."},{"type":"widge
 
 그림은 `crates/modori-art`(resvg)가 폰에서 위젯 크기에 맞춰 그린다. 허브의 검사와 미리보기도 같은 코드를 쓴다. HTML을 쓰지 않은 이유는 측정 결과다. 같은 360x200dp 그림을 에뮬레이터에서 최적화 빌드로 그렸을 때 SVG는 4~15ms였다. 화면 밖 WebView는 약 480ms가 걸렸고, 페이지가 끝났다는 알림 직후에는 빈 그림이 나왔다. 서버에서 그리면 기기 크기와 테마마다 그림을 만들어 보내야 하고, 오프라인에서 접거나 테마를 바꿀 때 새로 그릴 수 없다.
 
-### iPhone, iPad, Mac
+### iPhone
 
-정의, 값 채우기, 명령, `/v1/widgets` API는 그대로 쓸 수 있다. 화면은 WidgetKit으로 새로 만들어야 한다. `Countdown`은 SwiftUI의 상대 시간 글자, `Toggle`과 `Button`은 App Intent(iOS 17, macOS 14 이상)에 대응한다. 그림 층은 같은 Rust 코드로 그릴 수 있다. WidgetKit 확장은 메모리와 갱신 횟수 제한이 더 엄격하므로 실제 기기에서 확인해야 한다.
+iOS 17 이상은 WidgetKit 확장 `HomeWidgets`(`app/ios/HomeWidgets`)가 같은 정의를 SwiftUI로 그린다. 홈 화면 위젯 목록의 "모도리 · 홈 화면 위젯"을 작은, 중간, 큰 크기로 놓고, 길게 눌러 편집에서 허브 위젯을 고른다. 배치 규칙(`cost`, 줄이기, `when`, 숨김 순서)과 문구는 `widget_view.dart`를 옮겨 왔다.
+
+- 앱과 확장은 App Group(`group.<bundleId>`)으로 허브 주소를 나눈다. 확장이 `/v1/widgets`와 그림 SVG를 직접 받아 그룹 폴더에 둔다. 앱이 꺼져 있어도 된다.
+- 그림은 같은 `modori-art`를 C ABI로 감싼 `crates/modori-art-ffi` 정적 라이브러리가 PNG로 그린다. 크기, 화면 배율, 밝기별로 캐시하고, 메모리 한도 때문에 한 장을 6MB 아래로 맞춘다.
+- 갱신: 확장은 15분마다 다시 받고, 다음 일정 시각마다 미리 항목을 만들어 `Countdown`과 `List`를 바꾼다. 허브가 위젯 변경을 알리면 릴레이 푸시(`syncWidgets`)로 앱이 깨어나 다시 그리게 한다. 실패하면 1, 2, 4, 8분 간격으로 다시 확인한다.
+- `Toggle`과 `Button`은 App Intent로 `/actions`를 보내고, 확장 안에서 최대 8초 동안 결과를 기다린다. 대기와 실패 문구는 안드로이드와 같다(30초, 60초).
+- `Countdown`은 SwiftUI의 상대 시간 대신 미리 만든 항목으로 안드로이드와 같은 "32분 뒤" 문구를 쓴다.
+- 아직 없는 것: 눌러서 방 열기(`open`, 지금은 앱만 연다), 투명 스타일(iOS는 카드 색을 채운다), iPad와 Mac 위젯.
 
 ## 다음 후보
 

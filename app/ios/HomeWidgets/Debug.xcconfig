@@ -1,0 +1,10 @@
+#include "../Flutter/Debug.xcconfig"
+// The extension shares the app's version and team, but links only the picture renderer.
+PRODUCT_NAME = HomeWidgets
+PRODUCT_BUNDLE_IDENTIFIER = $(MODORI_APP_ID).HomeWidgets
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+OTHER_LDFLAGS = "$(SRCROOT)/../../target/$(MODORI_TARGET)/release/libmodori_art_ffi.a"
+SWIFT_OBJC_BRIDGING_HEADER = HomeWidgets/ModoriArt.h
+STRIP_STYLE = all
+// Lets a simulator reach a test hub on this Mac over plain HTTP. Release builds never do.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG MODORI_LOCAL_HUB

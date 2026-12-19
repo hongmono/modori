@@ -2,6 +2,8 @@
 PRODUCT_BUNDLE_IDENTIFIER = org.example.modori
 // The notification service and the shared Keychain group are named after the app.
 MODORI_APP_ID = org.example.modori
+// The app and its home-screen widgets share the hub address and the last widget list here.
+MODORI_APP_GROUP = group.$(MODORI_APP_ID)
 PRODUCT_NAME = Modori
 TARGETED_DEVICE_FAMILY = 1,2
 
