@@ -428,20 +428,17 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 return Ok(Json(models::status(c).await).into_response());
             }
             ["commands"] if !engine && !c.dev && models::runs(c).is_some() => {
-                let (provided, list) = h
-                    .run(|st| {
-                        let provided = st.provided("commands");
-                        Ok((provided, st.dashboard(&["commands"], &V::Null)))
-                    })
+                let list = h
+                    .run(|st| Ok(st.dashboard(&["commands"], &V::Null)))
                     .await?;
-                // The provider's commands that are sent as they are speak to
-                // the assistant outside the hub, such as its `/compact`.
+                // Commands that are sent as they are, from the provider or from
+                // a commands file, speak to the assistant outside the hub, such
+                // as its `/compact`. The hub's engine would take them as a prompt.
                 let mut commands: Vec<V> = list
                     .map(|v| items(&v["commands"]).to_vec())
                     .unwrap_or_default();
                 commands.retain(|c| {
-                    !(provided && c["action"] == "terminal"
-                        || models::request(s(&c["command"])).is_some())
+                    !(c["action"] == "terminal" || models::request(s(&c["command"])).is_some())
                 });
                 commands.extend(models::commands(c).await);
                 return Ok(Json(json!({"commands":commands})).into_response());

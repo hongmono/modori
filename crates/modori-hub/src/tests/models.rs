@@ -267,3 +267,33 @@ async fn the_hub_takes_the_chips_message_and_the_engine_never_sees_it() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn a_commands_file_keeps_its_terminal_commands_for_the_outside_assistant_only() {
+    let (_tmp, st) = fixture();
+    let path = crate::data::file(&st.c, "commands");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        json!({"commands":[
+            {"group":"세션","command":"/compact","label":"정리","action":"terminal"},
+            {"group":"모델","command":"/model anthropic-subscription/claude-opus-5-5","label":"Opus","action":"terminal"},
+            {"group":"스킬","command":"/paint","label":"그리기","action":"compose","insert":"그리기 스킬 써서 "}]})
+        .to_string(),
+    )
+    .unwrap();
+    let h = hub(st);
+    lists();
+    use_engine(&h, "agy");
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    // The file was written for the terminal assistant; Antigravity would take
+    // `/compact` as a prompt.
+    assert!(entries(&list, "세션").is_empty(), "{list}");
+    assert_eq!(entries(&list, "스킬"), ["/paint"]);
+    assert!(
+        entries(&list, "모델")
+            .iter()
+            .all(|c| !c.contains("anthropic-subscription")),
+        "{list}"
+    );
+}
