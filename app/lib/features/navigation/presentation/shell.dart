@@ -271,7 +271,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         layout.phone ||
         !isMac &&
             (s.tab == AppTab.chat && s.boards.currentSpace != null && !s.chat.showingForum && !layout.lowHeight && !layout.splitDetail);
-    final VoidCallback? openMenu = !useDrawer && s.settings.sidebarOpen ? null : () => _drawer.currentState?.open();
+    // One menu button at the screen's top left opens and closes the sidebar in every layout.
+    void openMenu() => _toggleSidebar();
     // Keyed by tab only: a fold/unfold must not replay the transition or rebuild what fold_test protects.
     final content = PageStorage(
       bucket: _bucket,

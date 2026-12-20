@@ -47,6 +47,7 @@ class MenuCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TaskAttention(
+    visible: !SidebarShown.of(context),
     // Sits on the circle's edge, not on the corner of its bounding box.
     inset: size * .2 - 4,
     child: FloatCircle(size: size, tooltip: '메뉴', onTap: onTap, child: const Icon(Symbols.menu)),

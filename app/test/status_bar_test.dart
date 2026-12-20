@@ -30,7 +30,7 @@ void main() {
     addTearDown(tester.view.resetPadding);
     final state = await pumpApp(tester, const Size(880, 900), hub: ChatHub());
     expect(tester.getTopLeft(find.byKey(const ValueKey('sidebar'))).dy, 0, reason: 'sidebar colour fills the strip');
-    expect(tester.getTopLeft(find.byKey(const ValueKey('sidebar-menu'))).dy, greaterThan(status));
+    expect(tester.getTopLeft(find.byTooltip('메뉴')).dy, greaterThan(status));
     checkHeader(tester);
 
     state.selectTab(AppTab.tasks);

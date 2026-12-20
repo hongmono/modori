@@ -13,6 +13,16 @@ int waitingTasks(BuildContext context, WidgetRef ref) {
 
 String waitingTasksLabel(int count) => '확인이 필요한 작업 $count개';
 
+/// Whether the sidebar stands beside the screen. Its rows already carry the
+/// dot, so the menu button leaves it out.
+class SidebarShown extends InheritedWidget {
+  const SidebarShown({super.key, required this.shown, required super.child});
+  final bool shown;
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SidebarShown>()?.shown ?? false;
+  @override
+  bool updateShouldNotify(SidebarShown oldWidget) => shown != oldWidget.shown;
+}
+
 /// Marks the button that leads to a hidden sidebar. Unread messages use a
 /// numbered accent badge; this is a plain dot in the "needs input" colour.
 class TaskAttention extends ConsumerWidget {

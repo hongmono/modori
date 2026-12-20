@@ -400,13 +400,16 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
               animation: _progress,
               child: DrawerCover(
                 active: covered,
-                child: ExcludeSemantics(
-                  excluding: covered,
-                  child: IgnorePointer(
-                    ignoring: covered,
-                    child: Focus(
-                      focusNode: _workspace,
-                      child: RepaintBoundary(child: widget.child),
+                child: SidebarShown(
+                  shown: !modal && widget.docked,
+                  child: ExcludeSemantics(
+                    excluding: covered,
+                    child: IgnorePointer(
+                      ignoring: covered,
+                      child: Focus(
+                        focusNode: _workspace,
+                        child: RepaintBoundary(child: widget.child),
+                      ),
                     ),
                   ),
                 ),
@@ -428,16 +431,14 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
                     : 4 * t * (1 - t);
                 final scale = extra > 0 ? available / 360 : 1 - zoom * (modal ? .16 : .055);
                 final radius = isMac ? 14.0 : 26 * zoom;
+                // The toggle belongs to the conversation, not to the sidebar:
+                // it rides the surface's top-left corner, as the panel toggle
+                // holds its top-right, and only steps aside for the traffic lights.
                 const buttonSize = 40.0;
-                final closedButtonLeft = widget.fullScreen ? 9.0 : 81.0;
-                final openButtonLeft = math.max(closedButtonLeft, _width - 8.0 - buttonSize);
-                final buttonLeft = closedButtonLeft + (openButtonLeft - closedButtonLeft) * t;
-                final buttonRight = buttonLeft + buttonSize;
                 final surfaceLeft = dx + macInset;
-                final closedLeading = (closedButtonLeft + buttonSize + 8.0) - 5.0;
-                final lerpLeading = closedLeading + (16.0 - closedLeading) * t;
-                final minClearance = scale > 0 ? ((buttonRight + 8.0) - surfaceLeft) / scale : 0.0;
-                final headerLeading = math.max(lerpLeading, minClearance);
+                final buttonLeft = math.max(widget.fullScreen ? 0.0 : MacWindow.trafficLightsWidth + 1, surfaceLeft + 4);
+                final buttonRight = buttonLeft + buttonSize;
+                final headerLeading = math.max(16.0, scale > 0 ? ((buttonRight + 8.0) - surfaceLeft) / scale : 0.0);
                 final openWidth = preview ? math.max(360.0, bounds.maxWidth - 5 - _width) : bounds.maxWidth - 5 - _width;
                 final stableBodyWidth = isMac && (_inMotion || _dragging) && openWidth > 0 && openWidth < 760
                     ? openWidth

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 
@@ -228,6 +229,9 @@ void main() {
         // Sidebar slides with the pushed surface rather than staying pinned at x=0.
         expect(sidebarRect.right, lessThanOrEqualTo(surfaceRect.left + 0.5));
         expect(surfaceRect.left - sidebarRect.right, inInclusiveRange(-0.5, 5.5));
+        // The toggle stays on the conversation's top left, never inside the sidebar.
+        expect(buttonRect.left, greaterThanOrEqualTo(sidebarRect.right));
+        expect(buttonRect.left, closeTo(math.max(fullScreen ? 0 : 81, surfaceRect.left + 4), 0.5));
       }
     }
 

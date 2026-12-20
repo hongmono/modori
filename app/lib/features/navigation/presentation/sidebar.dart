@@ -241,32 +241,20 @@ class Sidebar extends ConsumerWidget {
               ],
             ),
           )
-        : Align(
+        // The menu button stays at the screen's top left, so the docked column
+        // keeps only the room for that row. A short window has no settings
+        // button at the bottom; it takes that place instead.
+        : compact
+        ? Align(
             alignment: Alignment.centerLeft,
-            child: FloatSurface(
-              child: Container(
-              height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    key: const ValueKey('sidebar-menu'),
-                    tooltip: shortcutHint('사이드바 숨기기', 'B'),
-                    onPressed: s.settings.toggleSidebar,
-                    icon: const Icon(Symbols.menu),
-                  ),
-                  if (compact)
-                    IconButton(
-                      tooltip: shortcutHint('설정', ','),
-                      onPressed: () => showSettings(context),
-                      icon: const Icon(Symbols.settings),
-                    ),
-                ],
-              ),
+            child: FloatCircle(
+              size: 46,
+              tooltip: shortcutHint('설정', ','),
+              onTap: () => showSettings(context),
+              child: const Icon(Symbols.settings),
             ),
-            ),
-          );
+          )
+        : const SizedBox(height: 46);
 
     return Material(
       key: const ValueKey('sidebar'),

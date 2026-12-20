@@ -143,14 +143,22 @@ void main() {
     await pick('sea');
   });
 
-  testWidgets('wide: the sidebar menu hides the sidebar, the screen menu brings it back, and it is remembered', (tester) async {
+  testWidgets('wide: one menu button at the screen\'s top left hides and brings back the sidebar, and it is remembered', (tester) async {
     final state = await pumpApp(tester, const Size(880, 900));
     expect(find.byTooltip('메인 채팅 열기'), findsNothing);
     final contentLeft = tester.getTopLeft(find.byKey(const ValueKey('draft'))).dx;
+    final sidebar = tester.getRect(find.byKey(const ValueKey('sidebar')));
+    final menu = find.byTooltip('메뉴');
+    expect(menu, findsOneWidget, reason: 'the sidebar has no menu button of its own');
+    final open = tester.getRect(menu);
+    expect(open.left - sidebar.right, 12, reason: 'the top left of the screen beside the sidebar');
+    expect(find.byKey(const ValueKey('menu-task-dot')), findsNothing, reason: 'the visible 작업 row already has the dot');
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
+    await tester.tap(menu);
     await tester.pumpAndSettle();
     expect(state.settings.sidebarOpen, isFalse);
+    expect(tester.getRect(menu), open.translate(-sidebar.right, 0), reason: 'same place on the screen, which now starts at the window edge');
+    expect(find.byKey(const ValueKey('menu-task-dot')), findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar'), skipOffstage: false), findsNothing, reason: 'closed panel releases its subtree');
     expect(tester.getTopLeft(find.byKey(const ValueKey('draft'))).dx, lessThan(contentLeft), reason: 'chat moves into the freed space');
 
@@ -162,5 +170,8 @@ void main() {
     await tester.tap(find.byTooltip('메뉴'));
     await tester.pumpAndSettle();
     expect(state.settings.sidebarOpen, isTrue);
+    await tester.tap(find.byTooltip('메뉴'));
+    await tester.pumpAndSettle();
+    expect(state.settings.sidebarOpen, isFalse, reason: 'other screens keep the same button while the sidebar is shown');
   });
 }
