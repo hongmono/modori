@@ -46,7 +46,7 @@ impl Issue {
             ),
             Self::Engine => (
                 "engine_required",
-                "Install and sign in to Claude Code, Codex CLI, omo or pi.",
+                "Install and sign in to Claude Code, Codex CLI, omo, pi or Antigravity CLI.",
             ),
             Self::Conflict => (
                 "conflict",

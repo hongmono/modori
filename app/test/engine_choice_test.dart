@@ -20,6 +20,7 @@ class EngineHub extends FixtureHub implements EnginesApi {
             (id: 'claude', name: 'Claude Code', installed: true, signedIn: true),
             (id: 'codex', name: 'Codex', installed: true, signedIn: false),
             (id: 'omo', name: 'omo', installed: false, signedIn: null),
+            (id: 'agy', name: 'Antigravity', installed: true, signedIn: true),
           ],
         );
   @override
@@ -46,6 +47,7 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(find.text('Codex · 로그인 필요'), findsOneWidget);
+    expect(find.text('Antigravity'), findsOneWidget);
     await tester.tap(find.text('omo · 설치 안 됨'));
     await tester.pumpAndSettle();
     expect(hub.chosen, isEmpty);
@@ -66,6 +68,20 @@ void main() {
     expect(hub.chosen, ['codex']);
     expect(find.descendant(of: row, matching: find.text('Codex')), findsOneWidget);
     expect(find.text('허브 컴퓨터에서 로그인해 주세요.'), findsOneWidget);
+  });
+
+  testWidgets('Antigravity on the hub computer is one of the choices', (tester) async {
+    final hub = EngineHub();
+    await open(tester, hub);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Antigravity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Antigravity로 바꿀까요?'), findsOneWidget);
+    await tester.tap(find.text('바꾸기'));
+    await tester.pumpAndSettle();
+    expect(hub.chosen, ['agy']);
+    expect(find.descendant(of: row, matching: find.text('Antigravity')), findsOneWidget);
   });
 
   testWidgets('a failed change keeps the AI in use and says so', (tester) async {

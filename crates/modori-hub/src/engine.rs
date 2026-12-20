@@ -24,6 +24,7 @@ use tokio::{
 /// have arrived with a download and can start programs. Claude Code loads them
 /// without asking when it is not interactive, so it is told to leave them out.
 /// Codex and omo do so themselves until the user trusts the folder.
+/// Antigravity has no such switch and reads `.agents` in the working folder.
 pub trait Adapter: Send + Sync {
     fn program(&self) -> &str;
     fn name(&self) -> &str;
@@ -40,6 +41,16 @@ pub trait Adapter: Send + Sync {
     }
     /// `files` is the attachment folder when this event has attachments.
     fn command(&self, session: Option<&str>, files: Option<&Path>) -> Command;
+    /// What is written to standard input. Most CLIs read the prompt as it is.
+    fn input(&self, prompt: &str) -> String {
+        prompt.to_owned()
+    }
+    /// The CLI no longer has the conversation it was asked to continue.
+    fn forgot(&self, stderr: &str) -> bool {
+        ["No conversation found", "no rollout found"]
+            .iter()
+            .any(|m| stderr.contains(m))
+    }
     /// The error text is shown to the user, so only pass on the CLI's own
     /// structured message, never stderr.
     fn reply(&self, stdout: &str) -> Result<Answer>;
@@ -73,6 +84,12 @@ struct Omo;
 /// Pi has no permission system of its own: it runs every tool it is given,
 /// so there is no flag to pass and nothing it asks for.
 struct Pi;
+/// The Antigravity CLI. It takes its prompt only as an argument or as stream
+/// JSON, so the prompt goes in as one stream message: an argument would show
+/// the conversation to every process on the computer and is limited in length.
+/// One process per request; `--conversation` continues the room's own
+/// conversation, never `--continue`, which takes the latest of any room.
+struct Agy;
 struct External(String);
 impl Adapter for Claude {
     fn program(&self) -> &str {
@@ -237,6 +254,79 @@ fn pi_events(out: &str) -> Result<Answer> {
     }
     Ok(answer)
 }
+impl Adapter for Agy {
+    fn program(&self) -> &str {
+        "agy"
+    }
+    fn name(&self) -> &str {
+        "Antigravity"
+    }
+    fn command(&self, session: Option<&str>, files: Option<&Path>) -> Command {
+        let mut p = engine_command("agy");
+        // An empty print value: the prompt arrives on standard input.
+        p.args(["-p=", "--input-format", "stream-json"]);
+        p.args(["--output-format", "stream-json"]);
+        // Its "always-proceed" permission setting. Deny rules still apply
+        // (checked with agy 1.6.1). Without it a request outside the working
+        // folder would wait for an answer nobody can give.
+        p.arg("--dangerously-skip-permissions");
+        if let Some(dir) = files {
+            let mut arg = std::ffi::OsString::from("--add-dir=");
+            arg.push(dir);
+            p.arg(arg);
+        }
+        if let Some(id) = session {
+            p.args(["--conversation", id]);
+        }
+        p
+    }
+    fn input(&self, prompt: &str) -> String {
+        format!("{}\n", json!({"event":"user","message":{"content":prompt}}))
+    }
+    fn forgot(&self, stderr: &str) -> bool {
+        stderr.contains("conversation \"") && stderr.contains("\" not found")
+    }
+    fn reply(&self, out: &str) -> Result<Answer> {
+        let mut answer = Answer::default();
+        let mut result = None;
+        for line in out.lines() {
+            let Ok(v) = serde_json::from_str::<V>(line) else {
+                continue;
+            };
+            match s(&v["event"]) {
+                "init" => answer.session = v["conversation_id"].as_str().map(String::from),
+                "step_update" => {
+                    let step = &v["step_update"];
+                    let why = s(&step["tool_info"]["error"]["message"]);
+                    if step["step_type"] == "tool"
+                        && step["state"] == "ERROR"
+                        && (why.starts_with("permission check failed") || why.contains("deny rule"))
+                    {
+                        let p = &step["tool_info"]["parameters"];
+                        let first = |keys: &[&str]| keys.iter().find_map(|k| p[k].as_str());
+                        let input = json!({
+                            "command": first(&["CommandLine", "Command"]),
+                            "path": first(&["Path", "AbsolutePath", "TargetFile", "File"]),
+                            "url": first(&["Url", "URL"]),
+                        });
+                        answer.blocked.push(blocked(s(&step["tool_name"]), &input));
+                    }
+                }
+                "result" => result = Some(v["result"].clone()),
+                _ => (),
+            }
+        }
+        let Some(r) = result else {
+            return Ok(answer);
+        };
+        if let Some(id) = r["conversation_id"].as_str().filter(|id| !id.is_empty()) {
+            answer.session = Some(id.into());
+        }
+        ensure!(r["status"] == "SUCCESS", "{}", s(&r["error"]));
+        answer.text = s(&r["response"]).trim_end().into();
+        Ok(answer)
+    }
+}
 impl Adapter for External {
     fn program(&self) -> &str {
         &self.0
@@ -361,8 +451,10 @@ pub fn tool_path(c: &Config) -> std::ffi::OsString {
     env::join_paths(dirs).unwrap_or(path)
 }
 pub fn executable(name: &str) -> Option<PathBuf> {
-    let path = search_path();
-    for dir in env::split_paths(&path) {
+    executable_on(name, &search_path())
+}
+fn executable_on(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    for dir in env::split_paths(path) {
         if !dir.is_absolute() {
             continue;
         }
@@ -394,10 +486,15 @@ pub fn engine_command(program: &str) -> Command {
     // Command::new with a bare name on Windows does not search for npm .cmd launchers.
     Command::new(executable(program).unwrap_or_else(|| program.into()))
 }
+/// In order of preference when the installer chooses by itself.
 pub fn detect() -> Vec<&'static str> {
-    ["claude", "codex", "omo", "pi"]
-        .into_iter()
-        .filter(|v| executable(v).is_some())
+    detect_on(&search_path())
+}
+fn detect_on(path: &std::ffi::OsStr) -> Vec<&'static str> {
+    ENGINES
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|v| executable_on(v, path).is_some())
         .collect()
 }
 impl Config {
@@ -409,11 +506,12 @@ impl Config {
 }
 /// The owner may switch between the CLIs this hub runs itself. A fixed, external
 /// or custom engine stays the decision of whoever set up the computer.
-const ENGINES: [(&str, &str); 4] = [
+const ENGINES: [(&str, &str); 5] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
     ("omo", "omo"),
     ("pi", "pi"),
+    ("agy", "Antigravity"),
 ];
 fn changeable(c: &Config) -> bool {
     setting("ENGINE").is_none()
@@ -425,6 +523,7 @@ async fn signed_in(program: &str) -> Option<bool> {
     let args: &[&str] = match program {
         "claude" => &["auth", "status"],
         "codex" => &["login", "status"],
+        "agy" => &["login", "--status"],
         _ => return None,
     };
     let run = Command::new(executable(program)?)
@@ -434,6 +533,14 @@ async fn signed_in(program: &str) -> Option<bool> {
         .kill_on_drop(true)
         .output();
     let out = timeout(Duration::from_secs(10), run).await.ok()?.ok()?;
+    if program == "agy" {
+        // Documented: 0 when signed in, 1 otherwise. The account is not read.
+        return match out.status.code() {
+            Some(0) => Some(true),
+            Some(1) => Some(false),
+            _ => None,
+        };
+    }
     if program == "claude" {
         return serde_json::from_slice::<V>(&out.stdout).ok()?["loggedIn"].as_bool();
     }
@@ -450,11 +557,11 @@ pub async fn choices(c: &Config) -> V {
         let installed = found.contains(&id);
         async move { if installed { signed_in(id).await } else { None } }
     };
-    let [claude, codex, omo, pi] = ENGINES.map(|(id, _)| check(id));
-    let (claude, codex, omo, pi) = tokio::join!(claude, codex, omo, pi);
+    let [claude, codex, omo, pi, agy] = ENGINES.map(|(id, _)| check(id));
+    let (claude, codex, omo, pi, agy) = tokio::join!(claude, codex, omo, pi, agy);
     let list: Vec<_> = ENGINES
         .iter()
-        .zip([claude, codex, omo, pi])
+        .zip([claude, codex, omo, pi, agy])
         .map(|((id, name), signed)| {
             json!({"id":id,"name":name,"installed":found.contains(id),"signedIn":signed})
         })
@@ -489,6 +596,7 @@ pub fn named(c: &Config, name: &str) -> Result<Option<Box<dyn Adapter>>> {
         "codex" => Box::new(Codex(c.workspace())),
         "omo" => Box::new(Omo),
         "pi" => Box::new(Pi),
+        "agy" => Box::new(Agy),
         "custom" => {
             let path = s(&c.settings["executable"]);
             ensure!(
@@ -968,15 +1076,13 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
                 return Err(err);
             }
         };
-        let out = run(h, child, &prompt, event).await;
+        let out = run(h, child, &adapter.input(&prompt), event).await;
         // The CLI may have deleted an old conversation. It exits before doing
         // any work, so starting a new one cannot repeat anything.
         if let Ok(out) = &out
             && !out.status.success()
             && session.is_some()
-            && ["No conversation found", "no rollout found"]
-                .iter()
-                .any(|m| String::from_utf8_lossy(&out.stderr).contains(m))
+            && adapter.forgot(&String::from_utf8_lossy(&out.stderr))
         {
             session = None;
             let _ = fs::remove_file(session_file(&h.c, program, room));
@@ -1365,8 +1471,13 @@ mod tests {
     #[test]
     fn engines_keep_the_users_tools() {
         let codex = Codex("/none".into());
-        for engine in [&Claude as &dyn Adapter, &codex, &Omo, &Pi] {
-            let all = args(&engine.command(Some("id"), Some(Path::new("/files")))).join(" ");
+        for engine in [&Claude as &dyn Adapter, &codex, &Omo, &Pi, &Agy] {
+            let all = args(&engine.command(Some("id"), Some(Path::new("/files"))))
+                .into_iter()
+                // Antigravity's name for its "always-proceed" setting, which keeps deny rules.
+                .filter(|a| !(engine.program() == "agy" && a == "--dangerously-skip-permissions"))
+                .collect::<Vec<_>>()
+                .join(" ");
             for flag in [
                 "dangerous",
                 "approve",
@@ -1396,6 +1507,107 @@ mod tests {
                 assert!(!all.iter().any(|a| a.starts_with(skip)), "{all:?}")
             }
         }
+        let all = args(&Agy.command(Some("id"), None));
+        assert!(all.contains(&"--dangerously-skip-permissions".to_owned()));
+        // Plan mode writes a plan and asks back instead of doing the work.
+        assert!(
+            !all.iter()
+                .any(|a| a.starts_with("--mode") || a == "--sandbox")
+        );
+    }
+    #[test]
+    fn antigravity_is_found_and_keeps_each_rooms_conversation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().as_os_str();
+        assert!(detect_on(path).is_empty());
+        for name in ["agy", "codex"] {
+            let file = tmp.path().join(name);
+            fs::write(&file, "#!/bin/sh\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        // Found, and chosen after the CLIs that were there before it.
+        assert_eq!(detect_on(path), ["codex", "agy"]);
+        assert!(ENGINES.iter().any(|(id, _)| *id == "agy") && handed_over("agy"));
+        assert!(!names_its_session("agy"));
+        let first = args(&Agy.command(None, None));
+        assert_eq!(
+            first,
+            [
+                "-p=",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--dangerously-skip-permissions"
+            ]
+        );
+        let next = args(&Agy.command(Some("c-1"), Some(Path::new("/files"))));
+        assert_eq!(next[..6], first[..]);
+        assert_eq!(next[6..], ["--add-dir=/files", "--conversation", "c-1"]);
+        for all in [&first, &next] {
+            // The latest conversation may be another room's.
+            assert!(
+                !all.iter()
+                    .any(|a| matches!(a.as_str(), "-c" | "--continue" | "plan"))
+            );
+        }
+        // The prompt is one stream message and never an argument.
+        let input = Agy.input("이름은 \"모도리\"\n둘째 줄");
+        assert!(input.ends_with('\n') && input.lines().count() == 1);
+        let v: V = serde_json::from_str(&input).unwrap();
+        assert_eq!(
+            v,
+            json!({"event":"user","message":{"content":"이름은 \"모도리\"\n둘째 줄"}})
+        );
+        assert!(Agy.forgot("error: conversation \"c-1\" not found\n"));
+        assert!(!Agy.forgot("error: quota exceeded"));
+        assert!(Claude.forgot("No conversation found with session ID: x"));
+    }
+    #[test]
+    fn antigravity_replies_errors_and_blocked_tools_are_readable() {
+        let lines = |v: &[V]| v.iter().map(|v| format!("{v}\n")).collect::<String>();
+        let ok = Agy
+            .reply(&lines(&[
+                json!({"event":"init","conversation_id":"c-1","init":{"cwd":"/w","permission_mode":"always-proceed"}}),
+                json!({"event":"step_update","step_update":{"conversation_id":"c-1","step_index":0,"state":"DONE","step_type":"user_input"}}),
+                json!({"event":"step_update","step_update":{"conversation_id":"c-1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"touch c.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for unsandboxed \"touch c.txt\": Permission denied for unsandboxed(touch c.txt). Matches user-configured deny rule."}}}}),
+                json!({"event":"step_update","step_update":{"conversation_id":"c-1","step_index":3,"state":"ERROR","step_type":"tool","tool_name":"view_file","tool_info":{"name":"view_file","parameters":{"Path":"/w/none"},"error":{"type":"TOOL_ERROR","message":"file not found"}}}}),
+                json!({"event":"step_update","step_update":{"conversation_id":"c-1","step_index":4,"state":"ACTIVE","step_type":"agent_response","text_delta":"모도리"}}),
+                json!({"event":"result","result":{"conversation_id":"c-1","status":"SUCCESS","response":"모도리\n","num_turns":1}}),
+            ]))
+            .unwrap();
+        assert_eq!(
+            (
+                ok.text.as_str(),
+                ok.session.as_deref(),
+                ok.blocked.as_slice()
+            ),
+            (
+                "모도리",
+                Some("c-1"),
+                &["run_command: touch c.txt".to_owned()][..]
+            )
+        );
+        let failed = Agy.reply(&lines(&[
+            json!({"event":"init","conversation_id":"c-2","init":{}}),
+            json!({"event":"result","result":{"conversation_id":"c-2","status":"ERROR","response":"","error":"quota exhausted","finished_reason":"error"}}),
+        ]));
+        assert_eq!(failed.unwrap_err().to_string(), "quota exhausted");
+        // Cut short before a result: the exit status tells the rest.
+        let cut = Agy
+            .reply(&lines(&[
+                json!({"event":"init","conversation_id":"c-3","init":{}}),
+            ]))
+            .unwrap();
+        assert_eq!(
+            (cut.text.as_str(), cut.session.as_deref()),
+            ("", Some("c-3"))
+        );
+        assert!(Agy.reply("not json\n").unwrap().text.is_empty());
     }
     #[test]
     fn channels_finish_out_of_order_and_nothing_runs_twice() {

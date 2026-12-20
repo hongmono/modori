@@ -314,7 +314,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       if (_engines case final choices?)
         (
           '연결된 AI',
-          [(label: '대화에 쓰는 AI 엔진 Claude 클로드 Codex 코덱스 omo', row: _engineRow(choices, muted))],
+          [(label: '대화에 쓰는 AI 엔진 Claude 클로드 Codex 코덱스 omo pi agy Antigravity 안티그래비티', row: _engineRow(choices, muted))],
           '대화와 기억은 그대로 이어져요. 하던 일이 있으면 마친 뒤에 바뀌어요.',
         ),
       (

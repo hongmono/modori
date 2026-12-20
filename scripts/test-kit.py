@@ -59,11 +59,16 @@ elif name in ("launchctl","systemctl"):
             cmd=[str(root/".local/bin/@SLUG@"),"serve"]
         p=subprocess.Popen(cmd,env={"PATH":os.environ["PATH"],"HOME":str(root)},stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         pid.write_text(str(p.pid))
-elif {"--input-format","app-server","rpc"}&set(args):
+elif name!="agy" and {"--input-format","app-server","rpc"}&set(args):
     # A CLI from before this protocol. The hub has to fall back to one process per request.
     sys.exit("unknown option")
 else:
     prompt=sys.stdin.read()
+    if name=="agy":
+        # One stream message on standard input, never the prompt as an argument.
+        message=json.loads(prompt)
+        assert prompt.count("\n")==1 and message["event"]=="user"
+        prompt=message["message"]["content"]
     assert "Aster" in prompt and "channelId" in prompt
     count=int(seen.read_text()) if seen.exists() else 0
     assert "schedules.json" in prompt and pathlib.Path.cwd().name=="workspace"
@@ -83,6 +88,11 @@ else:
     elif name=="codex":
         assert args[0]=="exec" and "--json" in args
         if count: assert args[-3:]==["resume","session1","-"]
+    elif name=="agy":
+        assert args[:6]==["-p=","--input-format","stream-json","--output-format","stream-json","--dangerously-skip-permissions"]
+        assert not {"-c","--continue","--mode"}&set(args)
+        if count: assert args[-2:]==["--conversation","session1"]
+        else: assert "--conversation" not in args
     else: assert name=="custom"
     seen.write_text(str(count+1))
     result=["reply",json.dumps({"action":"ask","options":["yes"],"question":"ok?"}),json.dumps({"action":"react","emoji":"👍"}),"event reply","","schedule reply"][count]
@@ -92,6 +102,9 @@ else:
     elif name=="codex":
         print(json.dumps({"type":"thread.started","thread_id":"session1"}))
         print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":result}}))
+    elif name=="agy":
+        print(json.dumps({"event":"init","conversation_id":"session1","init":{}}))
+        print(json.dumps({"event":"result","result":{"conversation_id":"session1","status":"SUCCESS","response":result+"\n"}}))
     elif name in ("omo","pi"):
         print(json.dumps({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":result}],"stopReason":"stop"}}))
     else: print(result)
@@ -468,7 +481,7 @@ def switching():
             subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
             state=call("engines")[1]
             assert state["current"]=="claude" and state["changeable"]
-            assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None)]
+            assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None),("agy",False,None)]
             assert "private" not in json.dumps(state)
             first=send("alpha","claude")
             assert record not in first["prompt"] and "--resume" not in first["args"]
@@ -615,5 +628,5 @@ desktop()
 switching()
 for adapter in ["claude","codex","omo","pi"]:
     living(adapter)
-for adapter in ["claude","codex","omo","pi","custom"]:
+for adapter in ["claude","codex","omo","pi","agy","custom"]:
     check(adapter)

@@ -278,7 +278,8 @@ impl Room {
         if self.live.as_ref().is_some_and(|l| l.program != program) {
             self.close(false).await;
         }
-        if !engine::handed_over(program) {
+        // A custom engine, and one with no protocol for staying running.
+        if !engine::handed_over(program) || live::wire(program, Path::new("")).is_none() {
             engine::turn(&self.h, &self.ledger, adapter, event).await?;
             return Ok(false);
         }

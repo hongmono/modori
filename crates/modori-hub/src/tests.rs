@@ -109,6 +109,20 @@ async fn only_the_owner_changes_an_engine_that_the_hub_runs() {
     }
 }
 #[tokio::test]
+async fn antigravity_is_one_of_the_engines_the_owner_can_choose() {
+    let (_tmp, st) = fixture();
+    let h = hub(st);
+    let (code, list) = req(&h, "engines", USER, true, None).await;
+    assert_eq!(code, 200);
+    let ids: Vec<_> = items(&list["engines"])
+        .iter()
+        .map(|e| s(&e["id"]).to_owned())
+        .collect();
+    assert_eq!(ids, ["claude", "codex", "omo", "pi", "agy"]);
+    let agy = engine::named(&h.c, "agy").unwrap().unwrap();
+    assert_eq!((agy.program(), agy.name()), ("agy", "Antigravity"));
+}
+#[tokio::test]
 async fn authentication_and_no_implicit_extensions() {
     let (_tmp, st) = fixture();
     let h = hub(st);
