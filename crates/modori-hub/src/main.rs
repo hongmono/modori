@@ -22,6 +22,7 @@ mod input;
 mod library;
 mod live;
 mod looks;
+mod models;
 mod peer;
 mod plugin;
 mod posts;

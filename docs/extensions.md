@@ -120,7 +120,7 @@
 - 작업: `extensions/tasks.json`에 `{"name":"작업","surfaces":[{"kind":"tasks","id":"tasks"}]}`, `data/tasks.json`에 `{"tasks":[{"id":"a","title":"보고서","state":"active","needsInput":false,"link":null,"updatedAt":"2026-01-31T09:00:00+09:00","checks":[{"what":"초안","done":true}],"activity":[{"at":"2026-01-31T09:00:00+09:00","text":"초안 완료"}]}]}`. `state`는 `active`, `later`, `done`입니다. 앱은 끝난 작업을 `updatedAt`부터 24시간 동안 보여 줍니다. 다른 AI나 프로그램이 하고 있는 일은 같은 파일의 `sessions`에 `[{"id":"s1","title":"문서 정리","state":"working","progress":"초안 작성 중","steps":["자료 확인"],"startedAt":"…","updatedAt":"…"}]`로 씁니다. 아래 '맡긴 일'을 보세요.
 - AI 사용량: `extensions/usage.json`에 `{"name":"AI 사용량"}`, `data/usage.json`에 `{"providers":[{"id":"claude","at":"2026-01-31T09:00:00+09:00","week":{"remaining":62,"resetsAt":"2026-02-02T09:00:00+09:00"}},{"id":"codex","five":{"remaining":80}}]}`. `id`는 `claude`, `codex`, `agy`이고 `remaining`은 남은 퍼센트입니다. 크레딧은 항목에 `"credits":[{"kind":"balance","amount":12.5,"unit":"USD","expiresAt":null}]`을 더하고, `kind`는 `balance`, `promo`, `extra`입니다. `at`을 생략하면 파일을 고친 시각을 씁니다. 앱은 30분이 지난 값을 "알 수 없음"이나 지난 기준으로 표시하고 **설정**에 보여 줍니다.
 - 다른 곳에서 도는 예약: `data/schedules.json`에 `{"items":[{"title":"백업","at":"2026-01-31T04:00:00+09:00","kind":"agent","source":"매일","note":"success","intervalSeconds":600}]}`을 쓰면 **자동으로 하는 일**에 함께 보입니다. 보여 주기만 하고 실행하지 않습니다. `kind`는 `agent`, `post`, `reminder`입니다. 지난 항목은 빠지고 `intervalSeconds`가 있으면 다음 시각으로 넘어갑니다.
-- 비서 프로그램 자체의 명령: `data/commands.json`에 `{"commands":[{"group":"세션","command":"/compact","label":"대화 정리","action":"terminal"}]}`. `action`은 `compose`(입력 칸에 넣기)나 `terminal`입니다. `compose`에서 `group`이 `스킬`이면 `insert`와 관계없이 `/이름` 그대로 넣고, 그 밖에는 `insert` 문구를 넣습니다.
+- 비서 프로그램 자체의 명령: `data/commands.json`에 `{"commands":[{"group":"세션","command":"/compact","label":"대화 정리","action":"terminal"}]}`. `action`은 `compose`(입력 칸에 넣기)나 `terminal`입니다. `compose`에서 `group`이 `스킬`이면 `insert`와 관계없이 `/이름` 그대로 넣고, 그 밖에는 `insert` 문구를 넣습니다. 서버가 직접 실행하는 AI를 쓰는 동안 이 파일의 `/model`, `/thinking`은 보이지 않고 그 AI의 것이 나옵니다.
 
 ### 맡긴 일
 
@@ -266,6 +266,6 @@ python3 -c 'import json,sys; print(json.dumps({"title":sys.argv[1],"html":open(s
 
 ### 명령과 전달
 
-`/today` 메시지는 기존 message 이벤트에 command와 extensionId를 더해 엔진으로 전달합니다. 명령 문자열을 셸에서 실행하지 않습니다. notify 채널은 전화 전달 큐에 들어갑니다. `GET /v1/profile`과 `GET /v1/capabilities`가 현재 비서 ID와 표시 정보, 등록된 확장과 활성 여부를 제공합니다. `/v1/commands`는 앱에서 사용할 명령, `/v1/engine`은 엔진 표시 정보입니다.
+`/today` 메시지는 기존 message 이벤트에 command와 extensionId를 더해 엔진으로 전달합니다. 명령 문자열을 셸에서 실행하지 않습니다. notify 채널은 전화 전달 큐에 들어갑니다. `GET /v1/profile`과 `GET /v1/capabilities`가 현재 비서 ID와 표시 정보, 등록된 확장과 활성 여부를 제공합니다. `/v1/commands`는 앱에서 사용할 명령, `/v1/engine`은 엔진 표시 정보입니다. 서버가 직접 실행하는 AI(claude, codex, omo, pi, agy)이면 `/v1/engine`과 `/v1/commands`의 모델·생각 수준 항목은 서버가 만듭니다. 이때 로컬 공급자의 `terminal` 명령은 별도 엔진의 것이라 빼고 `compose` 명령만 남깁니다. `external`일 때만 공급자의 답을 그대로 씁니다. [설치](설치.md#모델과-생각-수준)를 보세요.
 
 `settings.json`은 허브 데이터 폴더에 있습니다. 기존 `owner`, `port`, `profile`, `engine`을 유지하고 `extensions`만 고칩니다. `provider`에 로컬 프로그램을 하나 등록하면 표준 입출력으로 JSON을 한 줄씩 주고받습니다. 프로그램은 허브 사용자 권한으로 실행되므로 믿을 수 있는 것만 등록합니다.

@@ -45,6 +45,9 @@ pub trait Adapter: Send + Sync {
     fn input(&self, prompt: &str) -> String {
         prompt.to_owned()
     }
+    /// Adds the owner's model and effort, see `models.rs`. Only Antigravity runs
+    /// one process per request. The CLIs that stay running take it in `live.rs`.
+    fn choose(&self, _: &mut Command, _: &models::Choice) {}
     /// The CLI no longer has the conversation it was asked to continue.
     fn forgot(&self, stderr: &str) -> bool {
         ["No conversation found", "no rollout found"]
@@ -283,6 +286,13 @@ impl Adapter for Agy {
     fn input(&self, prompt: &str) -> String {
         format!("{}\n", json!({"event":"user","message":{"content":prompt}}))
     }
+    /// Its models carry the effort in their name, such as `Gemini Neon (High)`,
+    /// the form its own settings keep. `--effort` is refused with those names.
+    fn choose(&self, p: &mut Command, choice: &models::Choice) {
+        if let Some(model) = &choice.model {
+            p.arg(format!("--model={model}"));
+        }
+    }
     fn forgot(&self, stderr: &str) -> bool {
         stderr.contains("conversation \"") && stderr.contains("\" not found")
     }
@@ -506,7 +516,7 @@ impl Config {
 }
 /// The owner may switch between the CLIs this hub runs itself. A fixed, external
 /// or custom engine stays the decision of whoever set up the computer.
-const ENGINES: [(&str, &str); 5] = [
+pub(super) const ENGINES: [(&str, &str); 5] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
     ("omo", "omo"),
@@ -760,6 +770,13 @@ pub fn start(h: Hub) -> Result<()> {
                     ledger.finish(last);
                     continue;
                 }
+                // The chip's `/model` and `/thinking` are for the hub, never the engine.
+                if let Some(program) = models::runs(&h.c)
+                    && models::answer(&h, &program, event).await
+                {
+                    ledger.finish(last);
+                    continue;
+                }
                 let room = s(&event["channelId"]);
                 if !valid_id(room) {
                     eprintln!("engine delivery {last} has no channel");
@@ -960,10 +977,12 @@ impl Handover {
                 )
             })
             .await?;
-        let lines = rows
+        let mut lines = rows
             .iter()
             .map(|row| Ok(record(&serde_json::from_str(s(&row["data"]))?)))
             .collect::<Result<Vec<_>>>()?;
+        // A model change from the chip was for the hub or the outside assistant.
+        lines.retain(|v| !(v["from"] == "user" && models::request(s(&v["text"])).is_some()));
         // Without a switch only the user's words can be new here: a request that
         // an engine could not finish, such as at its usage limit.
         if lines.is_empty() || !fresh && !switched && lines.iter().all(|v| v["from"] != "user") {
@@ -1290,11 +1309,9 @@ fn launch(
     let room = s(&event["channelId"]);
     let files = h.c.dir.join("attachments");
     let attached = !items(&event["attachments"]).is_empty();
-    spawn(
-        h,
-        room,
-        adapter.command(session.as_deref(), attached.then_some(files.as_path())),
-    )
+    let mut command = adapter.command(session.as_deref(), attached.then_some(files.as_path()));
+    adapter.choose(&mut command, &models::chosen(&h.c, adapter.program()));
+    spawn(h, room, command)
 }
 pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process::Child> {
     Ok(command

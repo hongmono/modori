@@ -25,16 +25,31 @@ class CommandsHub extends ChatHub implements CommandApi {
   int reads = 0;
   Future<List<ChatCommand>>? pending;
   String level = 'low';
+
+  /// Another engine than the terminal's, as the hub describes it.
+  EngineStatus? status;
+  List<ChatCommand>? list;
   @override
   Future<List<ChatCommand>> commands() async {
     reads++;
-    return pending ?? Future.value(sampleCommands);
+    return pending ?? Future.value(list ?? sampleCommands);
   }
 
   @override
   Future<EngineStatus> engine() async =>
-      EngineStatus(provider: 'anthropic-subscription', model: 'claude-opus-5-5', thinking: level, actualModel: 'openai/gpt-6');
+      status ?? EngineStatus(provider: 'anthropic-subscription', model: 'claude-opus-5-5', thinking: level, actualModel: 'openai/gpt-6');
 }
+
+/// What the hub offers for Antigravity with Gemini Carbon (High).
+const agyCommands = [
+  ChatCommand('모델', '/model Gemini Neon', 'Gemini Neon', 'Antigravity 모델 바꾸기'),
+  ChatCommand('모델', '/model Gemini Carbon', 'Gemini Carbon', '지금 쓰는 모델'),
+  ChatCommand('모델', '/model Orchestrator (Neon)', 'Orchestrator (Neon)', 'Antigravity 모델 바꾸기'),
+  ChatCommand('생각 수준', '/thinking low', '생각 수준: 낮음', '답하기 전에 얼마나 깊게 생각할지'),
+  ChatCommand('생각 수준', '/thinking high', '생각 수준: 높음', '지금 생각 수준'),
+  ChatCommand('스킬', '/paint', '그리기', '수채화로 만들기', insert: '그리기 스킬 써서 '),
+];
+const agyStatus = EngineStatus(provider: 'agy', model: 'Gemini Carbon', thinking: 'high');
 
 void main() {
   test('product uses the configured Korean and English names', () {
@@ -221,5 +236,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, '/skill78 ');
     expect(hub.actions, isEmpty);
+  });
+
+  testWidgets('the chip reads the engine again when it opens, and offers its models', (tester) async {
+    final hub = CommandsHub()..fillChat(2);
+    await pumpApp(tester, const Size(392, 850), hub: hub);
+    expect(find.text('Opus 5.5 · 낮음'), findsOneWidget);
+    // The owner switched to Antigravity in Settings.
+    hub
+      ..status = agyStatus
+      ..list = agyCommands;
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('Gemini Carbon · 높음'), findsOneWidget);
+    expect(find.byKey(const ValueKey('engine-fallback')), findsNothing);
+    for (final label in ['Gemini Neon', 'Orchestrator (Neon)', '생각 수준: 낮음']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('그리기'), findsNothing);
+    await tester.tap(find.text('Orchestrator (Neon)'));
+    await tester.pumpAndSettle();
+    expect(hub.actions.last['text'], '/model Orchestrator (Neon)');
+    // A model without levels shows only its name.
+    hub.status = const EngineStatus(provider: 'agy', model: 'Orchestrator (Neon)');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Orchestrator (Neon)'), findsOneWidget);
   });
 }

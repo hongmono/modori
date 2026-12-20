@@ -13,6 +13,7 @@
 //! the work and a permission were not, as of 2026-12-17: the account was at its
 //! limit. Those parts follow the published schema and are tested with a double.
 use super::engine::{Answer, blocked};
+use super::models::Choice;
 use super::update::VERSION;
 use super::*;
 use std::collections::{HashMap, HashSet};
@@ -48,16 +49,25 @@ pub trait Wire: Send + Sync {
         false
     }
 }
-pub fn wire(program: &str, folder: &Path) -> Option<Box<dyn Wire>> {
+/// `choice` is the owner's model and effort, see `models.rs`.
+pub fn wire(program: &str, folder: &Path, choice: Choice) -> Option<Box<dyn Wire>> {
     Some(match program {
-        "claude" => Box::new(Claude::default()),
-        "codex" => Box::new(Codex {
-            folder: folder.to_string_lossy().into_owned(),
+        "claude" => Box::new(Claude {
+            choice,
             ..Default::default()
         }),
-        "omo" => Box::new(Omo::default()),
+        "codex" => Box::new(Codex {
+            folder: folder.to_string_lossy().into_owned(),
+            choice,
+            ..Default::default()
+        }),
+        "omo" => Box::new(Omo {
+            choice,
+            ..Default::default()
+        }),
         "pi" => Box::new(Omo {
             pi: true,
+            choice,
             ..Default::default()
         }),
         _ => return None,
@@ -139,6 +149,7 @@ fn strings(list: &[&str]) -> Vec<std::ffi::OsString> {
 
 #[derive(Default)]
 struct Claude {
+    choice: Choice,
     active: bool,
     /// Messages that Claude Code has not taken in yet.
     sent: HashSet<String>,
@@ -172,6 +183,12 @@ impl Wire for Claude {
         let mut dir = std::ffi::OsString::from("--add-dir=");
         dir.push(files);
         args.push(dir);
+        if let Some(model) = &self.choice.model {
+            args.push(format!("--model={model}").into());
+        }
+        if let Some(effort) = &self.choice.effort {
+            args.push(format!("--effort={effort}").into());
+        }
         if let Some(id) = session {
             args.extend(strings(&["--resume", id]));
         }
@@ -283,6 +300,7 @@ enum Call {
 #[derive(Default)]
 struct Codex {
     folder: String,
+    choice: Choice,
     resume: Option<String>,
     thread: Option<String>,
     turn: Option<String>,
@@ -322,11 +340,15 @@ impl Codex {
             .into_iter()
             .map(|text| json!({"type":"text","text":text}))
             .collect();
-        vec![self.call(
-            Call::Turn,
-            "turn/start",
-            json!({"threadId":thread,"input":input}),
-        )]
+        // Codex keeps them for the later turns of the thread too.
+        let mut params = json!({"threadId":thread,"input":input});
+        if let Some(model) = &self.choice.model {
+            params["model"] = json!(model);
+        }
+        if let Some(effort) = &self.choice.effort {
+            params["effort"] = json!(effort);
+        }
+        vec![self.call(Call::Turn, "turn/start", params)]
     }
     fn writes(&mut self) -> Vec<Step> {
         self.flush().into_iter().map(Step::Write).collect()
@@ -527,6 +549,7 @@ impl Wire for Codex {
 #[derive(Default)]
 struct Omo {
     pi: bool,
+    choice: Choice,
     active: bool,
     next: i64,
     /// Messages without an acknowledgement, and whether they opened the turn.
@@ -576,12 +599,22 @@ impl Wire for Omo {
         ])
     }
     fn open(&mut self, _: Option<&str>) -> Vec<V> {
-        if self.pi {
-            return vec![];
+        let mut lines = vec![];
+        if !self.pi {
+            lines.push(json!({"id":"hello","type":"set_client_info","width":80,"capabilities":["interactive_user"]}));
         }
-        vec![
-            json!({"id":"hello","type":"set_client_info","width":80,"capabilities":["interactive_user"]}),
-        ]
+        // Messages of the protocol, so that they also change a conversation that
+        // is resumed (taken by omo 5.1.164). Their answers are passed over.
+        if let Some((provider, model)) =
+            self.choice.model.as_deref().and_then(|m| m.split_once('/'))
+        {
+            lines
+                .push(json!({"id":"model","type":"set_model","provider":provider,"modelId":model}));
+        }
+        if let Some(level) = &self.choice.effort {
+            lines.push(json!({"id":"thinking","type":"set_thinking_level","level":level}));
+        }
+        lines
     }
     fn say(&mut self, text: String) -> Vec<V> {
         vec![self.prompt(text)]
@@ -740,7 +773,7 @@ mod tests {
             ("omo", "--permission-preset full-access"),
             ("pi", "--mode rpc"),
         ] {
-            let args = wire(name, Path::new("/w"))
+            let args = wire(name, Path::new("/w"), Choice::default())
                 .unwrap()
                 .args(Some("id"), Path::new("/files"));
             let all = args
@@ -761,6 +794,72 @@ mod tests {
             ] {
                 assert!(!all.contains(flag), "{all}")
             }
+        }
+    }
+    #[test]
+    fn the_owners_model_and_effort_reach_each_cli() {
+        let choice = |model: &str, effort: &str| Choice {
+            model: Some(model.into()),
+            effort: Some(effort.into()),
+        };
+        let claude = wire("claude", Path::new("/w"), choice("opus", "high"))
+            .unwrap()
+            .args(Some("id"), Path::new("/files"));
+        let claude: Vec<_> = claude.iter().map(|a| a.to_string_lossy()).collect();
+        assert!(
+            claude.contains(&"--model=opus".into()) && claude.contains(&"--effort=high".into())
+        );
+        // Nothing of its own when the owner chose nothing.
+        let plain = wire("claude", Path::new("/w"), Choice::default())
+            .unwrap()
+            .args(None, Path::new("/files"));
+        assert!(
+            !plain
+                .iter()
+                .any(|a| a.to_string_lossy().starts_with("--model"))
+        );
+
+        let mut codex = wire("codex", Path::new("/w"), choice("gpt-6-luna", "medium")).unwrap();
+        let hello = codex.open(None);
+        codex.say("go".into());
+        let out = codex.read(&json!({"id":hello[0]["id"],"result":{}}));
+        let open = written(&out)[1].clone();
+        let out = codex.read(&json!({"id":open["id"],"result":{"thread":{"id":"t"}}}));
+        let start = written(&out)[0].clone();
+        assert_eq!(start["method"], "turn/start");
+        assert_eq!(
+            (&start["params"]["model"], &start["params"]["effort"]),
+            (&json!("gpt-6-luna"), &json!("medium"))
+        );
+
+        for (name, first) in [("omo", 1), ("pi", 0)] {
+            let mut w = wire(
+                name,
+                Path::new("/w"),
+                choice("anthropic/claude-opus-5-5", "low"),
+            )
+            .unwrap();
+            let lines = w.open(Some("s1"));
+            assert_eq!(
+                lines[first],
+                json!({"id":"model","type":"set_model","provider":"anthropic","modelId":"claude-opus-5-5"})
+            );
+            assert_eq!(
+                lines[first + 1],
+                json!({"id":"thinking","type":"set_thinking_level","level":"low"})
+            );
+            // Their answers are not mistaken for a message.
+            assert!(
+                w.read(
+                    &json!({"id":"model","type":"response","command":"set_model","success":false})
+                )
+                .is_empty()
+            );
+            assert!(!w.busy());
+            let plain = wire(name, Path::new("/w"), Choice::default())
+                .unwrap()
+                .open(None);
+            assert_eq!(plain.len(), first);
         }
     }
     #[test]
@@ -890,7 +989,7 @@ mod tests {
     }
     #[test]
     fn pi_opens_quietly_and_answers_dialogs_under_their_own_id() {
-        let mut w = wire("pi", Path::new("/w")).unwrap();
+        let mut w = wire("pi", Path::new("/w"), Choice::default()).unwrap();
         let args = w.args(Some("s1"), Path::new("/files"));
         assert_eq!(
             args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>(),

@@ -34,6 +34,8 @@ struct Live {
     session: Option<String>,
     /// The CLI has spoken the protocol. Without this it never took the request.
     spoke: bool,
+    /// The model and effort it was started with.
+    choice: models::Choice,
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -279,11 +281,19 @@ impl Room {
     /// Err means that nothing was started.
     async fn open(&mut self, adapter: &dyn engine::Adapter, event: &V, turn: Turn) -> Result<bool> {
         let program = adapter.program();
-        if self.live.as_ref().is_some_and(|l| l.program != program) {
+        // Another engine, or another model or effort since it started. The
+        // conversation goes on in the new process.
+        if self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.program != program || l.choice != models::chosen(&self.h.c, program))
+        {
             self.close(false).await;
         }
         // A custom engine, and one with no protocol for staying running.
-        if !engine::handed_over(program) || live::wire(program, Path::new("")).is_none() {
+        if !engine::handed_over(program)
+            || live::wire(program, Path::new(""), Default::default()).is_none()
+        {
             engine::turn(&self.h, &self.ledger, adapter, event).await?;
             return Ok(false);
         }
@@ -329,8 +339,9 @@ impl Room {
     }
     fn launch(&mut self, adapter: &dyn engine::Adapter, session: Option<String>) -> Result<Vec<V>> {
         let program = adapter.program();
-        let mut wire =
-            live::wire(program, &self.h.c.workspace()).ok_or_else(|| anyhow!("unknown engine"))?;
+        let choice = models::chosen(&self.h.c, program);
+        let mut wire = live::wire(program, &self.h.c.workspace(), choice.clone())
+            .ok_or_else(|| anyhow!("unknown engine"))?;
         let session = session.or_else(|| engine::names_its_session(program).then(uid));
         let mut command = engine::engine_command(program);
         command.args(wire.args(session.as_deref(), &self.h.c.dir.join("attachments")));
@@ -375,6 +386,7 @@ impl Room {
             errors,
             session,
             spoke: false,
+            choice,
         });
         Ok(open)
     }

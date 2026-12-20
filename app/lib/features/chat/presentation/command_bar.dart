@@ -145,6 +145,8 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
 
   Future<void> _show(bool settings) async {
     final id = ++_generation;
+    // The owner may have chosen another AI in Settings since it was read.
+    if (settings) unawaited(_refresh());
     _settings = settings;
     _open = true;
     _failed = false;

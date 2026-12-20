@@ -8,6 +8,7 @@ use tower::ServiceExt;
 mod extension;
 mod handoffs;
 mod looks;
+mod models;
 mod takeover;
 mod widgets;
 pub(crate) const USER: &str = "owner@example.invalid";
