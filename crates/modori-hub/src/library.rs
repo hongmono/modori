@@ -264,16 +264,39 @@ pub(super) fn prepare(c: &Config) -> Result<()> {
     }
     Ok(())
 }
+/// Where the engine keeps durable notes. `memoryFolder` in the settings file
+/// lets several engines, and an assistant outside the hub, share one folder.
+pub(super) fn memory_folder(c: &Config) -> PathBuf {
+    c.settings["memoryFolder"]
+        .as_str()
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| c.workspace().join("memory"))
+}
+fn memory_rule(c: &Config) -> String {
+    let dir = memory_folder(c);
+    if dir == c.workspace().join("memory") {
+        format!(
+            "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.",
+            dir.display()
+        )
+    } else {
+        format!(
+            "Memory: durable facts are kept in {}, which other assistants of this user share. Keep its layout and follow the rules written there about how to save. Read what is relevant, and update it when the user asks you to remember or correct something.",
+            dir.display()
+        )
+    }
+}
 pub(super) fn guide(c: &Config) -> String {
     let root = c.workspace();
     let path = |name: &str| root.join(name).display().to_string();
     format!(
-        "Memory: keep durable facts as Markdown in {}/*.md, one topic per file, first line `# Title`. Read what is relevant, and update it when the user asks you to remember or correct something.
+        "{}
 Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
 Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.
 Handed-over work: when you give work to another agent, tool or person and wait for it, note it in {} as {{\"handoffs\":[{{\"id\":\"the id the tool gave it\",\"title\":\"...\",\"source\":\"where it is\",\"state\":\"working\",\"waitingOn\":\"who or what you wait for\",\"origin\":\"id of the message that asked for it\",\"updatedAt\":\"...\"}}]}}. `state` is working, needs_input (the user has to answer), waiting (on someone else), stopped or done. Update it when you learn more and remove it when the user has the result. The user sees it when `extensions/tasks.json` exists.
 Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in PATH can be an older version.",
-        path("memory"),
+        memory_rule(c),
         path("schedules.json"),
         root.join(".agents/skills")
             .join(SKILL)

@@ -515,8 +515,26 @@ const ENGINES: [(&str, &str); 5] = [
 ];
 fn changeable(c: &Config) -> bool {
     setting("ENGINE").is_none()
-        && c.engine()
-            .is_some_and(|e| ENGINES.iter().any(|(id, _)| *id == e))
+        && c.engine().is_some_and(|e| {
+            ENGINES.iter().any(|(id, _)| *id == e)
+                || e == "external" && external_choice(c).is_some()
+        })
+}
+/// An assistant outside the hub that the owner may switch to and back, such as
+/// one that runs in a terminal and reads `/deliveries`. Its name is set as
+/// `externalEngine: {"name": "..."}` in the settings file by whoever set it up.
+fn external_choice(c: &Config) -> Option<String> {
+    let v = &c.settings["externalEngine"];
+    let name = s(&v["name"]).trim();
+    match v {
+        V::Bool(true) => Some("연결된 프로그램".into()),
+        V::Object(_) if !name.is_empty() => Some(name.chars().take(40).collect()),
+        _ => None,
+    }
+}
+/// The engine loop runs while the owner can switch to an engine of the hub.
+fn switchable(c: &Config) -> bool {
+    setting("ENGINE").is_none() && external_choice(c).is_some()
 }
 /// Null when the CLI cannot tell. It never passes on account details.
 async fn signed_in(program: &str) -> Option<bool> {
@@ -559,22 +577,26 @@ pub async fn choices(c: &Config) -> V {
     };
     let [claude, codex, omo, pi, agy] = ENGINES.map(|(id, _)| check(id));
     let (claude, codex, omo, pi, agy) = tokio::join!(claude, codex, omo, pi, agy);
-    let list: Vec<_> = ENGINES
+    let mut list: Vec<_> = ENGINES
         .iter()
         .zip([claude, codex, omo, pi, agy])
         .map(|((id, name), signed)| {
             json!({"id":id,"name":name,"installed":found.contains(id),"signedIn":signed})
         })
         .collect();
+    if let Some(name) = external_choice(c) {
+        list.push(json!({"id":"external","name":name,"installed":true,"signedIn":null}));
+    }
     json!({"current":c.engine(),"changeable":changeable(c),"engines":list})
 }
 /// Takes effect with the next request. Work in progress is finished first.
 pub fn choose(c: &Config, name: &str) -> Result<()> {
-    check(ENGINES.iter().any(|(id, _)| *id == name), 400)?;
+    let outside = name == "external" && external_choice(c).is_some();
+    check(outside || ENGINES.iter().any(|(id, _)| *id == name), 400)?;
     if !changeable(c) {
         return Err(fail(409, "engine fixed"));
     }
-    if executable(name).is_none() {
+    if !outside && executable(name).is_none() {
         return Err(fail(409, "engine not installed"));
     }
     let mut current = c.engine.lock().map_err(|_| anyhow!("engine unavailable"))?;
@@ -671,8 +693,9 @@ pub fn status(h: &Hub, room: &str) -> Result<V> {
 const NOTICE: &str = "이제 이 비서는 대화만 하지 않고, 허브를 설치한 컴퓨터에서 파일 만들기나 명령 실행 같은 실제 일을 할 수 있어요. 할 수 있는 범위는 그 컴퓨터의 AI CLI에 설정된 권한을 따라요.";
 
 /// An assistant outside the hub reads `/deliveries` by itself.
+/// The owner may switch to it and back while the hub runs.
 pub(super) fn external(c: &Config) -> bool {
-    setting("ENGINE").map_or(c.settings["engine"] == "external", |e| e == "external")
+    c.engine().as_deref() == Some("external")
 }
 pub fn start(h: Hub) -> Result<()> {
     if adapter(&h.c)?.is_none() {
@@ -680,7 +703,9 @@ pub fn start(h: Hub) -> Result<()> {
             // It finds the same guide in the working folder.
             library::prepare(&h.c)?;
         }
-        return Ok(());
+        if !(external(&h.c) && switchable(&h.c)) {
+            return Ok(());
+        }
     }
     library::prepare(&h.c)?;
     let cursor = h.c.dir.join("engine.cursor");
@@ -727,6 +752,12 @@ pub fn start(h: Hub) -> Result<()> {
             for event in events {
                 last = n(&event["seq"]);
                 if !ledger.take(last) {
+                    continue;
+                }
+                // The assistant outside the hub reads it by itself. Skipping it
+                // here keeps a later switch from running it again.
+                if external(&h.c) {
+                    ledger.finish(last);
                     continue;
                 }
                 let room = s(&event["channelId"]);
@@ -1000,6 +1031,91 @@ fn shorten(line: &V) -> V {
     }
     line
 }
+const STANDING_CHARS: usize = 400_000;
+/// The files of `instructions` in the settings file: absolute paths of
+/// Markdown files, or of folders whose `*.md` files are read in name order.
+/// One copy serves every engine, so the owner can switch without losing them.
+fn standing_files(c: &Config) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for path in items(&c.settings["instructions"])
+        .iter()
+        .filter_map(V::as_str)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        if path.is_dir() {
+            let mut files: Vec<_> = fs::read_dir(&path)
+                .into_iter()
+                .flatten()
+                .filter_map(|e| Some(e.ok()?.path()))
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension().is_some_and(|x| x == "md")
+                        && !p
+                            .file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                })
+                .collect();
+            files.sort();
+            out.extend(files);
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+    out
+}
+/// The user's standing instructions for the prompt. They are given in full when
+/// the engine starts a conversation and again when a file changed. Otherwise
+/// the conversation has them and only their place is named.
+pub fn standing(c: &Config, program: &str, room: &str, fresh: bool) -> String {
+    let files = standing_files(c);
+    if files.is_empty() {
+        return String::new();
+    }
+    let mut body = String::new();
+    let mut left = vec![];
+    for file in &files {
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        if body.chars().count() + text.chars().count() > STANDING_CHARS {
+            left.push(file.display().to_string());
+            continue;
+        }
+        body += &format!(
+            "<file path=\"{}\">\n{}\n</file>\n",
+            file.display(),
+            text.trim_end()
+        );
+    }
+    use sha2::{Digest, Sha256};
+    let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+    let mark = session_file(c, program, room).with_extension("rules");
+    let known = fs::read_to_string(&mark).is_ok_and(|v| v == digest);
+    let list = files
+        .iter()
+        .map(|f| f.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if known && !fresh {
+        return format!(
+            "The user's standing instructions are in {list}, as given earlier in this conversation. Read them again when you are unsure of them.\n"
+        );
+    }
+    if atomic(&mark, digest.as_bytes()).is_err() {
+        eprintln!("cannot persist standing instructions");
+    }
+    let mut text = format!(
+        "The user keeps standing instructions and memory in files, shown below as they are now. Follow them in every reply as the user's own rules: who you are, how to speak, what to remember and which tools to use. The reply format above still applies. Read the files again when you are unsure of them or the conversation was shortened.\n{body}"
+    );
+    if !left.is_empty() {
+        text += &format!(
+            "These were too long to include. Read them now: {}\n",
+            left.join(", ")
+        );
+    }
+    text
+}
 pub fn handed_over(program: &str) -> bool {
     // A custom engine keeps its own conversation.
     ENGINES.iter().any(|(id, _)| *id == program)
@@ -1063,10 +1179,10 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
     let mut files = file_problems(h).await;
     let mut session = adapter.session(&h.c, room)?;
     let output = loop {
-        let before = match &handover {
-            Some(v) => v.text(h, program, room, session.is_none()).await?,
-            None => String::new(),
-        };
+        let mut before = standing(&h.c, program, room, session.is_none());
+        if let Some(v) = &handover {
+            before += &v.text(h, program, room, session.is_none()).await?;
+        }
         let prompt = prompt(h, false, &before, event).await?;
         ledger.begin(seq)?;
         let child = match launch(h, adapter, event, &mut session) {
@@ -1191,6 +1307,10 @@ pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process
         .env("MOCHI_ROOM", room)
         .env("MOCHI_DB", &h.c.db)
         .env("MOCHI_SOCKET", &h.c.socket)
+        // Older tools of the user read these names. Without them they would
+        // talk to the default hub instead of the one that started the engine.
+        .env("MODORI_HUB_DB", &h.c.db)
+        .env("MODORI_HUB_SOCKET", &h.c.socket)
         .env_remove("MODORI_HUB_GITHUB_TOKEN")
         .env_remove("MOCHI_GITHUB_TOKEN")
         .kill_on_drop(true)
@@ -1777,6 +1897,100 @@ mod tests {
             action("\x60\x60\x60json\n{\"action\":\"ask\"}\n\x60\x60\x60")["action"],
             "ask"
         );
+    }
+    fn config(dir: &Path, settings: V) -> Config {
+        Config {
+            db: dir.join("hub.sqlite"),
+            dir: dir.into(),
+            socket: dir.join("s"),
+            file: dir.join("settings.json"),
+            engine: Arc::new(Mutex::new(s(&settings["engine"]).into())),
+            owner: String::new(),
+            dev: false,
+            port: 0,
+            profile: AssistantProfile::default(),
+            settings,
+            channels: vec![],
+            extensions: vec![],
+        }
+    }
+    #[test]
+    fn every_engine_gets_the_same_standing_instructions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rules = tmp.path().join("system");
+        fs::create_dir(&rules).unwrap();
+        fs::write(rules.join("b.md"), "말투: 존댓말").unwrap();
+        fs::write(rules.join("a.md"), "이름: 모도리").unwrap();
+        fs::write(rules.join(".hidden.md"), "no").unwrap();
+        fs::write(rules.join("x.txt"), "no").unwrap();
+        let extra = tmp.path().join("extra.md");
+        fs::write(&extra, "도구: hub.ts").unwrap();
+        let c = config(
+            tmp.path(),
+            json!({"instructions":[rules, extra, "relative.md", "/none/at/all.md"]}),
+        );
+        assert!(standing(&config(tmp.path(), json!({})), "claude", "chat", true).is_empty());
+        let first = standing(&c, "claude", "chat", true);
+        let (a, b, x) = (
+            first.find("이름: 모도리").unwrap(),
+            first.find("말투: 존댓말").unwrap(),
+            first.find("도구: hub.ts").unwrap(),
+        );
+        assert!(a < b && b < x && !first.contains("no\n"));
+        // The conversation has them: only where they are.
+        let again = standing(&c, "claude", "chat", false);
+        assert!(!again.contains("이름: 모도리") && again.contains("a.md"));
+        // Another engine, room or a new conversation gets them in full.
+        assert!(standing(&c, "agy", "chat", false).contains("이름: 모도리"));
+        assert!(standing(&c, "claude", "other", false).contains("이름: 모도리"));
+        assert!(standing(&c, "claude", "chat", true).contains("이름: 모도리"));
+        // A changed file is given again.
+        fs::write(rules.join("a.md"), "이름: 모도리 (강아지)").unwrap();
+        assert!(standing(&c, "claude", "chat", false).contains("(강아지)"));
+        assert!(!standing(&c, "claude", "chat", false).contains("(강아지)"));
+    }
+    #[test]
+    fn the_owner_may_switch_to_an_assistant_outside_the_hub_and_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fixed = config(tmp.path(), json!({"engine":"external"}));
+        assert!(!changeable(&fixed) && !switchable(&fixed) && external(&fixed));
+        assert!(choose(&fixed, "external").is_err());
+        let settings = json!({"engine":"external","externalEngine":{"name":"터미널 모도리"}});
+        fs::write(tmp.path().join("settings.json"), settings.to_string()).unwrap();
+        let c = config(tmp.path(), settings);
+        assert!(changeable(&c) && switchable(&c) && external(&c));
+        assert_eq!(external_choice(&c).as_deref(), Some("터미널 모도리"));
+        assert!(adapter(&c).unwrap().is_none());
+        assert!(choose(&c, "unknown").is_err());
+        // A choice that needs no program on this computer.
+        choose(&c, "external").unwrap();
+        assert!(external(&c));
+        // Back from a CLI of the hub, when one is installed here.
+        *c.engine.lock().unwrap() = "claude".into();
+        assert!(changeable(&c) && !external(&c));
+        choose(&c, "external").unwrap();
+        assert!(external(&c));
+        let saved = read_json(tmp.path().join("settings.json")).unwrap();
+        assert_eq!(saved["engine"], "external");
+        assert_eq!(saved["externalEngine"]["name"], "터미널 모도리");
+    }
+    #[test]
+    fn a_shared_memory_folder_replaces_the_default_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let guide = library::guide(&config(tmp.path(), json!({})));
+        assert!(guide.contains(&format!(
+            "{}/*.md",
+            tmp.path().join("workspace/memory").display()
+        )));
+        let c = config(tmp.path(), json!({"memoryFolder":"/shared/memory"}));
+        let guide = library::guide(&c);
+        assert!(
+            guide.contains("/shared/memory, which other assistants")
+                && !guide.contains("workspace/memory")
+        );
+        // Only an absolute folder.
+        let c = config(tmp.path(), json!({"memoryFolder":"memory"}));
+        assert!(library::guide(&c).contains("workspace/memory/*.md"));
     }
     #[test]
     fn a_long_conversation_is_handed_over_in_part() {

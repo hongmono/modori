@@ -246,6 +246,10 @@ impl Room {
             };
             // The owner may have chosen another engine since the last request.
             let adapter = engine::adapter(&self.h.c).ok().flatten();
+            // Switched to the assistant outside the hub, which reads it itself.
+            if adapter.is_none() && engine::external(&self.h.c) {
+                return self.ledger.finish(n(&event["seq"]));
+            }
             let result = match &adapter {
                 Some(a) => self.open(a.as_ref(), &event, turn).await,
                 None => {
@@ -302,7 +306,8 @@ impl Room {
     ) -> Result<()> {
         let program = adapter.program();
         let fresh = self.live.is_none() && session.is_none();
-        let before = handover.text(&self.h, program, &self.name, fresh).await?;
+        let mut before = engine::standing(&self.h.c, program, &self.name, fresh);
+        before += &handover.text(&self.h, program, &self.name, fresh).await?;
         let prompt = engine::prompt(&self.h, true, &before, event).await?;
         let seq = n(&event["seq"]);
         self.ledger.begin(seq)?;
