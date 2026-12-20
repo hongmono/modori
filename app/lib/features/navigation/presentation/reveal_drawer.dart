@@ -310,7 +310,7 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
     _velocity = VelocityTracker.withKind(e.kind)..addPosition(e.timeStamp, e.position);
   }
 
-  // An Android WebView owns its gesture. A boundary hint can only allow
+  // An Android or iOS WebView owns its gesture. A boundary hint can only allow
   // an actual finger drag that started in that view, never initiate one.
   void webBoundary(int pointer, {required bool left, required bool right}) {
     if (pointer == _pointer && !_dragging) _webEdge = (widget.modal ? covering : widget.docked) ? right : left;

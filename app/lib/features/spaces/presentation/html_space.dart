@@ -245,24 +245,26 @@ class _SandboxState extends State<_Sandbox> {
 
   @override
   Widget build(BuildContext context) {
-    if (!const {TargetPlatform.android,TargetPlatform.macOS}.contains(defaultTargetPlatform)) {
-      return const Center(child:Text('이 기기에서는 HTML 미리보기를 지원하지 않아요.'));
+    final platform = defaultTargetPlatform;
+    if (!const {TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}.contains(platform)) {
+      return const Center(child: Text('이 기기에서는 HTML 미리보기를 지원하지 않아요.'));
     }
     if (!failed && loaded == widget.doc.htmlVersion) readRoomOnOpen(context, widget.doc.id);
+    // A phone's WebView takes every touch in it. The drawer only learns which
+    // finger is down so the page's boundary hint can hand that drag over.
+    final gestures = {Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())};
     return Stack(
       fit: StackFit.expand,
       children: [
-        defaultTargetPlatform == TargetPlatform.macOS
+        platform == TargetPlatform.macOS
             ? AppKitView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created)
             : Listener(
                 onPointerDown: (e) => touch = e.pointer,
                 onPointerUp: (_) => touch = null,
                 onPointerCancel: (_) => touch = null,
-                child: AndroidView(
-                  viewType: 'modori/html',
-                  onPlatformViewCreated: _created,
-                  gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())},
-                ),
+                child: platform == TargetPlatform.iOS
+                    ? UiKitView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures)
+                    : AndroidView(viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures),
               ),
         if (failed)
           ColoredBox(

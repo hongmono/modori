@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -361,6 +363,7 @@ void main() {
   });
 
   testWidgets('offline WebView loads once, restricts messages to its space and reloads HTML only on document SSE', (tester) async {
+    final view = defaultTargetPlatform == TargetPlatform.iOS ? UiKitView : AndroidView;
     final hub = _HtmlHub(), outgoing = <Json>[];
     var creates = 0, disposals = 0;
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -399,7 +402,12 @@ void main() {
     s.chat.openRoom('recipe');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
-    expect(find.byType(AndroidView), findsOneWidget);
+    expect(find.byType(view), findsOneWidget);
+    // The page owns every touch; the drawer only sees which finger is down.
+    final platformView = tester.widget(find.byType(view));
+    final recognizers = platformView is UiKitView ? platformView.gestureRecognizers : (platformView as AndroidView).gestureRecognizers;
+    expect(recognizers!.single.constructor(), isA<EagerGestureRecognizer>());
+    expect(find.ancestor(of: find.byType(view), matching: find.byType(Listener)), findsWidgets);
     expect(s.chat.channelUnreadCount('recipe'), 1);
     expect(hub.row('recipe')['readSeq'], 0);
     await emit('ready');
@@ -465,7 +473,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     await tester.pumpAndSettle();
-    expect(find.byType(AndroidView), findsNothing);
+    expect(find.byType(view), findsNothing);
     expect(disposals, 1);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -475,10 +483,10 @@ void main() {
     await emit('ready');
     s.chat.openRoom('chat', conversation: true);
     await tester.pumpAndSettle();
-    expect(find.byType(AndroidView), findsNothing);
+    expect(find.byType(view), findsNothing);
     expect(disposals, 2);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
   test('HTML downloads are bounded UTF-8, versioned, never follow redirects', () async {
     for (final status in [200, 302, 413]) {

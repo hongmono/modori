@@ -44,6 +44,9 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let html = engineBridge.pluginRegistry.registrar(forPlugin: "ModoriHtml") {
+      html.register(HtmlSpaceFactory(html.messenger()), withId: "modori/html")
+    }
     let messenger = engineBridge.applicationRegistrar.messenger()
     let alerts = FlutterMethodChannel(name: "modori/alerts", binaryMessenger: messenger)
     PushAlerts.shared.channel = alerts
