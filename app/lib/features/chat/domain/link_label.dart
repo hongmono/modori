@@ -1,8 +1,8 @@
 import 'package:markdown/markdown.dart' as md;
 
 /// How a bare web address reads in an answer: the site and a short path.
-/// `https://github.com/hongmono/modori/releases/tag/v0.2.17` reads
-/// `github.com/hongmono/…/v0.2.17`. The link itself keeps the whole address.
+/// `https://github.com/example/project/releases/tag/v1.2.3` reads
+/// `github.com/example/…/v1.2.3`. The link itself keeps the whole address.
 String linkLabel(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) return url;

@@ -11,7 +11,7 @@ String html(String text) => md.markdownToHtml(text, extensionSet: md.ExtensionSe
 void main() {
   group('linkLabel', () {
     test('keeps the site and the ends of a long path', () {
-      expect(linkLabel('https://github.com/hongmono/modori/releases/tag/v0.2.17'), 'github.com/hongmono/…/v0.2.17');
+      expect(linkLabel('https://github.com/example/project/releases/tag/v1.2.3'), 'github.com/example/…/v1.2.3');
     });
     test('a short address loses only its scheme and www', () {
       expect(linkLabel('https://www.modori.net'), 'modori.net');
@@ -31,8 +31,8 @@ void main() {
 
   group('ShortLinkSyntax', () {
     test('a bare address links the whole address under its short label', () {
-      expect(html('보세요 https://github.com/hongmono/modori/releases/tag/v0.2.17.'),
-          '<p>보세요 <a href="https://github.com/hongmono/modori/releases/tag/v0.2.17">github.com/hongmono/…/v0.2.17</a>.</p>\n');
+      expect(html('보세요 https://github.com/example/project/releases/tag/v1.2.3.'),
+          '<p>보세요 <a href="https://github.com/example/project/releases/tag/v1.2.3">github.com/example/…/v1.2.3</a>.</p>\n');
     });
     test('a labelled link and code stay as written', () {
       expect(html('[여기](https://a.com/x/y/z/w)'), '<p><a href="https://a.com/x/y/z/w">여기</a></p>\n');
@@ -50,7 +50,7 @@ void main() {
   testWidgets('a tap on the short label opens the whole address', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
-      home: const Scaffold(body: MarkdownText('링크 https://github.com/hongmono/modori/releases/tag/v0.2.17 끝', style: TextStyle(fontSize: 17))),
+      home: const Scaffold(body: MarkdownText('링크 https://github.com/example/project/releases/tag/v1.2.3 끝', style: TextStyle(fontSize: 17))),
     ));
     final rich = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text).whereType<TextSpan>();
     TextSpan? link;
@@ -60,6 +60,6 @@ void main() {
         return true;
       });
     }
-    expect(link?.text, 'github.com/hongmono/…/v0.2.17');
+    expect(link?.text, 'github.com/example/…/v1.2.3');
   });
 }

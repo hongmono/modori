@@ -165,7 +165,7 @@ Status colors always come with text or an icon.
 
 ## Typography
 
-Use Pretendard for interface text and JetBrains Mono for code. Code blocks are 82% of their surrounding text with 1.5 line height. In chat that gives 13.94px on phone and 12.3px on Mac. Inline code is 88%, in the text colour on the selected fill, without an outline. In an answer, headings step down from 135% to 118% to 106% of the text, bold first, then semibold; bullets are muted and semibold. Paragraphs, lists and list items are 76% of the text size apart (13px on phone, 11px on Mac), with more above a heading. A bare web address shows only its site and a short path, such as github.com/hongmono/…/v0.2.17, and opens the whole address. Titles are semibold and short. Body text stays at 15 to 16px on the phone. The Mac app uses the same roles one step smaller (body 13 to 14px, titles 15 to 17px).
+Use Pretendard for interface text and JetBrains Mono for code. Code blocks are 82% of their surrounding text with 1.5 line height. In chat that gives 13.94px on phone and 12.3px on Mac. Inline code is 88%, in the text colour on the selected fill, without an outline. In an answer, headings step down from 135% to 118% to 106% of the text, bold first, then semibold; bullets are muted and semibold. Paragraphs, lists and list items are 76% of the text size apart (13px on phone, 11px on Mac), with more above a heading. A bare web address shows only its site and a short path, such as github.com/example/…/v1.2.3, and opens the whole address. Titles are semibold and short. Body text stays at 15 to 16px on the phone. The Mac app uses the same roles one step smaller (body 13 to 14px, titles 15 to 17px).
 
 ## Layout
 
