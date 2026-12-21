@@ -5,6 +5,7 @@ use axum::{
 };
 use modori_protocol::{APP_HEADER, DeliveryBatch, Directory, LOGIN_HEADER, MessagePage};
 use tower::ServiceExt;
+mod capsule;
 mod extension;
 mod handoffs;
 mod looks;

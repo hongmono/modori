@@ -324,7 +324,7 @@ impl Store {
         if b.get("text") == Some(&V::Null) {
             if let Some(i) = seq
                 && self.scalar(
-                    "SELECT count(*) FROM progress WHERE room=? AND delivery=?",
+                    "SELECT count(*) FROM progress WHERE room=? AND (delivery IS NULL OR delivery<=?)",
                     params![room, i],
                 )? == 0
             {

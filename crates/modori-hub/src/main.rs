@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+mod capsule;
 mod character;
 mod chat;
 mod content;

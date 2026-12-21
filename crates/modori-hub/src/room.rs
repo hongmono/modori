@@ -2,6 +2,7 @@
 //! A message that arrives while it works is passed on at once, a permission it
 //! needs becomes a question in the chat, and a later message continues the same
 //! conversation even when the process has ended in between.
+use super::capsule::{self, Capsule};
 use super::engine::{self, Answer, Handover, Ledger};
 use super::live::{self, Ask, Step, Wire};
 use super::*;
@@ -64,12 +65,18 @@ struct Work {
     asks: Vec<Waiting>,
     /// Time spent on the work itself, without waiting for the user.
     spent: Duration,
-    beat: Duration,
     quiet: Duration,
     replied: bool,
+    capsule: Capsule,
 }
 impl Work {
-    fn new(turn: Turn, events: Vec<V>, handover: Option<Handover>, files: Vec<String>) -> Self {
+    fn new(
+        turn: Turn,
+        events: Vec<V>,
+        handover: Option<Handover>,
+        files: Vec<String>,
+        capsule: Capsule,
+    ) -> Self {
         Self {
             _turn: turn,
             events,
@@ -77,9 +84,9 @@ impl Work {
             files,
             asks: vec![],
             spent: Duration::ZERO,
-            beat: Duration::ZERO,
             quiet: Duration::ZERO,
             replied: false,
+            capsule,
         }
     }
 }
@@ -220,6 +227,7 @@ impl Room {
             if let (Some(old), Ok(new)) = (&mut work.handover, handover) {
                 old.mark = old.mark.max(new.mark);
             }
+            work.capsule.joined(&event);
             work.events.push(event);
         }
         if let Some(live) = &mut self.live {
@@ -304,7 +312,15 @@ impl Room {
         let files = engine::file_problems(&self.h).await;
         self.ask_engine(adapter, event, &handover, session).await?;
         engine::received(&self.h, event).await;
-        self.work = Some(Work::new(turn, vec![event.clone()], Some(handover), files));
+        let mut capsule = Capsule::new(&self.h, &self.name, Some(event));
+        capsule.show(capsule::THINKING).await;
+        self.work = Some(Work::new(
+            turn,
+            vec![event.clone()],
+            Some(handover),
+            files,
+            capsule,
+        ));
         Ok(true)
     }
     async fn ask_engine(
@@ -418,10 +434,14 @@ impl Room {
                 vec![],
                 None,
                 engine::file_problems(&self.h).await,
+                Capsule::new(&self.h, &self.name, None),
             ));
         }
         if let Some(work) = &mut self.work {
             work.quiet = Duration::ZERO;
+            if let Some(text) = capsule::doing(&v) {
+                work.capsule.show(text).await;
+            }
         }
         for step in steps {
             match step {
@@ -469,15 +489,18 @@ impl Room {
         let own = json!({"channelId":self.name});
         let event = work.events.last().cloned().unwrap_or(own);
         engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
+        work.capsule.replied();
     }
     async fn finish(&mut self) {
         for id in self.waiting() {
             self.withdraw(&id, "더 이상 필요하지 않아요").await;
         }
-        let Some(work) = self.work.take() else { return };
-        if !work.replied {
-            self.status(V::Null).await;
-        }
+        let Some(mut work) = self.work.take() else {
+            return;
+        };
+        // Whatever ended the work, the capsule goes. Without a reply the
+        // receipt goes too.
+        work.capsule.clear(!work.replied).await;
         for event in &work.events {
             self.ledger.finish(n(&event["seq"]));
         }
@@ -606,12 +629,16 @@ impl Room {
             .await;
         self.h.notify();
         match (posted, &mut self.work) {
-            (Ok(v), Some(work)) => work.asks.push(Waiting {
-                ask: ask.id,
-                message: s(&v["id"]).into(),
-                text: ask.text,
-                since: Instant::now(),
-            }),
+            (Ok(v), Some(work)) => {
+                // The question took the capsule away, like a reply does.
+                work.capsule.replied();
+                work.asks.push(Waiting {
+                    ask: ask.id,
+                    message: s(&v["id"]).into(),
+                    text: ask.text,
+                    since: Instant::now(),
+                })
+            }
             // Nobody can see the question, so nobody allowed it.
             _ => self.permit(&ask.id, false).await,
         }
@@ -696,8 +723,8 @@ impl Room {
             return;
         }
         work.spent += passed;
-        work.beat += passed;
         work.quiet += passed;
+        work.capsule.tick().await;
         // Every sign says that the CLI has rested since its answer, only an
         // older version does not tell that it took in the last message.
         if work.replied && live.wire.stuck() && work.quiet >= Duration::from_secs(15) {
@@ -710,18 +737,6 @@ impl Room {
             self.close(true).await;
             return self.finish().await;
         }
-        if work.beat >= Duration::from_secs(60) {
-            work.beat = Duration::ZERO;
-            self.status(json!("일하는 중이에요")).await;
-        }
-    }
-    async fn status(&self, text: V) {
-        let room = self.name.clone();
-        let _ = self
-            .h
-            .run(move |st| st.command(true, &room, "status", &json!({"text":text}), vec![]))
-            .await;
-        self.h.notify();
     }
     /// Closing its input ends the CLI. `now` is for one that is still working:
     /// it may stop the commands it started before it is killed.

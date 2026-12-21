@@ -1,7 +1,8 @@
+use super::capsule::{self, Capsule};
 use super::*;
 use std::{collections::BTreeSet, process::Stdio};
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
     time::{sleep, timeout},
 };
@@ -808,7 +809,7 @@ struct Entries {
     cut: BTreeSet<i64>,
 }
 impl Ledger {
-    fn open(dir: &Path, cursor: i64) -> Result<Self> {
+    pub(crate) fn open(dir: &Path, cursor: i64) -> Result<Self> {
         let file = dir.join("engine.work");
         let saved = if file.try_exists()? {
             read_json(&file)?
@@ -1197,6 +1198,7 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
     };
     let mut files = file_problems(h).await;
     let mut session = adapter.session(&h.c, room)?;
+    let mut capsule = Capsule::new(h, room, Some(event));
     let output = loop {
         let mut before = standing(&h.c, program, room, session.is_none());
         if let Some(v) = &handover {
@@ -1211,7 +1213,7 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
                 return Err(err);
             }
         };
-        let out = run(h, child, &adapter.input(&prompt), event).await;
+        let out = run(h, child, &adapter.input(&prompt), event, &mut capsule).await;
         // The CLI may have deleted an old conversation. It exits before doing
         // any work, so starting a new one cannot repeat anything.
         if let Ok(out) = &out
@@ -1245,6 +1247,8 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
         );
     }
     deliver(h, adapter.name(), event, answer, &mut files).await;
+    // After the reply, so that the app sees the capsule turn into it.
+    capsule.clear(false).await;
     Ok(())
 }
 /// The text for the user, and whether the engine failed.
@@ -1336,47 +1340,94 @@ pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process
         .stderr(Stdio::piped())
         .spawn()?)
 }
+/// Reads the CLI's output as it comes, so that the capsule shows each tool it
+/// starts, and keeps all of it for the reply.
 async fn run(
+    h: &Hub,
+    child: tokio::process::Child,
+    prompt: &str,
+    event: &V,
+    capsule: &mut Capsule,
+) -> Result<std::process::Output> {
+    let limit = Duration::from_secs(minutes(&h.c) * 60);
+    watch(h, child, prompt, event, capsule, limit).await
+}
+pub(crate) async fn watch(
     h: &Hub,
     mut child: tokio::process::Child,
     prompt: &str,
     event: &V,
+    capsule: &mut Capsule,
+    limit: Duration,
 ) -> Result<std::process::Output> {
     let pid = child.id();
-    let mut input = child.stdin.take().unwrap();
+    let (Some(mut input), Some(out), Some(err)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        anyhow::bail!("engine pipes unavailable")
+    };
+    // Read to the end at the same time, so that the CLI never waits on it.
+    let errors = tokio::spawn(async move {
+        let mut text = vec![];
+        let mut err = err;
+        let _ = (&mut err).take(1024 * 1024).read_to_end(&mut text).await;
+        let _ = tokio::io::copy(&mut err, &mut tokio::io::sink()).await;
+        text
+    });
     // A CLI that exits early closes its input. Its output explains why.
     let _ = timeout(Duration::from_secs(15), input.write_all(prompt.as_bytes())).await;
     drop(input);
-    let seq = n(&event["seq"]);
     received(h, event).await;
-    let minutes = minutes(&h.c);
-    let mut beat = tokio::time::interval(Duration::from_secs(60));
-    beat.tick().await;
-    let limit = sleep(Duration::from_secs(minutes * 60));
-    let output = child.wait_with_output();
-    tokio::pin!(limit, output);
-    loop {
+    capsule.show(capsule::THINKING).await;
+    let mut out = BufReader::new(out);
+    let (mut stdout, mut line) = (vec![], vec![]);
+    let mut open = true;
+    let mut tick = tokio::time::interval(capsule::GAP);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let limit = sleep(limit);
+    tokio::pin!(limit);
+    let status = loop {
         tokio::select! {
-            out = &mut output => return Ok(out?),
-            _ = beat.tick() => {
-                let room = s(&event["channelId"]).to_owned();
-                let status = json!({"delivery":seq,"text":"일하는 중이에요"});
-                let _ = h.run(move |st| st.command(true, &room, "status", &status, vec![])).await;
-                h.notify();
-            }
+            // Partly read lines stay in `line` when another branch wins.
+            read = out.read_until(b'\n', &mut line), if open => match read {
+                Ok(n) if n > 0 => {
+                    if line.ends_with(b"\n") {
+                        if let Some(text) = serde_json::from_slice(&line).ok().as_ref().and_then(capsule::doing) {
+                            capsule.show(text).await;
+                        }
+                        stdout.append(&mut line);
+                    }
+                }
+                _ => {
+                    stdout.append(&mut line);
+                    open = false;
+                }
+            },
+            status = child.wait(), if !open => break status?,
+            _ = tick.tick() => capsule.tick().await,
             _ = &mut limit => {
                 // Let the CLI stop the commands it started before it is killed.
                 #[cfg(unix)]
                 if let Some(pid) = pid {
                     unsafe { libc::kill(pid as i32, libc::SIGTERM); }
-                    let _ = timeout(Duration::from_secs(5), &mut output).await;
+                    let _ = timeout(Duration::from_secs(5), child.wait()).await;
                 }
                 #[cfg(not(unix))]
                 let _ = pid;
-                anyhow::bail!("{minutes}분이 지나 멈췄어요")
+                anyhow::bail!("{}분이 지나 멈췄어요", minutes(&h.c))
             }
         }
-    }
+    };
+    let stderr = timeout(Duration::from_secs(5), errors)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 pub fn minutes(c: &Config) -> u64 {
     c.settings["timeoutMinutes"]
