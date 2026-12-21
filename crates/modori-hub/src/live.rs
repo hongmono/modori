@@ -1,5 +1,5 @@
-//! The line protocols that Claude Code, Codex and omo speak while they stay
-//! running between messages. A `Wire` only translates: it starts nothing and
+//! The line protocols that Claude Code, Codex, omo, pi and Antigravity speak
+//! while they stay running between messages. A `Wire` only translates: it starts nothing and
 //! keeps no files, so each one can be tested with plain JSON. `room.rs` runs
 //! the process behind it.
 //!
@@ -12,7 +12,7 @@
 //! limit were seen with the real CLI (0.178.0). A real answer, a message during
 //! the work and a permission were not, as of 2026-12-17: the account was at its
 //! limit. Those parts follow the published schema and are tested with a double.
-use super::engine::{Answer, blocked};
+use super::engine::{Answer, agy_blocked, blocked};
 use super::models::Choice;
 use super::update::VERSION;
 use super::*;
@@ -67,6 +67,10 @@ pub fn wire(program: &str, folder: &Path, choice: Choice) -> Option<Box<dyn Wire
         }),
         "pi" => Box::new(Omo {
             pi: true,
+            choice,
+            ..Default::default()
+        }),
+        "agy" => Box::new(Agy {
             choice,
             ..Default::default()
         }),
@@ -1019,6 +1023,64 @@ mod tests {
         assert!(!w.busy());
     }
     #[test]
+    fn agy_stays_running_and_answers_each_message_in_its_own_turn() {
+        let choice = Choice {
+            model: Some("Gemini Neon (High)".into()),
+            ..Default::default()
+        };
+        let mut w = wire("agy", Path::new("/w"), choice).unwrap();
+        let args = w.args(Some("c-1"), Path::new("/files"));
+        let all: Vec<_> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        for part in [
+            "-p=",
+            "--input-format",
+            "--output-format",
+            "--dangerously-skip-permissions",
+            "--add-dir=/files",
+            "--model=Gemini Neon (High)",
+            "--conversation",
+            "c-1",
+        ] {
+            assert!(all.iter().any(|a| a == part), "{all:?}");
+        }
+        assert!(!all.iter().any(|a| a == "--continue"));
+        assert!(w.open(None).is_empty());
+        let first = w.say("이름은 \"모도리\"".into());
+        assert_eq!(
+            first,
+            [json!({"event":"user","message":{"content":"이름은 \"모도리\""}})]
+        );
+        assert!(w.busy());
+        let session = w.read(&json!({"event":"init","conversation_id":"c-2"}));
+        assert!(matches!(&session[..], [Step::Session(id)] if id == "c-2"));
+        // A message during the turn waits for its own.
+        w.say("하나 더".into());
+        w.read(&json!({"event":"step_update","step_update":{"step_type":"tool","state":"ERROR","tool_name":"run_command",
+            "tool_info":{"parameters":{"CommandLine":"rm -rf /"},"error":{"message":"permission check failed: deny rule"}}}}));
+        let one = reply(w.read(&json!({"event":"result","result":{"conversation_id":"c-2","status":"SUCCESS","response":"첫 답\n"}}))).unwrap();
+        assert_eq!(
+            (one.text.as_str(), one.session.as_deref()),
+            ("첫 답", Some("c-2"))
+        );
+        assert_eq!(one.blocked, ["run_command: rm -rf /"]);
+        assert!(w.busy());
+        let two = reply(w.read(&json!({"event":"result","result":{"conversation_id":"c-2","status":"ERROR","error":"quota exceeded"}})));
+        assert_eq!(two.unwrap_err().to_string(), "quota exceeded");
+        assert!(!w.busy());
+        assert!(w.permit("x", true).is_none());
+    }
+    #[test]
+    fn agy_without_its_conversation_starts_over() {
+        let mut w = wire("agy", Path::new("/w"), Choice::default()).unwrap();
+        w.say("hi".into());
+        let steps = w.read(&json!({"event":"result","result":{"conversation_id":"c-9","status":"ERROR","error":"conversation \"c-9\" not found"}}));
+        assert!(matches!(&steps[..], [Step::Lost]));
+        assert!(!w.busy());
+    }
+    #[test]
     fn omo_settles_after_every_message() {
         let mut w = Omo::default();
         w.say("go".into());
@@ -1059,5 +1121,86 @@ mod tests {
             "limit"
         );
         assert!(!w.busy());
+    }
+}
+
+/// Antigravity reads one stream message per line and runs a turn for each, in
+/// order (seen with agy 1.6.1). A message during a turn waits for the next turn
+/// and gets its own result, so each message is one turn here. It asks for
+/// nothing: like its one-shot form it runs with its "always-proceed" setting.
+#[derive(Default)]
+struct Agy {
+    choice: Choice,
+    /// Messages whose turn has not ended.
+    turns: usize,
+    blocked: Vec<String>,
+}
+impl Wire for Agy {
+    fn args(&self, session: Option<&str>, files: &Path) -> Vec<std::ffi::OsString> {
+        // An empty print value: the prompt arrives on standard input.
+        let mut args = strings(&[
+            "-p=",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--dangerously-skip-permissions",
+        ]);
+        let mut dir = std::ffi::OsString::from("--add-dir=");
+        dir.push(files);
+        args.push(dir);
+        // Its models carry the effort in their name, see `engine.rs`.
+        if let Some(model) = &self.choice.model {
+            args.push(format!("--model={model}").into());
+        }
+        if let Some(id) = session {
+            args.extend(strings(&["--conversation", id]));
+        }
+        args
+    }
+    fn open(&mut self, _: Option<&str>) -> Vec<V> {
+        vec![]
+    }
+    fn say(&mut self, text: String) -> Vec<V> {
+        self.turns += 1;
+        vec![json!({"event":"user","message":{"content":text}})]
+    }
+    fn read(&mut self, v: &V) -> Vec<Step> {
+        match s(&v["event"]) {
+            "init" => {
+                if let Some(id) = v["conversation_id"].as_str().filter(|id| !id.is_empty()) {
+                    return vec![Step::Session(id.into())];
+                }
+            }
+            "step_update" => self.blocked.extend(agy_blocked(&v["step_update"])),
+            "result" => {
+                self.turns = self.turns.saturating_sub(1);
+                let r = &v["result"];
+                let blocked = std::mem::take(&mut self.blocked);
+                if r["status"] != "SUCCESS" {
+                    let why = s(&r["error"]);
+                    if why.starts_with("conversation \"") && why.ends_with("\" not found") {
+                        return vec![Step::Lost];
+                    }
+                    return vec![Step::Reply(Err(anyhow!("{why}")))];
+                }
+                return vec![Step::Reply(Ok(Answer {
+                    text: s(&r["response"]).trim_end().into(),
+                    session: r["conversation_id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(String::from),
+                    blocked,
+                }))];
+            }
+            _ => (),
+        }
+        vec![]
+    }
+    fn permit(&mut self, _: &str, _: bool) -> Option<V> {
+        None
+    }
+    fn busy(&self) -> bool {
+        self.turns > 0
     }
 }

@@ -132,7 +132,7 @@ pub fn start(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if r.work.is_none()
-                && let Some(event) = r.later.pop_front()
+                && let Some(event) = first(&mut r.later)
             {
                 r.event(event).await;
                 continue;
@@ -152,6 +152,15 @@ pub fn start(
         }
     });
     send
+}
+/// What the owner typed or pressed comes before what programs and schedules
+/// sent, so a busy watcher never holds up the chat. Each keeps its own order.
+fn first(later: &mut VecDeque<V>) -> Option<V> {
+    let owner = later
+        .iter()
+        .position(|e| engine::acknowledged(e) || e["kind"] == "edit")
+        .unwrap_or(0);
+    later.remove(owner)
 }
 async fn next(live: &mut Option<Live>) -> Option<String> {
     match live {
@@ -490,6 +499,10 @@ impl Room {
         let event = work.events.last().cloned().unwrap_or(own);
         engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
         work.capsule.replied();
+        // A message that came during the work still has its own turn to go.
+        if live.wire.busy() {
+            work.capsule.show(capsule::THINKING).await;
+        }
     }
     async fn finish(&mut self) {
         for id in self.waiting() {
@@ -528,7 +541,11 @@ impl Room {
         }
         let missing = ["No conversation found", "no rollout found"]
             .iter()
-            .any(|m| errors.contains(m));
+            .any(|m| errors.contains(m))
+            || engine::named(&self.h.c, &live.program)
+                .ok()
+                .flatten()
+                .is_some_and(|a| a.forgot(&errors));
         if live.session.is_some() && missing && !self.replied() {
             return self.lost(&live.program.clone()).await;
         }
@@ -758,5 +775,25 @@ impl Room {
         {
             let _ = live.child.kill().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_owner_goes_before_programs_and_schedules() {
+        let mut later: VecDeque<V> = [
+            json!({"seq":1,"kind":"program"}),
+            json!({"seq":2,"kind":"schedule"}),
+            json!({"seq":3,"kind":"message"}),
+            json!({"seq":4,"kind":"program"}),
+            json!({"seq":5,"kind":"button"}),
+        ]
+        .into();
+        let order: Vec<_> = std::iter::from_fn(|| first(&mut later))
+            .map(|e| n(&e["seq"]))
+            .collect();
+        assert_eq!(order, [3, 5, 1, 2, 4]);
     }
 }

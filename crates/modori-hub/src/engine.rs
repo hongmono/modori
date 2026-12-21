@@ -9,7 +9,7 @@ use tokio::{
 
 /// Headless engines keep one resumable session per room. Other clients can use
 /// the same local receipt and command API without consuming this cursor.
-/// Claude Code, Codex and omo normally stay running, see `room.rs`. An adapter
+/// Every CLI of `ENGINES` normally stays running, see `room.rs`. An adapter
 /// runs one process per request: for a custom engine, and for a CLI that does
 /// not know the protocol.
 /// Tools, MCP servers and skills come from the user's own CLI setup.
@@ -46,8 +46,8 @@ pub trait Adapter: Send + Sync {
     fn input(&self, prompt: &str) -> String {
         prompt.to_owned()
     }
-    /// Adds the owner's model and effort, see `models.rs`. Only Antigravity runs
-    /// one process per request. The CLIs that stay running take it in `live.rs`.
+    /// Adds the owner's model and effort, see `models.rs`, when the CLI runs once
+    /// per request. The CLIs that stay running take it in `live.rs`.
     fn choose(&self, _: &mut Command, _: &models::Choice) {}
     /// The CLI no longer has the conversation it was asked to continue.
     fn forgot(&self, stderr: &str) -> bool {
@@ -91,8 +91,10 @@ struct Pi;
 /// The Antigravity CLI. It takes its prompt only as an argument or as stream
 /// JSON, so the prompt goes in as one stream message: an argument would show
 /// the conversation to every process on the computer and is limited in length.
-/// One process per request; `--conversation` continues the room's own
-/// conversation, never `--continue`, which takes the latest of any room.
+/// It stays running between messages like the others (`live.rs`). This adapter
+/// runs it once per request where that is not possible. `--conversation`
+/// continues the room's own conversation, never `--continue`, which takes the
+/// latest of any room.
 struct Agy;
 struct External(String);
 impl Adapter for Claude {
@@ -258,6 +260,24 @@ fn pi_events(out: &str) -> Result<Answer> {
     }
     Ok(answer)
 }
+/// A tool of Antigravity that a deny rule or the permission check refused.
+pub fn agy_blocked(step: &V) -> Option<String> {
+    let why = s(&step["tool_info"]["error"]["message"]);
+    if step["step_type"] != "tool"
+        || step["state"] != "ERROR"
+        || !(why.starts_with("permission check failed") || why.contains("deny rule"))
+    {
+        return None;
+    }
+    let p = &step["tool_info"]["parameters"];
+    let first = |keys: &[&str]| keys.iter().find_map(|k| p[k].as_str());
+    let input = json!({
+        "command": first(&["CommandLine", "Command"]),
+        "path": first(&["Path", "AbsolutePath", "TargetFile", "File"]),
+        "url": first(&["Url", "URL"]),
+    });
+    Some(blocked(s(&step["tool_name"]), &input))
+}
 impl Adapter for Agy {
     fn program(&self) -> &str {
         "agy"
@@ -306,23 +326,7 @@ impl Adapter for Agy {
             };
             match s(&v["event"]) {
                 "init" => answer.session = v["conversation_id"].as_str().map(String::from),
-                "step_update" => {
-                    let step = &v["step_update"];
-                    let why = s(&step["tool_info"]["error"]["message"]);
-                    if step["step_type"] == "tool"
-                        && step["state"] == "ERROR"
-                        && (why.starts_with("permission check failed") || why.contains("deny rule"))
-                    {
-                        let p = &step["tool_info"]["parameters"];
-                        let first = |keys: &[&str]| keys.iter().find_map(|k| p[k].as_str());
-                        let input = json!({
-                            "command": first(&["CommandLine", "Command"]),
-                            "path": first(&["Path", "AbsolutePath", "TargetFile", "File"]),
-                            "url": first(&["Url", "URL"]),
-                        });
-                        answer.blocked.push(blocked(s(&step["tool_name"]), &input));
-                    }
-                }
+                "step_update" => answer.blocked.extend(agy_blocked(&v["step_update"])),
                 "result" => result = Some(v["result"].clone()),
                 _ => (),
             }
