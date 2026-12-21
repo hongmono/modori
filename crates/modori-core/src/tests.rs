@@ -264,6 +264,20 @@ async fn public_builds_update_from_a_served_release() {
     for mac in [false, true] {
         let found = crate::media::public_release(&base, mac).await.unwrap();
         assert_eq!(found["versionCode"], code);
+        // What the app makes of it, as the update screen gets it.
+        let seen: serde_json::Value =
+            serde_json::from_str(&crate::api::latest(found.clone(), mac, true).unwrap()).unwrap();
+        assert_eq!(
+            seen["versionCode"], code,
+            "mac={mac}: the app took no update from {found}"
+        );
+        if mac {
+            // Mac apps up to 0.2.20 also require the platform, whatever their source.
+            assert_ne!(
+                crate::api::latest(found.clone(), mac, false).unwrap(),
+                "null"
+            );
+        }
         crate::media::public_download(&base, mac, path, |_, _| Ok(()))
             .await
             .unwrap();
@@ -271,6 +285,31 @@ async fn public_builds_update_from_a_served_release() {
             .await
             .unwrap();
     }
+}
+
+#[test]
+fn the_app_takes_only_a_release_for_its_platform() {
+    use crate::api::latest;
+    let mac =
+        json!({"platform":"macos","versionCode":62,"versionName":"0.2.20","sha256":"a","size":1});
+    let unmarked = json!({"versionCode":62,"versionName":"0.2.20","sha256":"a","size":1});
+    let android = json!({"platform":"android","versionCode":117});
+    let code =
+        |v: String| serde_json::from_str::<serde_json::Value>(&v).unwrap()["versionCode"].clone();
+    // A public release keeps each platform in its own file.
+    assert_eq!(code(latest(mac.clone(), true, true).unwrap()), 62);
+    assert_eq!(code(latest(unmarked.clone(), true, true).unwrap()), 62);
+    assert_eq!(code(latest(unmarked.clone(), false, true).unwrap()), 62);
+    assert_eq!(latest(android.clone(), true, true).unwrap(), "null");
+    // A hub marks the Mac release; anything else is not for a Mac.
+    assert_eq!(code(latest(mac.clone(), true, false).unwrap()), 62);
+    assert_eq!(latest(unmarked.clone(), true, false).unwrap(), "null");
+    assert_eq!(latest(android.clone(), true, false).unwrap(), "null");
+    assert_eq!(code(latest(android, false, false).unwrap()), 117);
+    assert_eq!(
+        latest(json!({"platform":"macos"}), true, true).unwrap(),
+        "null"
+    );
 }
 
 #[tokio::test]

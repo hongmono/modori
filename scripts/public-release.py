@@ -79,6 +79,8 @@ def mac(package):
 
 
 PACKAGES = {"release.json": ("modori.apk", android), "release-macos.json": ("modori-macos.zip", mac)}
+# Mac apps up to 0.2.20 take a release only when it says it is for macOS.
+PLATFORMS = {"release.json": {}, "release-macos.json": {"platform": "macos"}}
 
 
 def disk_image(image):
@@ -115,8 +117,9 @@ def prepare(tag, folder, notes=""):
     for name, (package, read) in PACKAGES.items():
         found, code = read(folder / package)
         need(found == version, f"{package} is {found}, not {version}")
-        (folder / name).write_text(json.dumps({"versionCode": code, "versionName": version, "sha256": sha256(folder / package),
-                                               "size": (folder / package).stat().st_size, "notes": notes}, ensure_ascii=False) + "\n", encoding="utf8")
+        listed = {"versionCode": code, "versionName": version, "sha256": sha256(folder / package),
+                  "size": (folder / package).stat().st_size, "notes": notes}
+        (folder / name).write_text(json.dumps(PLATFORMS[name] | listed, ensure_ascii=False) + "\n", encoding="utf8")
 
 
 def check(tag, folder, without=()):
@@ -131,6 +134,7 @@ def check(tag, folder, without=()):
         listed = json.loads((folder / name).read_text(encoding="utf8"))
         need((listed["versionName"], listed["versionCode"]) == read(folder / package) and listed["versionName"] == version
              and listed["sha256"] == sha256(folder / package), f"{name} does not describe {package}")
+        need(listed.get("platform") == PLATFORMS[name].get("platform"), f"{name} must say platform {PLATFORMS[name].get('platform')}")
     need(disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
     # Installed hubs trust only this key, whatever the release page says.
     hashes = {name: sha256(folder / name) for name in [*BINARIES, "install.sh", "install.ps1"]}

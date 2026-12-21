@@ -122,6 +122,7 @@ impl Hub {
         let public = matches!(resource, Latest)
             .then(crate::media::public_releases)
             .flatten();
+        let public_source = public.is_some();
         let mut data = match public {
             Some(base) => crate::media::public_release(&base, h.mac).await?,
             None => {
@@ -158,16 +159,7 @@ impl Hub {
             Tasks => model::<Vec<wire::Task>>(data["tasks"].take()),
             Schedules => Ok(data["items"].to_string()),
             Sessions => Ok(data.to_string()),
-            Latest => {
-                if data.get("versionCode").is_none() || (h.mac && data["platform"] != "macos") {
-                    return Ok("null".into());
-                }
-                // Early manifests did not include build provenance.
-                if data.get("commit").is_some() && data.get("builtAt").is_some() {
-                    return model::<wire::AppRelease>(data);
-                }
-                Ok(data.to_string())
-            }
+            Latest => latest(data, h.mac, public_source),
             Spaces => {
                 // Older hubs omit roomId on detached spaces.
                 if let Ok(index) = serde_json::from_value::<wire::Spaces>(data.clone()) {
@@ -515,6 +507,25 @@ impl AttachmentStream {
 pub fn check_rive(bytes: Vec<u8>) -> Option<String> {
     let code = modori_protocol::rive::check(&bytes).err()?;
     crate::media::refusal(code).map(str::to_owned)
+}
+
+/// What the app makes of a release description. A hub serves one list for every platform and
+/// marks the Mac one; a public release keeps the Mac one in its own file, release-macos.json.
+#[frb(ignore)]
+pub(crate) fn latest(data: serde_json::Value, mac: bool, public: bool) -> Result<String> {
+    let platform = data.get("platform");
+    let other = match platform {
+        Some(p) => mac && p != "macos",
+        None => mac && !public,
+    };
+    if data.get("versionCode").is_none() || other {
+        return Ok("null".into());
+    }
+    // Early manifests did not include build provenance.
+    if data.get("commit").is_some() && data.get("builtAt").is_some() {
+        return model::<wire::AppRelease>(data);
+    }
+    Ok(data.to_string())
 }
 
 pub async fn verify_release(path: String, expected: String) -> Result<()> {
