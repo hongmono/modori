@@ -40,8 +40,9 @@ const FILE: &str = "engine-models.json";
 const LEVELS: [&str; 8] = [
     "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
 ];
-/// The levels that the chip offers for omo and Pi, as their `--thinking`.
-const THINKING: [&str; 6] = ["off", "low", "medium", "high", "xhigh", "max"];
+/// The levels that the chip offers for omo and Pi: those that their ACP
+/// adapter takes (pi-acp 0.0.36 has no "off").
+const THINKING: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// Claude Code's aliases for the latest model of each family, from its `--help`.
 const CLAUDE: [(&str, &str); 3] = [("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable")];
 const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];

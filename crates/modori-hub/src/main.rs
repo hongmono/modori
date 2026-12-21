@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+mod acp;
 mod capsule;
 mod character;
 mod chat;
@@ -21,7 +22,6 @@ mod handoffs;
 mod http;
 mod input;
 mod library;
-mod live;
 mod looks;
 mod models;
 mod peer;

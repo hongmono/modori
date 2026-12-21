@@ -1,10 +1,11 @@
-//! One worker per channel keeps the chosen AI CLI running between messages.
-//! A message that arrives while it works is passed on at once, a permission it
-//! needs becomes a question in the chat, and a later message continues the same
+//! One worker per channel keeps the chosen AI CLI running between messages and
+//! speaks ACP with it (`acp.rs`). A message that arrives while it works is its
+//! next turn, a permission it needs becomes a question in the chat, a turn
+//! without news is cancelled, and a later message continues the same
 //! conversation even when the process has ended in between.
+use super::acp::{self, Ask, Step};
 use super::capsule::{self, Capsule};
 use super::engine::{self, Answer, Handover, Ledger};
-use super::live::{self, Ask, Step, Wire};
 use super::*;
 use std::collections::VecDeque;
 use tokio::{
@@ -21,10 +22,13 @@ const KEPT: usize = 3;
 static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const PERMISSION: &str = "modori-permission-";
 const YES: &str = "허락";
+/// How long a cancelled turn may take to end before its process is ended, at
+/// most. A short stall time in the settings shortens it too.
+const CANCEL: Duration = Duration::from_secs(30);
 const NO: &str = "거절";
 
 struct Live {
-    wire: Box<dyn Wire>,
+    wire: acp::Client,
     program: String,
     name: String,
     child: Child,
@@ -68,6 +72,10 @@ struct Work {
     quiet: Duration,
     replied: bool,
     capsule: Capsule,
+    /// When the hub ended a turn that had stalled.
+    cancelled: Option<Instant>,
+    /// Turns that have ended. Each answers its own message, in order.
+    answered: usize,
 }
 impl Work {
     fn new(
@@ -87,6 +95,8 @@ impl Work {
             quiet: Duration::ZERO,
             replied: false,
             capsule,
+            cancelled: None,
+            answered: 0,
         }
     }
 }
@@ -230,7 +240,7 @@ impl Room {
         engine::received(&self.h, &event).await;
         let context = engine::context(&self.h, &event).await.unwrap_or_default();
         let text = format!(
-            "The user sent this while you were working. Take it into account, and answer it in the same reply when you are still working on the earlier request. The same rules for the reply apply.{context}\nEvent: {event}"
+            "The user sent this while you were working on the earlier request, which has ended since. Take it into account. The same rules for the reply apply.{context}\nEvent: {event}"
         );
         if let Some(work) = &mut self.work {
             if let (Some(old), Ok(new)) = (&mut work.handover, handover) {
@@ -284,8 +294,17 @@ impl Room {
             // Nothing ran yet, so this request is safe to try again.
             if !std::mem::replace(&mut reported, true) {
                 let name = adapter.as_ref().map_or("AI", |a| a.name());
+                // Claude Code, Codex, omo and pi also need their ACP adapter.
+                let node = if adapter
+                    .as_ref()
+                    .is_some_and(|a| a.program() != "agy" && a.acp().is_some())
+                {
+                    " Node.js 22 이상도 필요해요."
+                } else {
+                    ""
+                };
                 let text = format!(
-                    "{name}을(를) 실행하지 못했어요. 허브를 설치한 컴퓨터에 깔려 있는지 확인해 주세요. 실행할 수 있게 되면 이 요청을 이어서 처리해요."
+                    "{name}을(를) 실행하지 못했어요. 허브를 설치한 컴퓨터에 깔려 있는지 확인해 주세요.{node} 실행할 수 있게 되면 이 요청을 이어서 처리해요."
                 );
                 let _ = engine::post(&self.h, &self.name, text).await;
             }
@@ -307,10 +326,8 @@ impl Room {
         {
             self.close(false).await;
         }
-        // A custom engine, and one with no protocol for staying running.
-        if !engine::handed_over(program)
-            || live::wire(program, Path::new(""), Default::default()).is_none()
-        {
+        // A custom program runs once per request.
+        if adapter.acp().is_none() {
             engine::turn(&self.h, &self.ledger, adapter, event).await?;
             return Ok(false);
         }
@@ -364,12 +381,11 @@ impl Room {
     }
     fn launch(&mut self, adapter: &dyn engine::Adapter, session: Option<String>) -> Result<Vec<V>> {
         let program = adapter.program();
+        let agent = adapter.acp().ok_or_else(|| anyhow!("unknown engine"))?;
         let choice = models::chosen(&self.h.c, program);
-        let mut wire = live::wire(program, &self.h.c.workspace(), choice.clone())
-            .ok_or_else(|| anyhow!("unknown engine"))?;
-        let session = session.or_else(|| engine::names_its_session(program).then(uid));
-        let mut command = engine::engine_command(program);
-        command.args(wire.args(session.as_deref(), &self.h.c.dir.join("attachments")));
+        let files = self.h.c.dir.join("attachments");
+        let command = agent.command(&self.h.c, &files)?;
+        let mut wire = acp::Client::new(agent, self.h.c.workspace(), files, choice.clone());
         let mut child = engine::spawn(&self.h, &self.name, command)?;
         let (Some(input), Some(out), Some(err)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -433,24 +449,8 @@ impl Room {
         };
         live.spoke = true;
         let steps = live.wire.read(&v);
-        let busy = live.wire.busy();
-        if self.work.is_none() && busy {
-            let Some(turn) = self.turn().await else {
-                return;
-            };
-            self.work = Some(Work::new(
-                turn,
-                vec![],
-                None,
-                engine::file_problems(&self.h).await,
-                Capsule::new(&self.h, &self.name, None),
-            ));
-        }
         if let Some(work) = &mut self.work {
             work.quiet = Duration::ZERO;
-            if let Some(text) = capsule::doing(&v) {
-                work.capsule.show(text).await;
-            }
         }
         for step in steps {
             match step {
@@ -462,6 +462,11 @@ impl Room {
                 }
                 Step::Ask(ask) => self.permission(ask).await,
                 Step::Withdrawn(id) => self.withdraw(&id, "더 이상 필요하지 않아요").await,
+                Step::Doing(text) => {
+                    if let Some(work) = &mut self.work {
+                        work.capsule.show(text).await;
+                    }
+                }
                 Step::Reply(answer) => self.reply(answer).await,
                 Step::Lost => {
                     let program = self.live.as_ref().map(|l| l.program.clone());
@@ -477,6 +482,9 @@ impl Room {
         let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
             return;
         };
+        let turn = work.answered;
+        work.answered += 1;
+        work.cancelled = None;
         // Nothing to say after work of its own, or after more than one answer.
         if (work.events.is_empty() || work.replied)
             && answer.as_ref().is_ok_and(|a| a.text.trim().is_empty())
@@ -496,7 +504,12 @@ impl Room {
         }
         work.replied = true;
         let own = json!({"channelId":self.name});
-        let event = work.events.last().cloned().unwrap_or(own);
+        let event = work
+            .events
+            .get(turn)
+            .or(work.events.last())
+            .cloned()
+            .unwrap_or(own);
         engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
         work.capsule.replied();
         // A message that came during the work still has its own turn to go.
@@ -519,7 +532,9 @@ impl Room {
         }
         drop(work);
         self.idle = Instant::now();
+        // One that could not open a conversation would leave the next message waiting.
         if RUNNING.load(std::sync::atomic::Ordering::Relaxed) > KEPT
+            || self.live.as_ref().is_some_and(|l| !l.wire.opened())
             || minutes(&self.h.c, "idleMinutes", 30.).is_zero()
         {
             self.close(false).await;
@@ -536,21 +551,20 @@ impl Room {
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
+        if !errors.trim().is_empty() {
+            let tail: String = errors.chars().rev().take(2000).collect();
+            eprintln!(
+                "{} ended: {}",
+                live.program,
+                tail.chars().rev().collect::<String>()
+            );
+        }
         if self.work.is_none() {
             return;
         }
-        let missing = ["No conversation found", "no rollout found"]
-            .iter()
-            .any(|m| errors.contains(m))
-            || engine::named(&self.h.c, &live.program)
-                .ok()
-                .flatten()
-                .is_some_and(|a| a.forgot(&errors));
-        if live.session.is_some() && missing && !self.replied() {
-            return self.lost(&live.program.clone()).await;
-        }
+        // It never started to speak, so it did nothing.
         if !live.spoke {
-            return self.once(&live.program.clone()).await;
+            return self.failed(&live.program.clone()).await;
         }
         let answered = self.replied() && !live.wire.busy();
         self.live = Some(live);
@@ -595,29 +609,6 @@ impl Room {
         if result.is_err() {
             self.failed(program).await;
         }
-    }
-    /// An older CLI ended without knowing the protocol. It has done nothing, so
-    /// the request runs the simple way: one process, no questions on the way.
-    async fn once(&mut self, program: &str) {
-        let Some(mut work) = self.work.take() else {
-            return;
-        };
-        let more = work.events.split_off(work.events.len().min(1));
-        let mut started = false;
-        if let Some(event) = work.events.first()
-            && let Ok(Some(adapter)) = engine::named(&self.h.c, program)
-        {
-            started = engine::turn(&self.h, &self.ledger, adapter.as_ref(), event)
-                .await
-                .is_ok();
-        }
-        work.replied = started;
-        self.work = Some(work);
-        self.put_back(more);
-        if !started {
-            return self.failed(program).await;
-        }
-        self.finish().await;
     }
     fn put_back(&mut self, events: Vec<V>) {
         for event in events.into_iter().rev() {
@@ -742,11 +733,45 @@ impl Room {
         work.spent += passed;
         work.quiet += passed;
         work.capsule.tick().await;
-        // Every sign says that the CLI has rested since its answer, only an
-        // older version does not tell that it took in the last message.
-        if work.replied && live.wire.stuck() && work.quiet >= Duration::from_secs(15) {
-            self.close(false).await;
-            return self.finish().await;
+        // No news for this long means it hangs, such as on a command that never
+        // ends. A running tool may take longer. The turn is cancelled, and the
+        // process ended when it does not even answer that.
+        let mut stall = minutes(&self.h.c, "stallMinutes", 5.);
+        if live.wire.tooling() {
+            stall *= 4;
+        }
+        if let Some(at) = work.cancelled {
+            if at.elapsed() >= CANCEL.min(stall) {
+                // Messages still waiting for their turn go to the next process.
+                let queued = live.wire.queued();
+                self.close(true).await;
+                let more = self
+                    .work
+                    .as_mut()
+                    .map(|w| {
+                        let keep = w.events.len().saturating_sub(queued).max(1);
+                        w.events.split_off(keep)
+                    })
+                    .unwrap_or_default();
+                self.put_back(more);
+                return self.finish().await;
+            }
+        } else if !stall.is_zero() && work.quiet >= stall {
+            work.cancelled = Some(Instant::now());
+            let text = format!(
+                "{}이(가) {}분 넘게 아무 진행이 없어 멈췄어요. 필요하면 다시 말씀해 주세요.",
+                live.name,
+                stall.as_secs().div_ceil(60)
+            );
+            // The notice is the reply. What it wrote so far still comes.
+            work.replied = true;
+            let _ = engine::post(&self.h, &self.name, text).await;
+            let lines = self
+                .live
+                .as_mut()
+                .map(|l| l.wire.cancel())
+                .unwrap_or_default();
+            return self.write(lines).await;
         }
         let limit = engine::minutes(&self.h.c);
         if work.spent >= Duration::from_secs(limit * 60) {
@@ -761,11 +786,22 @@ impl Room {
         let Some(mut live) = self.live.take() else {
             return;
         };
+        // The CLI runs in a group of its own, with its adapter and the commands
+        // it started, so all of them go.
         #[cfg(unix)]
-        if now && let Some(pid) = live.child.id() {
-            unsafe {
-                libc::kill(pid as i32, libc::SIGTERM);
+        let group = {
+            let pid = live.child.id();
+            move |signal| {
+                if let Some(pid) = pid {
+                    unsafe {
+                        libc::kill(-(pid as i32), signal);
+                    }
+                }
             }
+        };
+        #[cfg(unix)]
+        if now {
+            group(libc::SIGTERM);
         }
         live.input = None;
         if cfg!(not(unix)) && now
@@ -773,6 +809,8 @@ impl Room {
                 .await
                 .is_err()
         {
+            #[cfg(unix)]
+            group(libc::SIGKILL);
             let _ = live.child.kill().await;
         }
     }

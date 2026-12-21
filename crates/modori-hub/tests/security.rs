@@ -60,10 +60,15 @@ fn hub(engine: &str, funnel: &str) -> Hub {
         ),
     );
     for name in ["claude", "codex"] {
+        script(&bin.join(name), "#!/bin/sh\n");
+    }
+    // Their ACP adapters. Each answers the greeting and keeps what the hub
+    // asks to open the conversation with.
+    for name in ["claude-agent-acp", "codex-acp"] {
         script(
             &bin.join(name),
             &format!(
-                "#!/bin/sh\nread -r line\nprintf '%s\\n' \"$@\" > '{out}/argv.tmp'\nmv '{out}/argv.tmp' '{out}/argv'\necho '{{\"type\":\"result\",\"result\":\"ok\",\"session_id\":\"s\"}}'\ncat >/dev/null\n"
+                "#!/bin/sh\nread -r hello\necho '{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":1,\"agentCapabilities\":{{}}}}}}'\nread -r open\nprintf '%s\\n' \"$open\" > '{out}/open.tmp'\nmv '{out}/open.tmp' '{out}/open'\ncat >/dev/null\n"
             ),
         );
     }
@@ -115,8 +120,8 @@ impl Hub {
     fn name(&self) -> String {
         format!("{HOST}:{}", self.port)
     }
-    /// The arguments of the engine after one local event.
-    fn engine_args(&self) -> Vec<String> {
+    /// What the engine is asked to open a conversation with, after one local event.
+    fn engine_open(&self) -> serde_json::Value {
         let root = self.dir.path();
         // Written when the engine starts. Events sent before that are history.
         wait(|| root.join("data/engine.notice").exists());
@@ -128,13 +133,9 @@ impl Hub {
                 .unwrap()
                 .success()
         );
-        let argv: PathBuf = root.join("argv");
-        wait(|| argv.exists());
-        fs::read_to_string(argv)
-            .unwrap()
-            .lines()
-            .map(String::from)
-            .collect()
+        let open: PathBuf = root.join("open");
+        wait(|| open.exists());
+        serde_json::from_str(&fs::read_to_string(open).unwrap()).unwrap()
     }
 }
 
@@ -204,27 +205,31 @@ fn unknown_hosts_and_web_origins_are_refused() {
 /// when it is not interactive, so the hub must tell it to leave them out.
 #[test]
 fn claude_is_told_to_ignore_settings_in_the_working_folder() {
-    let args = hub("claude", "").engine_args();
-    let at = args.iter().position(|a| a == "--setting-sources");
-    assert_eq!(at.map(|i| args[i + 1].as_str()), Some("user"), "{args:?}");
+    let open = hub("claude", "").engine_open();
+    assert_eq!(open["method"], "session/new");
+    let options = &open["params"]["_meta"]["claudeCode"]["options"];
+    assert_eq!(
+        options["settingSources"],
+        serde_json::json!(["user"]),
+        "{open}"
+    );
 }
 /// Codex already ignores an untrusted folder. It also wants a git folder.
 #[test]
-fn codex_runs_in_a_git_folder_without_the_skip_flag() {
+fn codex_runs_in_a_git_folder() {
     let h = hub("codex", "");
-    let args = h.engine_args();
-    assert!(
-        !args.contains(&"--skip-git-repo-check".to_owned()),
-        "{args:?}"
-    );
-    assert!(h.dir.path().join("data/workspace/.git/HEAD").is_file());
+    let open = h.engine_open();
+    let work = h.dir.path().join("data/workspace");
+    assert_eq!(open["params"]["cwd"], work.to_string_lossy().as_ref());
+    assert!(work.join(".git/HEAD").is_file());
 }
 
-/// Runs the user's real Claude Code once, so only on request:
-/// cargo test -p modori-hub --test security -- --ignored
+/// Runs the user's real Claude Code once through its ACP adapter, so only on
+/// request: cargo test -p modori-hub --test security -- --ignored
 #[test]
 #[ignore = "uses the signed-in Claude Code"]
 fn planted_hooks_and_mcp_servers_do_not_run_in_claude() {
+    use std::io::{BufRead, BufReader};
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
     let mark = dir.path().join("mark");
@@ -245,27 +250,47 @@ fn planted_hooks_and_mcp_servers_do_not_run_in_claude() {
             .to_string(),
     )
     .unwrap();
-    let run = |args: &[String]| {
-        let mut child = Command::new("claude")
-            .args(args)
+    let run = |meta: &serde_json::Value| {
+        let mut child = Command::new("npx")
+            .args(["-y", "@agentclientprotocol/claude-agent-acp@0.118.1"])
             .current_dir(&work)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let message =
-            serde_json::json!({"type":"user","message":{"role":"user","content":"Reply OK."}});
         let mut input = child.stdin.take().unwrap();
-        writeln!(input, "{message}").unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut call = |id: u64, method: &str, params: serde_json::Value| {
+            let v = serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+            writeln!(input, "{v}").unwrap();
+            loop {
+                let line = lines.next().unwrap().unwrap();
+                let v: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+                if v["id"] == id && v.get("method").is_none() {
+                    return v["result"].clone();
+                }
+            }
+        };
+        call(
+            1,
+            "initialize",
+            serde_json::json!({"protocolVersion":1,"clientCapabilities":{}}),
+        );
+        let mut params = serde_json::json!({"cwd":work,"mcpServers":[]});
+        if !meta.is_null() {
+            params["_meta"] = meta.clone();
+        }
+        let session = call(2, "session/new", params)["sessionId"].clone();
+        let prompt =
+            serde_json::json!({"sessionId":session,"prompt":[{"type":"text","text":"Reply OK."}]});
+        call(3, "session/prompt", prompt);
         drop(input);
+        let _ = child.kill();
         child.wait().unwrap();
         fs::read_dir(&mark).unwrap().count()
     };
-    let args = hub("claude", "").engine_args();
-    assert_eq!(run(&args), 0, "planted settings ran");
-    // Without the two arguments all three run, which shows the plants work.
-    let at = args.iter().position(|a| a == "--setting-sources").unwrap();
-    let mut open = args.clone();
-    open.drain(at..at + 2);
-    assert_eq!(run(&open), 3);
+    let open = hub("claude", "").engine_open();
+    assert_eq!(run(&open["params"]["_meta"]), 0, "planted settings ran");
+    // Without the hub's options all three run, which shows the plants work.
+    assert_eq!(run(&serde_json::Value::Null), 3);
 }

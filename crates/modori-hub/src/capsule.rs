@@ -1,11 +1,10 @@
 //! What the engine is doing, shown in the app as a capsule above the chat.
-//! Each CLI reports a tool as it starts it. `doing` reads that from an output
-//! line of any of them, and `Capsule` shows it and always takes it away again.
+//! Each CLI reports a tool as it starts it, as a `session/update` of ACP
+//! (see `acp.rs`). `doing` reads that, and `Capsule` shows it and always takes
+//! it away again.
 //!
-//! The shapes were seen with the real CLIs: Antigravity's `step_update` (agy
-//! 1.6.1, 2026-12-21), the tool calls of Claude Code's stream JSON, Codex's
-//! `item.started` and `item/started`, and the `tool_execution_start` that omo
-//! and Pi share.
+//! The kinds and titles were seen with the real CLIs through ACP on
+//! 2026-12-21: agy 1.6.1, claude-agent-acp 0.118.1 and pi-acp 0.0.36.
 use super::*;
 use tokio::time::Instant;
 
@@ -21,72 +20,44 @@ const BEAT: Duration = Duration::from_secs(60);
 /// A summary the CLI wrote is cut to this many characters.
 const LONGEST: usize = 40;
 
-/// What a line of engine output says the engine is doing now, if anything.
-pub fn doing(v: &V) -> Option<String> {
-    // Antigravity
-    if v["event"] == "step_update" {
-        let step = &v["step_update"];
-        if matches!(
-            s(&step["state"]),
-            "DONE" | "ERROR" | "CANCELED" | "CANCELLED"
-        ) {
-            return None;
+/// What an ACP `session/update` says the engine is doing now, if anything.
+pub fn doing(u: &V) -> Option<String> {
+    let kind = s(&u["sessionUpdate"]);
+    match kind {
+        "agent_message_chunk" => return Some(WRITING.into()),
+        "agent_thought_chunk" => return Some(THINKING.into()),
+        "plan" => return Some(label("update_plan")),
+        "tool_call" | "tool_call_update" => (),
+        _ => return None,
+    }
+    match s(&u["status"]) {
+        "completed" | "failed" => return None,
+        // An update that only adds output says nothing new.
+        "" if kind == "tool_call_update" => return None,
+        _ => (),
+    }
+    let title = s(&u["title"]);
+    let tool = match s(&u["kind"]) {
+        "read" => "read",
+        "edit" | "delete" | "move" => "edit",
+        "execute" => "bash",
+        "search" => "grep",
+        "fetch" if u["rawInput"]["query"].is_string() => "web_search",
+        "fetch" => "fetch",
+        "think" => return Some(THINKING.into()),
+        "switch_mode" => return None,
+        _ => {
+            // Claude Code's adapter names the tool beside its title.
+            let named = s(&u["_meta"]["claudeCode"]["toolName"]);
+            let text = label(if named.is_empty() { title } else { named });
+            return Some(if text == label("") && !title.is_empty() {
+                short(title)
+            } else {
+                text
+            });
         }
-        return match s(&step["step_type"]) {
-            "tool" => {
-                let info = &step["tool_info"];
-                let summary = [
-                    &info["parameters"]["toolSummary"],
-                    &info["toolSummary"],
-                    &step["toolSummary"],
-                ]
-                .into_iter()
-                .find_map(|v| v.as_str())
-                .map(short)
-                .filter(|v| !v.is_empty());
-                let tool = s(&step["tool_name"]);
-                let tool = if tool.is_empty() {
-                    s(&info["name"])
-                } else {
-                    tool
-                };
-                Some(summary.unwrap_or_else(|| label(tool)))
-            }
-            "agent_response" if step.get("text_delta").is_some() => Some(WRITING.into()),
-            _ => None,
-        };
-    }
-    // Claude Code
-    if v["type"] == "assistant" {
-        return items(&v["message"]["content"])
-            .iter()
-            .rev()
-            .find(|c| c["type"] == "tool_use")
-            .map(|c| label(s(&c["name"])));
-    }
-    // Codex, run once and staying running
-    let item = match (s(&v["type"]), s(&v["method"])) {
-        ("item.started", _) => &v["item"],
-        (_, "item/started") => &v["params"]["item"],
-        _ => &V::Null,
     };
-    if item.is_object() {
-        let tool = match s(&item["type"]).replace('_', "").to_lowercase().as_str() {
-            "commandexecution" => "run_command",
-            "filechange" => "edit",
-            "websearch" => "search_web",
-            "mcptoolcall" | "dynamictoolcall" => "mcp",
-            "collabagenttoolcall" => "task",
-            "reasoning" => return Some(THINKING.into()),
-            _ => return None,
-        };
-        return Some(label(tool));
-    }
-    // omo and Pi
-    if v["type"] == "tool_execution_start" {
-        return Some(label(s(&v["toolName"])));
-    }
-    None
+    Some(label(tool))
 }
 /// A plain label for a tool of any of the CLIs.
 pub fn label(tool: &str) -> String {
@@ -267,88 +238,80 @@ impl Drop for Capsule {
 mod tests {
     use super::*;
     #[test]
-    fn antigravity_steps_become_labels_and_its_summary_comes_first() {
-        let step = |v: V| json!({"event":"step_update","step_update":v});
-        // As agy 1.6.1 wrote them.
-        let read = step(
-            json!({"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/w/note.txt"}}}),
-        );
-        assert_eq!(doing(&read).as_deref(), Some("파일 읽는 중이에요"));
-        let search = step(
-            json!({"state":"ACTIVE","step_type":"tool","tool_name":"search_web","tool_info":{"name":"search_web","parameters":{"query":"rust"}}}),
-        );
-        assert_eq!(doing(&search).as_deref(), Some("웹 검색 중이에요"));
-        for (tool, text) in [
-            ("write_file", "파일 수정 중이에요"),
-            ("edit_file", "파일 수정 중이에요"),
-            ("run_command", "명령 실행 중이에요"),
-            ("browser_click_element", "브라우저 쓰는 중이에요"),
-            ("something_new", "도구 쓰는 중이에요"),
+    fn tools_become_labels_and_finished_ones_say_nothing() {
+        let call = |v: V| {
+            let mut v = v;
+            v["sessionUpdate"] = json!("tool_call");
+            v
+        };
+        // As agy 1.6.1, claude-agent-acp and pi-acp wrote them.
+        for (v, text) in [
+            (
+                json!({"kind":"read","title":"Read note.txt","status":"pending"}),
+                "파일 읽는 중이에요",
+            ),
+            (
+                json!({"kind":"execute","title":"`ls`","status":"in_progress"}),
+                "명령 실행 중이에요",
+            ),
+            (
+                json!({"kind":"edit","title":"Edit a.txt"}),
+                "파일 수정 중이에요",
+            ),
+            (
+                json!({"kind":"search","title":"grep x"}),
+                "파일 찾는 중이에요",
+            ),
+            (
+                json!({"kind":"fetch","title":"\"rust\"","rawInput":{"query":"rust"}}),
+                "웹 검색 중이에요",
+            ),
+            (
+                json!({"kind":"fetch","title":"https://x","rawInput":{"url":"https://x"}}),
+                "웹 페이지 읽는 중이에요",
+            ),
+            (
+                json!({"kind":"other","title":"Task","_meta":{"claudeCode":{"toolName":"Task"}}}),
+                "다른 에이전트와 일하는 중이에요",
+            ),
+            (
+                json!({"kind":"other","title":"browser_click_element"}),
+                "브라우저 쓰는 중이에요",
+            ),
+            (
+                json!({"kind":"other","title":"  폴더\n목록\u{202e} 보기  "}),
+                "폴더 목록 보기",
+            ),
+            (json!({"kind":"other","title":""}), "도구 쓰는 중이에요"),
         ] {
-            let v = step(json!({"state":"ACTIVE","step_type":"tool","tool_name":tool}));
-            assert_eq!(doing(&v).as_deref(), Some(text), "{tool}");
+            assert_eq!(doing(&call(v.clone())).as_deref(), Some(text), "{v}");
         }
-        let summary = step(
-            json!({"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"ls","toolSummary":"  폴더\n목록\u{202e} 보기  "}}}),
-        );
-        assert_eq!(doing(&summary).as_deref(), Some("폴더 목록 보기"));
-        let long = step(
-            json!({"state":"ACTIVE","step_type":"tool","tool_name":"x","tool_info":{"parameters":{"toolSummary":"가".repeat(80)}}}),
-        );
-        let long = doing(&long).unwrap();
+        let long = doing(&call(json!({"kind":"other","title":"가".repeat(80)}))).unwrap();
         assert!(long.ends_with('…') && long.chars().count() == LONGEST);
-        // A finished step, the request itself and thinking say nothing new.
-        for v in [
-            json!({"state":"DONE","step_type":"tool","tool_name":"read_file"}),
-            json!({"state":"ERROR","step_type":"tool","tool_name":"read_file"}),
-            json!({"state":"DONE","step_type":"user_input"}),
-            json!({"state":"DONE","step_type":"agent_response","duration_seconds":5.4}),
-        ] {
-            assert_eq!(doing(&step(v)), None);
-        }
-        let writing = step(
-            json!({"state":"ACTIVE","step_type":"agent_response","text_delta":"The secret w"}),
-        );
-        assert_eq!(doing(&writing).as_deref(), Some(WRITING));
+        let update = |v: V| {
+            let mut v = v;
+            v["sessionUpdate"] = json!("tool_call_update");
+            v
+        };
         assert_eq!(
-            doing(&json!({"event":"result","result":{"status":"SUCCESS"}})),
-            None
+            doing(&update(json!({"kind":"read","status":"in_progress"}))).as_deref(),
+            Some("파일 읽는 중이에요")
         );
-    }
-    #[test]
-    fn the_other_engines_tools_become_the_same_labels() {
-        // Claude Code
-        let claude = json!({"type":"assistant","message":{"content":[
-            {"type":"text","text":"보겠습니다"},{"type":"tool_use","name":"WebSearch","input":{"query":"x"}}]}});
-        assert_eq!(doing(&claude).as_deref(), Some("웹 검색 중이에요"));
-        let bash = json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}});
-        assert_eq!(doing(&bash).as_deref(), Some("명령 실행 중이에요"));
-        let mcp = json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__mail__search"}]}});
-        assert_eq!(doing(&mcp).as_deref(), Some("도구 쓰는 중이에요"));
-        let text = json!({"type":"assistant","message":{"content":[{"type":"text","text":"끝"}]}});
-        assert_eq!(doing(&text), None);
-        assert_eq!(doing(&json!({"type":"result","result":"끝"})), None);
-        // Codex, run once and staying running
-        let exec = json!({"type":"item.started","item":{"id":"i","type":"command_execution","command":"ls"}});
-        assert_eq!(doing(&exec).as_deref(), Some("명령 실행 중이에요"));
-        let server = json!({"method":"item/started","params":{"threadId":"t","item":{"type":"fileChange","id":"i"}}});
-        assert_eq!(doing(&server).as_deref(), Some("파일 수정 중이에요"));
-        let search = json!({"method":"item/started","params":{"item":{"type":"webSearch"}}});
-        assert_eq!(doing(&search).as_deref(), Some("웹 검색 중이에요"));
-        let message = json!({"method":"item/started","params":{"item":{"type":"agentMessage"}}});
-        assert_eq!(doing(&message), None);
-        let done = json!({"type":"item.completed","item":{"type":"command_execution"}});
-        assert_eq!(doing(&done), None);
-        // omo and Pi
-        for (tool, text) in [
-            ("read", "파일 읽는 중이에요"),
-            ("edit", "파일 수정 중이에요"),
-            ("bash", "명령 실행 중이에요"),
-            ("grep", "파일 찾는 중이에요"),
+        for v in [
+            update(json!({"toolCallId":"t","status":"completed"})),
+            update(json!({"toolCallId":"t","status":"failed"})),
+            update(json!({"toolCallId":"t","content":[]})),
+            call(json!({"kind":"switch_mode","title":"plan"})),
+            json!({"sessionUpdate":"usage_update"}),
+            json!({"sessionUpdate":"available_commands_update"}),
         ] {
-            let v =
-                json!({"type":"tool_execution_start","toolCallId":"c","toolName":tool,"args":{}});
-            assert_eq!(doing(&v).as_deref(), Some(text));
+            assert_eq!(doing(&v), None, "{v}");
         }
+        let chunk =
+            json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"끝"}});
+        assert_eq!(doing(&chunk).as_deref(), Some(WRITING));
+        let thought =
+            json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"음"}});
+        assert_eq!(doing(&thought).as_deref(), Some(THINKING));
     }
 }

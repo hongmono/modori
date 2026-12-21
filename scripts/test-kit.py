@@ -59,55 +59,62 @@ elif name in ("launchctl","systemctl"):
             cmd=[str(root/".local/bin/@SLUG@"),"serve"]
         p=subprocess.Popen(cmd,env={"PATH":os.environ["PATH"],"HOME":str(root)},stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         pid.write_text(str(p.pid))
-elif name!="agy" and {"--input-format","app-server","rpc"}&set(args):
-    # A CLI from before this protocol. The hub has to fall back to one process per request.
-    sys.exit("unknown option")
+elif name in ("claude-agent-acp","codex-acp","pi-acp") or name=="agy" and args[:1]==["acp"]:
+    # The hub speaks ACP with each CLI: Antigravity itself, the others through their adapter.
+    command=os.environ.get("PI_ACP_PI_COMMAND","")
+    engine={"claude-agent-acp":"claude","codex-acp":"codex","agy":"agy"}.get(name) or ("omo" if command.endswith("omo-acp") else "pi")
+    # The AI works without asking from the first turn. Its own settings stay as they are.
+    full={"claude":"bypassPermissions","codex":"agent-full-access"}.get(engine)
+    if engine=="agy": assert args[:2]==["acp","--dangerously-skip-permissions"] and args[2].startswith("--add-dir=") and len(args)==3
+    if engine=="claude": assert os.environ["CLAUDE_CODE_EXECUTABLE"].endswith("/claude")
+    if engine=="codex": assert os.environ["CODEX_PATH"].endswith("/codex")
+    if engine=="pi": assert command.endswith("/pi")
+    if engine=="omo": assert "--permission-preset full-access" in pathlib.Path(command).read_text()
+    def out(v):
+        v["jsonrpc"]="2.0"
+        print(json.dumps(v),flush=True)
+    mode=None
+    for line in sys.stdin:
+        v=json.loads(line)
+        m=v.get("method")
+        if m=="initialize": out({"id":v["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":True}}})
+        elif m in ("session/new","session/load"):
+            assert pathlib.Path(v["params"]["cwd"]).name=="workspace" and pathlib.Path.cwd().name=="workspace"
+            if engine=="claude": assert v["params"]["_meta"]["claudeCode"]["options"]=={"settingSources":["user"],"permissionMode":"bypassPermissions"}
+            # Only the room's own conversation is continued.
+            if m=="session/load": assert v["params"]["sessionId"]=="session1"
+            modes={"currentModeId":"default","availableModes":[{"id":"default"},{"id":full}]} if full else None
+            out({"id":v["id"],"result":{"sessionId":"session1","modes":modes} if m=="session/new" else {"modes":modes}})
+        elif m=="session/set_mode":
+            mode=v["params"]["modeId"]
+            out({"id":v["id"],"result":{}})
+        elif m=="session/prompt":
+            assert mode==full
+            prompt=v["params"]["prompt"][0]["text"]
+            assert "Aster" in prompt and "channelId" in prompt
+            assert "schedules.json" in prompt
+            count=int(seen.read_text()) if seen.exists() else 0
+            seen.write_text(str(count+1))
+            result=["reply",json.dumps({"action":"ask","options":["yes"],"question":"ok?"}),json.dumps({"action":"react","emoji":"👍"}),"event reply","","schedule reply"][count]
+            if count==4:
+                sys.exit("stopped before finishing")
+            out({"method":"session/update","params":{"sessionId":"session1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":result}}}})
+            out({"id":v["id"],"result":{"stopReason":"end_turn"}})
+        elif m and "id" in v: out({"id":v["id"],"error":{"code":-32601,"message":"Method not found"}})
+elif name in ("claude","codex","omo","pi","agy"):
+    # The CLI itself is only asked whether it is signed in.
+    sys.exit(1)
 else:
+    # A custom program: the prompt on standard input, the reply on standard output.
     prompt=sys.stdin.read()
-    if name=="agy":
-        # One stream message on standard input, never the prompt as an argument.
-        message=json.loads(prompt)
-        assert prompt.count("\n")==1 and message["event"]=="user"
-        prompt=message["message"]["content"]
-    assert "Aster" in prompt and "channelId" in prompt
+    assert name=="custom" and "Aster" in prompt and "channelId" in prompt
     count=int(seen.read_text()) if seen.exists() else 0
     assert "schedules.json" in prompt and pathlib.Path.cwd().name=="workspace"
-    # The AI works without asking from the first turn. Its own settings stay as they are.
-    full={"claude":["--permission-mode","bypassPermissions"],"codex":["--sandbox","danger-full-access"],"omo":["--permission-preset","full-access"]}.get(name)
-    if full: assert args[args.index(full[0])+1]==full[1]
-    if name in ("omo","pi"):
-        assert args[:3]==["-p","--mode","json"] and not any(a.startswith("--no-") for a in args) and "--session-id" in args
-        # Pi reads the prompt from standard input and refuses a "-" argument.
-        if name=="pi": assert args==["-p","--mode","json","--session-id",args[4]]
-        session=args[args.index("--session-id")+1]
-        if count: assert session==(root/"session").read_text()
-        (root/"session").write_text(session)
-    elif name=="claude":
-        assert "-p" in args and not {"--tools","--strict-mcp-config"}&set(args)
-        if count: assert args[-2:]==["--resume","session1"]
-    elif name=="codex":
-        assert args[0]=="exec" and "--json" in args
-        if count: assert args[-3:]==["resume","session1","-"]
-    elif name=="agy":
-        assert args[:6]==["-p=","--input-format","stream-json","--output-format","stream-json","--dangerously-skip-permissions"]
-        assert not {"-c","--continue","--mode"}&set(args)
-        if count: assert args[-2:]==["--conversation","session1"]
-        else: assert "--conversation" not in args
-    else: assert name=="custom"
     seen.write_text(str(count+1))
     result=["reply",json.dumps({"action":"ask","options":["yes"],"question":"ok?"}),json.dumps({"action":"react","emoji":"👍"}),"event reply","","schedule reply"][count]
     if count==4:
         sys.exit("stopped before finishing")
-    if name=="claude": print(json.dumps({"result":result,"session_id":"session1"}))
-    elif name=="codex":
-        print(json.dumps({"type":"thread.started","thread_id":"session1"}))
-        print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":result}}))
-    elif name=="agy":
-        print(json.dumps({"event":"init","conversation_id":"session1","init":{}}))
-        print(json.dumps({"event":"result","result":{"conversation_id":"session1","status":"SUCCESS","response":result+"\n"}}))
-    elif name in ("omo","pi"):
-        print(json.dumps({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":result}],"stopReason":"stop"}}))
-    else: print(result)
+    print(result)
 '''.replace('@SLUG@',slug)
 
 def check_surfaces(home, port, env, api, wait_for):
@@ -141,7 +148,8 @@ def check(engine):
         home=Path(name)
         tools=home/".local/bin"
         tools.mkdir(parents=True)
-        for service in ("curl","launchctl","systemctl","tailscale",engine):
+        adapter={"claude":"claude-agent-acp","codex":"codex-acp","omo":"pi-acp","pi":"pi-acp"}.get(engine)
+        for service in ("curl","launchctl","systemctl","tailscale",engine)+((adapter,) if adapter else ()):
             path=tools/service
             path.write_text("#!"+sys.executable+"\n"+shim)
             path.chmod(0o700)
@@ -350,97 +358,72 @@ def desktop():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
                 except ProcessLookupError: pass
 
-# Speaks the protocol each CLI uses while it stays running.
+# Speaks ACP like each CLI does while it stays running: Antigravity itself, the
+# others as their adapter. The CLI itself only says whether it is signed in.
 fake=r'''
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 args=sys.argv[1:]
 name=pathlib.Path(sys.argv[0]).name
 root=pathlib.Path.home()
 if args==["auth","status"]: print(json.dumps({"loggedIn":True,"email":"private@example.invalid"})); sys.exit()
 if args==["login","status"]: print("Not logged in",file=sys.stderr); sys.exit(1)
+command=os.environ.get("PI_ACP_PI_COMMAND","")
+engine={"claude-agent-acp":"claude","codex-acp":"codex","agy":"agy"}.get(name) or ("omo" if command.endswith("omo-acp") else "pi" if name=="pi-acp" else None)
+if engine is None or engine=="agy" and args[:1]!=["acp"]: sys.exit(1)
+session=engine+"1"
+state={"loaded":None,"n":0}
 def log(**v):
-    with (root/"runs").open("a") as f: f.write(json.dumps({"name":name,"pid":os.getpid(),"args":args,**v})+"\n")
-def out(v): print(json.dumps(v),flush=True)
+    with (root/"runs").open("a") as f: f.write(json.dumps({"name":engine,"pid":os.getpid(),"args":args,"loaded":state["loaded"],**v})+"\n")
+def out(v):
+    v["jsonrpc"]="2.0"
+    print(json.dumps(v),flush=True)
 def read():
     line=sys.stdin.readline()
     if not line: sys.exit()
     return json.loads(line)
-state={"session":None,"turn":0,"n":0}
-if name=="claude":
-    assert args[:2]==["-p","--input-format"] and "--tools" not in args
-    assert args[args.index("--permission-mode")+1]=="bypassPermissions"
-    if "--resume" in args and (root/"forgot").exists():
-        (root/"forgot").unlink(); read()
-        out({"type":"result","is_error":True,"errors":["No conversation found with session ID: x"]}); sys.exit(1)
-elif name=="codex": assert args==["app-server"]
-elif name=="pi": assert args[:3]==["--mode","rpc","--session-id"] and args[3] and len(args)==4
-else: assert args[:5]==["--mode","rpc","--permission-preset","full-access","--session-id"] and args[5]
-def message():
-    # The next thing the user said, as text. Protocol traffic is answered on the way.
+def prompt():
+    # The next message, as text. Protocol traffic is answered on the way.
     while True:
         v=read()
-        if name=="claude":
-            assert v["type"]=="user"
-            out({"type":"command_lifecycle","state":"started","command_uuid":v["uuid"]})
-            out({"type":"system","subtype":"init","session_id":"claude1"})
-            return v["message"]["content"]
-        if name=="codex":
-            m=v.get("method")
-            if m=="initialize": out({"id":v["id"],"result":{}})
-            elif m in ("thread/start","thread/resume"):
-                assert v["params"]["sandbox"]=="danger-full-access" and "approvalPolicy" not in v["params"]
-                state["session"]=m; out({"id":v["id"],"result":{"thread":{"id":"codex1"}}})
-            elif m=="turn/start":
-                state["turn"]+=1
-                out({"id":v["id"],"result":{"turn":{"id":str(state["turn"])}}})
-                return v["params"]["input"][0]["text"]
-            elif m=="turn/steer":
-                assert v["params"]["expectedTurnId"]==str(state["turn"])
-                out({"id":v["id"],"result":{}}); return v["params"]["input"][0]["text"]
-            else: assert m=="initialized",v
-        if name in ("omo","pi"):
-            # Pi does not know omo's client info and would refuse it.
-            if v["type"]=="set_client_info" and name=="omo": out({"type":"response","id":v["id"],"success":True}); continue
-            assert v["type"]=="prompt"
-            out({"type":"response","id":v["id"],"success":True,"data":{"disposition":"started"}})
-            return v["message"]
+        m=v.get("method")
+        if m=="initialize": out({"id":v["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":True}}})
+        elif m=="session/new": out({"id":v["id"],"result":{"sessionId":session}})
+        elif m=="session/load":
+            if (root/"forgot").exists():
+                (root/"forgot").unlink()
+                out({"id":v["id"],"error":{"code":-32002,"message":"Resource not found"}})
+            else:
+                assert v["params"]["sessionId"]==session
+                state["loaded"]=session
+                out({"id":v["id"],"result":{}})
+        elif m=="session/prompt": return v["id"],v["params"]["prompt"][0]["text"]
+        else: raise AssertionError(v)
 def permit(command):
     state["n"]+=1; key=state["n"]
-    if name=="claude":
-        out({"type":"control_request","request_id":str(key),"request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":command},"tool_use_id":str(key)}})
-        v=read()["response"]; assert v["request_id"]==str(key)
-        return v["response"]["behavior"]=="allow" and v["response"]["updatedInput"]=={"command":command}
-    if name=="codex":
-        out({"id":key,"method":"item/commandExecution/requestApproval","params":{"threadId":"codex1","itemId":"i","command":command}})
-        v=read(); assert v["id"]==key
-        return v["result"]["decision"]=="accept"
-    out({"type":"extension_ui_request","id":str(key),"method":"select","toolCallId":"c","permissionRequest":{"permission":"bash","target":{"kind":"command","values":[command]}}})
-    v=read(); assert v["uiRequestId"]==str(key)
-    return v["value"]=="Allow once"
-def reply(text,error=None):
-    if name=="claude": out({"type":"result","result":error or text,"is_error":bool(error),"session_id":"claude1"})
-    elif name=="codex":
-        out({"method":"item/completed","params":{"threadId":"codex1","item":{"type":"agentMessage","text":text}}})
-        out({"method":"turn/completed","params":{"threadId":"codex1","turn":{"id":str(state["turn"]),"status":"failed" if error else "completed","error":{"message":error}}}})
-    else:
-        out({"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":text}],"stopReason":"error" if error else "stop","errorMessage":error}})
-        out({"type":"agent_settled"})
+    out({"id":key,"method":"session/request_permission","params":{"sessionId":session,
+        "toolCall":{"toolCallId":"t%d"%key,"kind":"execute","title":"Run","rawInput":{"command":command}},
+        "options":[{"optionId":"yes","kind":"allow_once","name":"Allow"},{"optionId":"no","kind":"reject_once","name":"Reject"}]}})
+    v=read(); assert v["id"]==key and "method" not in v
+    return v["result"]["outcome"].get("optionId")=="yes"
+def reply(id,text,error=None):
+    if error: return out({"id":id,"error":{"code":-32003,"message":error}})
+    out({"method":"session/update","params":{"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}})
+    out({"id":id,"result":{"stopReason":"end_turn"}})
 while True:
-    prompt=message()
-    log(prompt=prompt)
-    said=prompt.split("Event: ")[1]
-    if "LIMIT" in said: reply("","usage limit")
+    id,text=prompt()
+    log(prompt=text)
+    said=text.split("Event: ")[1]
+    # A message sent during a turn comes as the next turn.
+    if "while you were working" in text: reply(id,"later "+json.loads(said)["text"])
+    elif "LIMIT" in said: reply(id,"","usage limit")
     elif "CRASH" in said: sys.exit(1)
-    elif "PERMIT WORDS" in said:
-        assert not permit("touch secret.txt")
-        reply("told "+json.loads(message().split("Event: ")[1])["text"])
-    elif "PERMIT" in said: reply("allowed" if permit("touch secret.txt") else "refused")
+    elif "PERMIT" in said: reply(id,"allowed" if permit("touch secret.txt") else "refused")
     elif "SLOW" in said:
-        more=message(); log(prompt=more)
-        assert "while you were working" in more
-        reply("both "+json.loads(more.split("Event: ")[1])["text"])
-    else: reply(name+" answer")
+        time.sleep(1.5)
+        reply(id,"slow done")
+    else: reply(id,engine+" answer")
 '''
+ADAPTERS={"claude":"claude-agent-acp","codex":"codex-acp","omo":"pi-acp","pi":"pi-acp"}
 
 def switching():
     # The owner changes the engine in the app. The conversation goes with it.
@@ -448,7 +431,7 @@ def switching():
         home=Path(name)
         tools=home/".local/bin"
         tools.mkdir(parents=True)
-        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,"claude":fake,"codex":fake}.items():
+        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,"claude":fake,"codex":fake,"claude-agent-acp":fake,"codex-acp":fake}.items():
             (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
             (tools/tool).chmod(0o700)
         with socket.socket() as probe:
@@ -484,7 +467,7 @@ def switching():
             assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None),("agy",False,None)]
             assert "private" not in json.dumps(state)
             first=send("alpha","claude")
-            assert record not in first["prompt"] and "--resume" not in first["args"]
+            assert record not in first["prompt"] and first["loaded"] is None
             pid=first["pid"]
             assert call("engines",{"engine":"omo"})[0]==409
             assert call("engines",{"engine":"codex"})[0]==200
@@ -497,7 +480,7 @@ def switching():
             assert call("engines",{"engine":"claude"})[0]==200
             third=send("delta","claude")
             before=third["prompt"].split("Now: ")[0]
-            assert third["args"][-2:]==["--resume","claude1"] and third["pid"]!=pid
+            assert third["loaded"]=="claude1" and third["pid"]!=pid
             assert all(x in before for x in ("beta","gamma","codex answer")) and '"text":"alpha"' not in before and "delta" not in before
             assert record not in send("last","claude")["prompt"]
             # An engine at its limit answers nothing. The next one still hears it.
@@ -520,7 +503,9 @@ def living(engine):
         home=Path(name)
         tools=home/".local/bin"
         tools.mkdir(parents=True)
-        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,engine:fake}.items():
+        tools_for={"launchctl":shim,"systemctl":shim,"tailscale":shim,engine:fake}
+        if engine in ADAPTERS: tools_for[ADAPTERS[engine]]=fake
+        for tool,code in tools_for.items():
             (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
             (tools/tool).chmod(0o700)
         data=home/".local/share"/slug
@@ -558,9 +543,10 @@ def living(engine):
             say("one"); heard(engine+" answer")
             say("two"); until(lambda:len(runs())==2,"second run"); heard(engine+" answer")
             assert len({r["pid"] for r in runs()})==1
-            # A message sent during the work reaches it at once.
+            # A message sent during the work is its own turn after it.
             say("SLOW"); until(lambda:len(runs())==3,"slow run")
-            say("extra"); heard("both extra")
+            say("extra"); heard("later extra")
+            assert any(m["text"]=="slow done" for m in page()[:4])
             # Pi has no permission system, so there is nothing to decide on.
             if engine!="pi":
                 # The owner decides on a permission with a button.
@@ -579,7 +565,7 @@ def living(engine):
                 # An answer in words refuses it and reaches the engine.
                 say("PERMIT WORDS")
                 call("rooms/chat/answer",{"messageId":question()["id"],"text":"use b.txt"})
-                heard("told use b.txt")
+                heard("later use b.txt")
                 assert len({r["pid"] for r in runs()})==1
             # A crash is reported and not repeated. The conversation goes on in a new process.
             count=len(runs())
@@ -587,9 +573,7 @@ def living(engine):
             assert len(runs())==count+1
             say("after"); heard(engine+" answer")
             assert len({r["pid"] for r in runs()})==2
-            if engine=="claude": assert runs()[-1]["args"][-2:]==["--resume","claude1"]
-            if engine=="omo": assert len({r["args"][5] for r in runs()})==1
-            if engine=="pi": assert len({r["args"][3] for r in runs()})==1
+            assert runs()[-1]["loaded"]==engine+"1"
             if engine!="pi":
                 # Nobody answers: the hub stops and starts in between.
                 say("PERMIT"); q=question()
@@ -613,10 +597,10 @@ def living(engine):
                 try: os.kill(runs()[-1]["pid"],0)
                 except ProcessLookupError: return True
             until(gone,"idle close")
-            if engine=="claude":
-                (home/"forgot").touch()
-                say("fresh"); heard("claude answer")
-                assert "--resume" not in runs()[-1]["args"] and '"text":"one"' in runs()[-1]["prompt"]
+            # The CLI no longer has the conversation: a new one is told the recent messages.
+            (home/"forgot").touch()
+            say("fresh"); heard(engine+" answer")
+            assert runs()[-1]["loaded"] is None and '"text":"one"' in runs()[-1]["prompt"]
             until(lambda:json.loads((data/"engine.work").read_text())["started"]==[],"finished work")
             print(platform.system(),engine,"live messages, permissions, crash and restart passed")
         finally:
@@ -626,7 +610,7 @@ def living(engine):
 
 desktop()
 switching()
-for adapter in ["claude","codex","omo","pi"]:
+for adapter in ["claude","codex","omo","pi","agy"]:
     living(adapter)
 for adapter in ["claude","codex","omo","pi","agy","custom"]:
     check(adapter)

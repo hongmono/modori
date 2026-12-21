@@ -5,7 +5,8 @@ usage: scripts/test-install.py FOLDER_WITH_INSTALLER_AND_BINARY
 
 For a throwaway computer. The installer, its checksum, the hub, the login service, the
 database and the programs are real. Only three things are stand-ins: the download reads
-FOLDER, tailscale answers without an account, and claude answers without an AI.
+FOLDER, tailscale answers without an account, and claude answers without an AI
+through a stand-in of its ACP adapter.
 It stops when a hub is already here. Afterwards nothing it made is left.
 """
 import hashlib
@@ -63,20 +64,26 @@ else:
     def out(value):
         print(json.dumps(value), flush=True)
 
-    if "stream-json" in args:
-        # The hub keeps claude running and speaks one JSON line per message.
-        out({"type": "system", "subtype": "init", "session_id": "session1"})
+    if sys.argv[1] == "claude-agent-acp":
+        # The hub keeps Claude Code's ACP adapter running and speaks JSON-RPC, one message per line.
+        assert os.environ.get("CLAUDE_CODE_EXECUTABLE"), "The adapter is told where claude is"
         for line in sys.stdin:
             message = json.loads(line) if line.strip() else {}
-            if message.get("type") != "user":
-                continue
-            out({"type": "user", "isReplay": True, "uuid": message.get("uuid"), "message": message.get("message")})
-            prompt = message["message"]["content"]
-            if not isinstance(prompt, str):
-                prompt = "\n".join(part.get("text", "") for part in prompt if isinstance(part, dict))
-            out({"type": "result", "result": answer(prompt), "is_error": False, "session_id": "session1"})
-    else:
-        print(json.dumps({"result": answer(sys.stdin.buffer.read().decode("utf8", "replace")), "session_id": "session1"}))
+            method = message.get("method")
+            if method == "initialize":
+                out({"jsonrpc": "2.0", "id": message["id"],
+                     "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+            elif method == "session/new":
+                out({"jsonrpc": "2.0", "id": message["id"], "result": {"sessionId": "session1"}})
+            elif method == "session/load":
+                out({"jsonrpc": "2.0", "id": message["id"], "result": {}})
+            elif method == "session/prompt":
+                prompt = "\n".join(part.get("text", "") for part in message["params"]["prompt"])
+                out({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "session1", "update": {
+                    "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": answer(prompt)}}}})
+                out({"jsonrpc": "2.0", "id": message["id"], "result": {"stopReason": "end_turn"}})
+            elif method and "id" in message:
+                out({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found"}})
 '''.replace("@SLUG@", SLUG)
 
 
@@ -214,7 +221,7 @@ def main():
     TOOLS.mkdir(parents=True, exist_ok=True)
     made = []
     try:
-        for name in ("tailscale", "claude") if WINDOWS else ("tailscale", "claude", "curl"):
+        for name in ("tailscale", "claude", "claude-agent-acp") + (() if WINDOWS else ("curl",)):
             if (TOOLS / name).exists():
                 raise SystemExit(f"{TOOLS / name} is already here")
             made.append(stand_in(name))

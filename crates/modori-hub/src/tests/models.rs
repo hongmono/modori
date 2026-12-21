@@ -134,12 +134,11 @@ async fn a_choice_follows_the_models_of_antigravity_and_is_kept() {
     assert!(change(&h, "agy", "/thinking high").await.is_err());
     change(&h, "agy", "/model Gemini Neon").await.unwrap();
 
-    // The next request starts agy with it.
-    let mut command = tokio::process::Command::new("agy");
-    let agy = engine::named(&h.c, "agy").unwrap().unwrap();
-    agy.choose(&mut command, &models::chosen(&h.c, "agy"));
-    let args: Vec<_> = command.as_std().get_args().collect();
-    assert_eq!(args, ["--model=Gemini Neon (Medium)"]);
+    // The next request opens agy's session with it, see `acp.rs`.
+    assert_eq!(
+        models::chosen(&h.c, "agy").model.as_deref(),
+        Some("Gemini Neon (Medium)")
+    );
 
     // After a restart of the hub.
     let c = h.c.as_ref().clone();
