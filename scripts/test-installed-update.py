@@ -29,7 +29,7 @@ def main(new, manifest):
     TOOLS.mkdir(parents=True, exist_ok=True)
     made = []
     try:
-        for name in ("tailscale", "claude"):
+        for name in ("tailscale", "claude", "claude-agent-acp"):
             made.append(kit["stand_in"](name))
         os.environ["PATH"] = str(TOOLS) + os.pathsep + os.environ["PATH"]
         command = (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",

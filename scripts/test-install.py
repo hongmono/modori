@@ -84,6 +84,19 @@ else:
                 out({"jsonrpc": "2.0", "id": message["id"], "result": {"stopReason": "end_turn"}})
             elif method and "id" in message:
                 out({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found"}})
+    elif "stream-json" in args:
+        # A hub before 0.2.19 keeps claude itself running and speaks one JSON line per message;
+        # the update test starts from the published one.
+        out({"type": "system", "subtype": "init", "session_id": "session1"})
+        for line in sys.stdin:
+            message = json.loads(line) if line.strip() else {}
+            if message.get("type") != "user":
+                continue
+            out({"type": "user", "isReplay": True, "uuid": message.get("uuid"), "message": message.get("message")})
+            prompt = message["message"]["content"]
+            if not isinstance(prompt, str):
+                prompt = "\n".join(part.get("text", "") for part in prompt if isinstance(part, dict))
+            out({"type": "result", "result": answer(prompt), "is_error": False, "session_id": "session1"})
 '''.replace("@SLUG@", SLUG)
 
 
