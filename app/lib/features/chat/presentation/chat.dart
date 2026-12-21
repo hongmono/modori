@@ -40,17 +40,16 @@ import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
-import 'package:modori/features/tasks/presentation/handoff_strip.dart';
-import 'package:modori/features/tasks/presentation/task_controller.dart';
+import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 
 // Legacy app requests remain readable above the main room.
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, required this.layout, required this.onMenu, this.onBoard, this.workBeside = false});
+  const ChatScreen({super.key, required this.layout, required this.onMenu, this.onBoard, this.tasks});
 
-  /// The panel beside the conversation lists the work that was handed over.
-  final bool workBeside;
+  /// The way to the work that was handed over: a button for its panel, or a badge and a sheet.
+  final TasksEntry? tasks;
   final VoidCallback? onBoard;
   final WindowLayout layout;
   final VoidCallback? onMenu;
@@ -630,6 +629,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
               },
             ),
           ),
+        if (widget.tasks case final tasks? when !isMac && !cramped && !tasks.docked)
+          Positioned(
+            top: status + 76,
+            bottom: 140,
+            right: 0,
+            width: 20,
+            child: TasksEdgeSwipe(onOpen: tasks.onTap),
+          ),
+        if (widget.tasks case final tasks? when !isMac && !cramped)
+          Positioned(
+            top: status + (layout.lowHeight ? 6 : 10),
+            right: 12,
+            child: tasks.docked ? TasksButton(open: tasks.open, onTap: tasks.onTap) : TasksBadge(onTap: tasks.onTap),
+          ),
         if (!isMac && !cramped && onMenu != null) ...[
           Positioned(
             top: status + (layout.lowHeight ? 6 : 10),
@@ -841,19 +854,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final launching = s.chat.sending || _flight?.mine == true;
     // Reserve room for the fixed controls and the newest message even above a landscape IME.
     final space = height - trayHeight - quoteHeight - (cramped ? 106 : 174);
-    // The work that was handed over. It takes its height from the conversation,
-    // never from the newest message and the field.
-    final handoffs = _home && context.assistant.tasks && !widget.workBeside && !_inPanel && !cramped;
-    final work = ref.watch(taskProvider);
-    final listHeight = (height - trayHeight - quoteHeight - 256).clamp(56.0, 264.0);
-    final lines = handoffs && work.handoffs(s.now()).isNotEmpty ? handoffLineHeight + (work.handoffsOpen ? listHeight : 0) : 0.0;
-    final fieldHeight = (space - lines).clamp(26.0, height < 360 ? 64.0 : 220.0);
+    final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Messages fade out over a band above the composer, as they do under the header,
-        // and are covered by the middle of the line about handed-over work. The band
-        // appears only once the newest message has scrolled away from the composer.
+        // Messages fade out over a band above the composer, as they do under the header.
+        // The band appears only once the newest message has scrolled away from the composer.
         if (!s.chat.alerts)
           Positioned(
             top: -chatFadeBand,
@@ -894,7 +900,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [p.background.withValues(alpha: .92), p.background],
-                          stops: [0, ((lines > 0 ? handoffLineHeight / 2 : 24) / box.maxHeight).clamp(0.0, 1.0)],
+                          stops: [0, (24 / box.maxHeight).clamp(0.0, 1.0)],
                         ),
                 ),
                 child: const SizedBox.expand(),
@@ -910,7 +916,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
               Unfold(
                 child: s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null ? _Footer(state: s) : null,
               ),
-              if (!s.chat.alerts) HandoffStrip(shown: handoffs, listHeight: listHeight, edge: edge),
               Unfold(
                 instant: launching,
                 child: switch (s.chat.quote) {

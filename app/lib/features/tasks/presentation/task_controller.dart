@@ -38,7 +38,7 @@ abstract class WorkState with _$WorkState {
     /// The hub has answered for handed-off work at least once since connecting.
     @Default(false) bool sessionsRead,
 
-    /// The list above the composer is open. It stays so while one of its rows is looked at.
+    /// The phone's sheet of handed-over work is open.
     @Default(false) bool handoffsOpen,
 
     /// The open detail was reached from the conversation, so going back leads there.
@@ -66,6 +66,27 @@ abstract class WorkState with _$WorkState {
       ...open.where((item) => !review(item)),
       ...plain.where((item) => !review(item)),
     ];
+  }
+
+  /// The panel's three parts: what needs the owner, what runs or waits, and what
+  /// ended today. The assistant's own work is said in the conversation instead.
+  ({List<BoardItem> asks, List<BoardItem> running, List<BoardItem> done}) panel(DateTime now) {
+    final open = besides(now);
+    final ended = buildBoard(
+      tasks: tasks ?? const [],
+      sessions: [for (final row in sessions) if (!row.own) row],
+      archivedIds: archivedIds,
+      now: now,
+      query: '',
+      today: false,
+    )[Lane.done]!;
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    ended.sort((a, b) => (b.updated ?? epoch).compareTo(a.updated ?? epoch));
+    return (
+      asks: [for (final item in open) if (item.lane == Lane.review) item],
+      running: [for (final item in open) if (item.lane != Lane.review) item],
+      done: ended,
+    );
   }
 
   /// Nothing to show and a first answer still on its way. A list read once,
@@ -107,13 +128,13 @@ class TaskController extends Notifier<WorkState> {
     }
   }
 
-  /// The conversation has a line about them, so they are read wherever the owner is.
+  /// The conversation has a badge or a button for them, so they are read wherever the owner is.
   bool get showing => app.tab == AppTab.tasks || _panel || app.assistant.value.tasks;
 
   /// Rows on screen are read again with every delivery. The line alone only follows changes.
   bool get listed => app.tab == AppTab.tasks || _panel || state.handoffsOpen;
 
-  /// The panel lists current work beside the conversation.
+  /// The panel lists the work beside the conversation.
   void showPanel(bool open) {
     if (_panel == open) return;
     _panel = open;
@@ -191,7 +212,7 @@ class TaskController extends Notifier<WorkState> {
     if (open) unawaited(syncSessions(quiet: true));
   }
 
-  /// From a row in the conversation. The way back leads to the conversation again.
+  /// From the panel or the sheet. The way back leads to the conversation again.
   void openHandoff(BoardItem item) {
     openItem(item);
     if (app.tab == AppTab.tasks) state = state.copyWith(fromChat: true);

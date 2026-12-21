@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/features/settings/data/updater.dart';
 
 @immutable
@@ -13,6 +14,7 @@ class Preferences {
     required this.themeMode,
     required this.sidebarOpen,
     required this.profilePanel,
+    required this.tasksPanel,
     required this.notifications,
     required this.preview,
     required this.fontPercent,
@@ -22,7 +24,7 @@ class Preferences {
     this.accent,
   });
   final ThemeMode themeMode;
-  final bool sidebarOpen, profilePanel, notifications, preview, sendMotion, enterSends;
+  final bool sidebarOpen, profilePanel, tasksPanel, notifications, preview, sendMotion, enterSends;
   final int fontPercent;
   final bool? characterMotion;
   final Color? accent;
@@ -30,6 +32,7 @@ class Preferences {
     ThemeMode? themeMode,
     bool? sidebarOpen,
     bool? profilePanel,
+    bool? tasksPanel,
     bool? notifications,
     bool? preview,
     int? fontPercent,
@@ -41,6 +44,7 @@ class Preferences {
     themeMode: themeMode ?? this.themeMode,
     sidebarOpen: sidebarOpen ?? this.sidebarOpen,
     profilePanel: profilePanel ?? this.profilePanel,
+    tasksPanel: tasksPanel ?? this.tasksPanel,
     notifications: notifications ?? this.notifications,
     preview: preview ?? this.preview,
     fontPercent: fontPercent ?? this.fontPercent,
@@ -73,6 +77,8 @@ class SettingsController extends Notifier<Preferences> {
       themeMode: ThemeMode.values.byName(prefs.getString('themeMode') ?? ThemeMode.system.name),
       sidebarOpen: prefs.getBool('sidebarOpen') ?? true,
       profilePanel: prefs.getBool('profilePanel') ?? true,
+      // The Mac starts with the assistant's panel, which has the same place.
+      tasksPanel: prefs.getBool('tasksPanel') ?? !isMac,
       notifications: false,
       preview: prefs.getBool('preview') ?? true,
     );
@@ -81,6 +87,9 @@ class SettingsController extends Notifier<Preferences> {
   ThemeMode get themeMode => state.themeMode;
   bool get sidebarOpen => state.sidebarOpen;
   bool get profilePanel => state.profilePanel;
+
+  /// The handed-over work beside the conversation, where there is room for it.
+  bool get tasksPanel => state.tasksPanel;
   bool get notifications => state.notifications;
   bool get preview => state.preview;
   bool get sendMotion => state.sendMotion;
@@ -115,8 +124,16 @@ class SettingsController extends Notifier<Preferences> {
     app.prefs.setBool('sidebarOpen', sidebarOpen);
   }
 
+  /// The Mac has room for one panel beside the conversation: opening one puts the other away.
   void toggleProfilePanel() {
-    state = state.change(profilePanel: !profilePanel);
+    state = state.change(profilePanel: !profilePanel, tasksPanel: !profilePanel && isMac ? false : null);
+    app.prefs.setBool('profilePanel', profilePanel);
+    app.prefs.setBool('tasksPanel', tasksPanel);
+  }
+
+  void showTasksPanel(bool open) {
+    state = state.change(tasksPanel: open, profilePanel: open && isMac ? false : null);
+    app.prefs.setBool('tasksPanel', tasksPanel);
     app.prefs.setBool('profilePanel', profilePanel);
   }
 

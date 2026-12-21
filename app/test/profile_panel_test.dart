@@ -9,6 +9,7 @@ import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
 import 'package:modori/features/tasks/domain/tasks.dart';
+import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 
 import 'conversations_test.dart' show ChatHub;
 import 'kanban_test.dart' show sample;
@@ -41,6 +42,8 @@ void main() {
   final toggle = find.byKey(const ValueKey('profile-panel-toggle'));
   final inChat = find.descendant(of: find.byType(ListView), matching: find.byKey(const ValueKey('progress-pill')));
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+  final tasksPanel = find.byKey(const ValueKey('tasks-panel'));
+  final tasksButton = find.byKey(const ValueKey('tasks-button'));
 
   for (final size in [const Size(390, 844), const Size(880, 920)]) {
     testWidgets('face follows the reader without moving the text at $size', (t) async {
@@ -143,19 +146,15 @@ void main() {
     expect(inChat, findsNothing);
     // Full width conversation beside the panel.
     expect(t.getSize(find.byKey(const ValueKey('mac-workspace'))).width, greaterThanOrEqualTo(760));
-    // The one waiting for the owner leads, then the work that runs.
-    final rows = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('panel-work-'));
-    expect(rows, findsNWidgets(5));
-    expect(find.descendant(of: rows.first, matching: find.textContaining('답 필요', findRichText: true)), findsOneWidget);
-    expect(find.descendant(of: rows.at(1), matching: find.textContaining('10분 전')), findsOneWidget);
-    expect(find.byKey(const ValueKey('handoff-line')), findsNothing, reason: 'the panel already lists them');
+    // The handed-over work has a panel of its own; this one only says what the assistant does.
+    expect(find.descendant(of: panel, matching: find.byType(TaskPanelRow)), findsNothing);
+    expect(tasksPanel, findsNothing);
+    expect(tasksButton, findsOneWidget);
 
-    final list = t.getRect(rows.first);
     hub.work(null);
     app.chat.directory = await hub.directory();
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('progress-pill')), findsNothing);
-    expect(t.getRect(rows.first), list);
     hub.work('앱 화면 확인 중');
     app.chat.directory = await hub.directory();
     await t.pumpAndSettle();
@@ -206,11 +205,28 @@ void main() {
     expect(panel, findsOneWidget);
     expect(app.settings.sidebarOpen, isTrue);
 
-    await t.tap(rows.first);
+    // One panel at a time: the work's button puts the assistant's panel away, and back.
+    await t.tap(tasksButton);
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tasksPanel, findsOneWidget);
+    expect(app.prefs.getBool('profilePanel'), isFalse);
+    expect(find.descendant(of: tasksPanel, matching: find.byType(TaskPanelRow)), findsNWidgets(5));
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(tasksPanel, findsNothing);
+    expect(app.prefs.getBool('tasksPanel'), isFalse);
+
+    await t.tap(tasksButton);
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: tasksPanel, matching: find.text('테스트 ask')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: tasksPanel, matching: find.text('자세히')));
     await t.pumpAndSettle();
     expect(app.tab, AppTab.tasks);
     expect(app.workState.selectedTaskId, 'ask');
-    expect(panel, findsNothing);
+    expect(tasksPanel, findsNothing);
     expect(toggle, findsNothing);
   }, variant: mac);
 
@@ -226,12 +242,16 @@ void main() {
     expect(toggle, findsNothing);
     expect(app.settings.profilePanel, isTrue);
     expect(t.getSize(header).width, 76);
-    expect(find.text('맡긴 일 5개 · 답 필요 1'), findsOneWidget, reason: 'the line takes over where the panel has no room');
-    final reads = hub.reads;
+    // The work's button stays and opens a sheet where no panel has room.
+    expect(tasksButton, findsOneWidget);
+    await t.tap(tasksButton);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tasks-sheet')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('tasks-close')));
+    await t.pumpAndSettle();
     setSize(t, const Size(1400, 800));
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);
-    expect(hub.reads, greaterThan(reads));
     app.chat.openRoom('english');
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);

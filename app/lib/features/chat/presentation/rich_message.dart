@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:modori/features/chat/domain/emphasis.dart';
 import 'package:html/parser.dart' as parser;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -149,7 +150,7 @@ class MarkdownText extends StatelessWidget {
       a: style.copyWith(color: p.link, decoration: TextDecoration.underline),
     );
     return MarkdownBody(
-      data: text,
+      data: joinKoreanEmphasis(text),
       onTapLink: (_, href, _) => openLink(href),
       styleSheet: sheet,
       builders: {'pre': _CodeBlockBuilder(code)},

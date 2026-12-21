@@ -5,18 +5,14 @@ import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import 'package:modori/core/assistant.dart';
-import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
-import 'package:modori/features/tasks/presentation/task_controller.dart';
-import 'package:modori/features/tasks/presentation/work_panel.dart';
 
-const profilePanelWidth = workPanelWidth;
+const profilePanelWidth = 276.0;
 
 /// The conversation keeps its full 760pt column beside the panel. At the
 /// default 1280pt window this still fits with the sidebar open.
@@ -59,22 +55,10 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
   bool _travels = true;
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.open) _watch();
-  }
-
-  // The session list is otherwise only read while the tasks screen is open.
-  void _watch() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) readApp(context).work.showPanel(widget.open);
-  });
-
-  @override
   void didUpdateWidget(MacProfileDock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.open == oldWidget.open) return;
     _travels = widget.home && oldWidget.home;
-    _watch();
     final end = widget.open ? 1.0 : 0.0;
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
       _progress.value = end;
@@ -172,7 +156,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
   }
 }
 
-/// What the assistant is doing now, under its face. The face itself is drawn
+/// What the assistant is doing now, under its face. The work it handed over has a panel of its own. The face itself is drawn
 /// by [MacProfileDock] so it can travel.
 class ProfilePanel extends ConsumerWidget {
   const ProfilePanel({super.key});
@@ -181,7 +165,6 @@ class ProfilePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final status = ref.watch(chatProvider.select((s) => s.directory.rooms.where((r) => r.id == 'chat').firstOrNull?.status));
-    final waiting = ref.watch(taskProvider.select((w) => w.waitingForWork));
     return ColoredBox(
       key: const ValueKey('profile-panel'),
       color: p.background,
@@ -202,7 +185,6 @@ class ProfilePanel extends ConsumerWidget {
                   constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(18) + 18),
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: ProgressCapsule(status, centered: true)),
                 ),
-                if (context.assistant.tasks && !waiting) const Expanded(child: WorkPanel()),
               ],
             ),
           ),

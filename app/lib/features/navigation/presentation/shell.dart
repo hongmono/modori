@@ -34,7 +34,7 @@ import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/spaces/presentation/spaces.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks.dart';
-import 'package:modori/features/tasks/presentation/work_panel.dart';
+import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
@@ -179,8 +179,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     return true;
   }
 
-  /// Beside the conversation the panel lists the work that was handed over.
-  bool _workBeside = false;
+  /// The conversation's way to the work that was handed over, or null where it has none.
+  TasksEntry? _tasks;
 
   /// Only conversations have a panel. Spaces, forums, pages and tasks need the width.
   /// Uses the sidebar's target, so both sides start moving together.
@@ -190,12 +190,14 @@ class _AppShellState extends ConsumerState<AppShell> {
     return MediaQuery.sizeOf(context).width - 5 - sidebar >= profilePanelMinSurface;
   }
 
-  /// The unfolded phone has the same panel, without a choice: only while there is
-  /// work in it and the conversation keeps a comfortable width.
-  bool _dockAvailable(AppState s, WindowLayout layout) {
-    if (isMac || layout.phone || !s.assistant.value.tasks || !_conversation(s, layout)) return false;
-    final sidebar = s.settings.sidebarOpen ? layout.sidebarWidth : 0;
-    return MediaQuery.sizeOf(context).width - sidebar - workPanelWidth >= 600;
+  /// The handed-over work has its own panel where the conversation keeps a
+  /// comfortable width beside it. A phone, or a window without the room, opens a sheet.
+  bool _tasksRoom(AppState s, WindowLayout layout) {
+    if (layout.phone) return false;
+    final sidebar = isMac
+        ? (s.settings.sidebarOpen ? layout.macSidebarWidth + 1 : 5)
+        : (s.settings.sidebarOpen ? layout.sidebarWidth : 0);
+    return MediaQuery.sizeOf(context).width - sidebar - tasksPanelWidth - 8 >= 560;
   }
 
   bool _conversation(AppState s, WindowLayout layout) {
@@ -252,18 +254,25 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     ref.watch(foregroundProvider);
     ref.watch(tabProvider);
-    ref.watch(settingsProvider.select((s) => (s.sidebarOpen, s.profilePanel)));
+    ref.watch(settingsProvider.select((s) => (s.sidebarOpen, s.profilePanel, s.tasksPanel)));
     ref.watch(spaceProvider);
     ref.watch(chatProvider.select((c) => (c.roomId, c.directory, c.seen)));
     ref.watch(taskProvider.select((w) => w.selectedTaskId));
 
     final s = readApp(context);
-    final handoffs = ref.watch(taskProvider.select((w) => w.handoffs(s.now()).isNotEmpty));
     final layout = WindowLayout.of(MediaQuery.sizeOf(context));
     final available = _panelAvailable(s, layout);
     final panel = available && s.settings.profilePanel;
-    final dock = handoffs && _dockAvailable(s, layout);
-    _workBeside = panel || dock;
+    final tasksOn = s.assistant.value.tasks && _conversation(s, layout);
+    final room = tasksOn && _tasksRoom(s, layout);
+    final dock = room && s.settings.tasksPanel && !panel;
+    _tasks = !tasksOn
+        ? null
+        : TasksEntry(
+            docked: room,
+            open: dock,
+            onTap: () => room ? s.settings.showTasksPanel(!dock) : openTasksSheet(context),
+          );
     final p = context.palette;
     // Read above the Scaffold: it strips the keyboard inset from what its body sees.
     final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -309,8 +318,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 open: panel,
                 home: s.atHome,
                 onToggle: s.settings.toggleProfilePanel,
-                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve),
-                child: _MacMotionBody(child: FocusTraversalGroup(child: content)),
+                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: _tasks),
+                child: _MacMotionBody(
+                  child: TasksDock(open: dock, child: FocusTraversalGroup(child: content)),
+                ),
               ),
             ),
           ),
@@ -346,7 +357,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 panel: false,
                 child: KeyedSubtree(
                   key: const ValueKey('workspace'),
-                  child: WorkDock(open: dock, child: content),
+                  child: TasksDock(open: dock, child: content),
                 ),
               ),
             ),
@@ -406,7 +417,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             key: ValueKey(s.chat.roomId),
             layout: layout,
             onMenu: split ? null : openMenu,
-            workBeside: _workBeside,
+            tasks: _tasks,
             onBoard: hasDetail ? () => s.boards.showSpaceChat(false) : null,
           );
     if (channel != null && channel.isForum) {
@@ -454,8 +465,9 @@ class _MacMotionBody extends StatelessWidget {
 }
 
 class _MacToolbar extends StatelessWidget {
-  const _MacToolbar({required this.state, required this.reserve});
+  const _MacToolbar({required this.state, required this.reserve, this.tasks});
   final AppState state;
+  final TasksEntry? tasks;
 
   /// Space for the panel toggle drawn over the trailing end.
   final double reserve;
@@ -506,6 +518,7 @@ class _MacToolbar extends StatelessWidget {
                       ),
                     if (!space.attached || space.forum || space.htmlVersion != null) ChannelMenuButton(space.id),
                   ],
+                  if (tasks case final tasks?) TasksButton(open: tasks.open, onTap: tasks.onTap),
                 ],
               ));
             },
