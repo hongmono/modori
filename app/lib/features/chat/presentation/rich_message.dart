@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:modori/features/chat/domain/emphasis.dart';
+import 'package:modori/features/chat/domain/link_label.dart';
 import 'package:html/parser.dart' as parser;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -125,15 +126,32 @@ class MarkdownText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final code = style.copyWith(fontFamily: _mono, fontFamilyFallback: const [fontFamily], fontSize: style.fontSize! * 0.82, height: 1.5);
+    final size = style.fontSize!;
+    final code = style.copyWith(fontFamily: _mono, fontFamilyFallback: const [fontFamily], fontSize: size * 0.82, height: 1.5);
+    // One step of space between paragraphs, lists and their items, and more above a heading,
+    // so a long answer reads in parts. A heading belongs to what follows it.
+    final gap = (size * 0.76).roundToDouble();
+    EdgeInsets above(double factor) => EdgeInsets.only(top: (size * factor).roundToDouble());
     final sheet = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: style,
-      strong: const TextStyle(fontWeight: FontWeight.w700),
-      listBullet: style.copyWith(color: p.textMuted),
-      h1: style.copyWith(fontSize: style.fontSize! * 1.3, fontWeight: FontWeight.w700),
-      h2: style.copyWith(fontSize: style.fontSize! * 1.18, fontWeight: FontWeight.w700),
-      h3: style.copyWith(fontWeight: FontWeight.w700),
-      code: code.copyWith(backgroundColor: Colors.transparent),
+      blockSpacing: gap,
+      strong: TextStyle(fontWeight: FontWeight.w700, color: style.color),
+      em: const TextStyle(fontStyle: FontStyle.italic),
+      listBullet: style.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
+      listIndent: (size * 1.3).roundToDouble(),
+      listBulletPadding: const EdgeInsets.only(right: 6),
+      h1: style.copyWith(fontSize: size * 1.35, fontWeight: FontWeight.w700, height: 1.3, letterSpacing: -0.3),
+      h1Padding: above(0.7),
+      h2: style.copyWith(fontSize: size * 1.18, fontWeight: FontWeight.w700, height: 1.35, letterSpacing: -0.2),
+      h2Padding: above(0.55),
+      h3: style.copyWith(fontSize: size * 1.06, fontWeight: FontWeight.w600, height: 1.4),
+      h3Padding: above(0.4),
+      h4: style.copyWith(fontWeight: FontWeight.w600),
+      h4Padding: above(0.3),
+      h5: style.copyWith(fontWeight: FontWeight.w600, color: p.textMuted),
+      h6: style.copyWith(fontWeight: FontWeight.w600, color: p.textMuted),
+      // Inline code sits on the selected fill, a soft tint without an outline, a little larger than block code.
+      code: code.copyWith(fontSize: size * 0.88, height: null, color: style.color, backgroundColor: p.selected),
       codeblockDecoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14), boxShadow: p.cardShadow),
       blockquote: style.copyWith(color: p.textMuted),
       blockquoteDecoration: BoxDecoration(
@@ -147,13 +165,14 @@ class MarkdownText extends StatelessWidget {
       horizontalRuleDecoration: BoxDecoration(
         border: Border(top: BorderSide(color: p.line)),
       ),
-      a: style.copyWith(color: p.link, decoration: TextDecoration.underline),
+      a: style.copyWith(color: p.link, decoration: TextDecoration.underline, decorationColor: p.link.withValues(alpha: .5)),
     );
     return MarkdownBody(
       data: joinKoreanEmphasis(text),
       onTapLink: (_, href, _) => openLink(href),
       styleSheet: sheet,
       builders: {'pre': _CodeBlockBuilder(code)},
+      inlineSyntaxes: [ShortLinkSyntax()],
       softLineBreak: true,
       imageBuilder: (uri, title, alt) => Text('[${alt ?? '그림'}]', style: style.copyWith(color: p.textMuted)),
     );

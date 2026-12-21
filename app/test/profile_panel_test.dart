@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/features/chat/presentation/bubble_flight.dart' show messageGap, replyGap;
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/message.dart';
+import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
 import 'package:modori/features/tasks/domain/tasks.dart';
@@ -81,8 +83,21 @@ void main() {
     });
   }
 
+  testWidgets('two replies in a row stand further apart than a reply after the owner', (t) async {
+    final hub = ChatHub()..fillChat(4);
+    final rows = hub.contract['pages']['chat']['messages'] as List;
+    // Newest first: m1 and m2 are replies in a row, then the owner's m3 and a reply m4.
+    rows[1]['author'] = 'owner';
+    await pumpApp(t, const Size(390, 844), hub: hub);
+    Finder tile(String id) => find.byWidgetPredicate((w) => w is MessageTile && w.message.id == id);
+    // From the end of a reply's text to the next message.
+    double gap(String from, String to) => t.getTopLeft(tile(to)).dy - t.getBottomLeft(find.descendant(of: tile(from), matching: find.byType(RichMessage))).dy;
+    expect(gap('m1', 'm2'), closeTo(replyGap, .5));
+    expect(gap('m2', 'm3'), closeTo(messageGap, .5));
+  });
+
   testWidgets('a conversation barely longer than the window keeps its large face and its end', (t) async {
-    await pumpApp(t, const Size(390, 844), hub: ChatHub()..fillChat(17));
+    await pumpApp(t, const Size(390, 844), hub: ChatHub()..fillChat(13));
     final list = find.byKey(const PageStorageKey('chat'));
     final position = t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
     expect(position.maxScrollExtent, inExclusiveRange(0, 148));

@@ -26,6 +26,10 @@ double get bubbleRadius => isMac ? 14 : 24;
 
 /// Space below a message. Without a bubble, only distance tells replies apart.
 double get messageGap => isMac ? 16 : 20;
+
+/// Space between two replies of the assistant in a row. Neither has a bubble,
+/// so a wider gap shows where one ends and the next begins.
+double get replyGap => isMac ? 28 : 36;
 const ownerIndent = 40.0;
 
 TextStyle bubbleStyle(BuildContext context) => Theme.of(context).textTheme.bodyLarge!.copyWith(

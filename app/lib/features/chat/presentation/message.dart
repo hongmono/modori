@@ -13,7 +13,7 @@ import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
-import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, messageGap, ownerIndent, ownerInsets;
+import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, messageGap, ownerIndent, ownerInsets, replyGap;
 import 'package:modori/features/chat/presentation/files.dart';
 import 'package:modori/features/chat/presentation/linked_text.dart';
 import 'package:modori/features/chat/presentation/login_field.dart';
@@ -33,12 +33,15 @@ class MessageTile extends StatefulWidget {
     this.localPhotos = const [],
     this.photoAnchor,
     this.fileAnchors = const [],
+    this.beforeReply = false,
   });
   final List<ImageProvider> localPhotos;
   final Key? photoAnchor;
   final List<Key> fileAnchors;
   final GlobalKey? bubbleKey;
   final bool aboveComposer, preview;
+  /// The next message is the assistant's too.
+  final bool beforeReply;
   final ChatMessage message;
   @override
   State<MessageTile> createState() => _MessageTileState();
@@ -315,8 +318,14 @@ class _MessageTileState extends State<MessageTile> {
       onLongPress: widget.preview || isMac ? null : menu,
       onSecondaryTapUp: widget.preview || !isMac ? null : (event) => menu(event.globalPosition),
       child: Padding(
-        padding: EdgeInsets.only(bottom: widget.aboveComposer ? 12 : messageGap) + (album ? EdgeInsets.zero : inset),
-        child: content,
+        padding: album ? EdgeInsets.zero : inset,
+        // The gap grows when a reply lands below, so the lines above move up smoothly.
+        child: AnimatedPadding(
+          duration: Motion.of(context, Motion.standard),
+          curve: Motion.move,
+          padding: EdgeInsets.only(bottom: widget.aboveComposer ? 12 : (widget.beforeReply && !m.mine ? replyGap : messageGap)),
+          child: content,
+        ),
       ),
     );
     if (widget.preview || MediaQuery.disableAnimationsOf(context)) return body;

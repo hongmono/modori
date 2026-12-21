@@ -1063,7 +1063,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       final present = messages.map((m) => m.seq).toSet();
       _tiles.removeWhere((seq, _) => !present.contains(seq));
     }
-    void addMessage(ChatMessage m, {bool pending = false}) {
+    void addMessage(ChatMessage m, {bool pending = false, bool beforeReply = false}) {
       final Key key = pending ? ValueKey(m.id) : _tiles.putIfAbsent(m.seq, GlobalKey.new);
       final flight = m.id == _flight?.messageId ? _flight : null;
       final tile = MessageTile(
@@ -1074,12 +1074,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         fileAnchors: flight == null ? const [] : [for (final doc in flight.docs) doc.target],
         localPhotos: pending || m.id == _sentId ? _localPhotos : const [],
         aboveComposer: pending || (!s.chat.alerts && _outgoing == null && m == messages.first),
+        beforeReply: beforeReply,
       );
       out.add((m.id, pending ? IgnorePointer(child: tile) : tile));
     }
 
-    for (final m in messages.reversed) {
-      addMessage(m);
+    // Newest first: the message below messages[i] is messages[i - 1].
+    for (var i = messages.length - 1; i >= 0; i--) {
+      addMessage(messages[i], beforeReply: !s.chat.alerts && i > 0 && !messages[i].mine && !messages[i - 1].mine);
     }
     if (_outgoing case final pending?) addMessage(pending, pending: true);
     // Keep a stable last child for the exit animation, even after the reply arrives.

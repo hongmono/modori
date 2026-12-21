@@ -165,7 +165,7 @@ Status colors always come with text or an icon.
 
 ## Typography
 
-Use Pretendard for interface text and JetBrains Mono for code. Markdown code is 82% of its surrounding text with 1.5 line height. In chat that gives 13.94px on phone and 12.3px on Mac. Titles are semibold and short. Body text stays at 15 to 16px on the phone. The Mac app uses the same roles one step smaller (body 13 to 14px, titles 15 to 17px).
+Use Pretendard for interface text and JetBrains Mono for code. Code blocks are 82% of their surrounding text with 1.5 line height. In chat that gives 13.94px on phone and 12.3px on Mac. Inline code is 88%, in the text colour on the selected fill, without an outline. In an answer, headings step down from 135% to 118% to 106% of the text, bold first, then semibold; bullets are muted and semibold. Paragraphs, lists and list items are 76% of the text size apart (13px on phone, 11px on Mac), with more above a heading. A bare web address shows only its site and a short path, such as github.com/hongmono/…/v0.2.17, and opens the whole address. Titles are semibold and short. Body text stays at 15 to 16px on the phone. The Mac app uses the same roles one step smaller (body 13 to 14px, titles 15 to 17px).
 
 ## Layout
 
@@ -204,7 +204,7 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 ## Components
 
-**Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
+**Chat.** Phone bubbles have 24px corners, 16px by 10px padding and 17px/25px text. Mac bubbles have 14px corners, 13px by 8px padding and 15px/22px text. User messages sit right in the peach bubble. The assistant's messages have no bubble: they are text on the page, starting at the left margin, 20px apart on the phone and 16px on the Mac. Two replies in a row stand 36px apart on the phone and 28px on the Mac, never with a line between them, and the gap grows in 260ms when a reply lands below. Files, code, tables and charts within them are white cards. Lifted by the long-press menu, a message gets a card of its own. The composer is a floating bar with 24px corners on the phone and 18px on the Mac, and the send button is always filled.
 
 **Skills.** A slash that begins a word opens the list of skills above the composer, also within a sentence. It rises from the composer in 260ms and falls back in 150ms, and its upper edge follows the number of rows. A chosen skill stays `/name` in the text. A soft rounded shape is drawn behind it in the composer and in the bubble, only when the name is exactly in the list. The shape is painted and never replaces the text, so the caret, selection, composing and copying stay those of text.
 
