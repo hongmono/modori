@@ -43,7 +43,8 @@ const LEVELS: [&str; 8] = [
 /// The levels that the chip offers for omo and Pi: those that their ACP
 /// adapter takes (pi-acp 0.0.36 has no "off").
 const THINKING: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-/// Claude Code's aliases for the latest model of each family, from its `--help`.
+/// Claude Code's aliases for the latest model of each family, from its `--help`,
+/// offered until a conversation shows the models by name.
 const CLAUDE: [(&str, &str); 3] = [("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable")];
 const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -266,12 +267,56 @@ pub fn parse_table(out: &str, provider: &str) -> Vec<Model> {
         })
         .collect()
 }
+/// The models Claude Code offered when a conversation last opened, as its ACP
+/// adapter names them, such as `opus` named "Opus 5.6". Empty until then.
+static CLAUDE_OFFERED: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
+/// Keeps what Claude Code offers, from the configuration options of a new or loaded conversation.
+pub fn offered(program: &str, options: &[V]) {
+    if program != "claude" {
+        return;
+    }
+    let seen = claude_offered(options);
+    if !seen.is_empty()
+        && let Ok(mut offered) = CLAUDE_OFFERED.lock()
+    {
+        *offered = seen;
+    }
+}
+/// The models of the model option, without `default`, which follows the account.
+pub fn claude_offered(options: &[V]) -> Vec<(String, String)> {
+    options
+        .iter()
+        .filter(|o| o["category"] == "model" || o["id"] == "model")
+        .flat_map(|o| o["options"].as_array().cloned().unwrap_or_default())
+        .filter_map(|o| {
+            let value = o["value"]
+                .as_str()
+                .filter(|v| usable(v) && *v != "default")?;
+            let name = o["name"].as_str().filter(|n| usable(n)).unwrap_or(value);
+            Some((value.to_owned(), name.to_owned()))
+        })
+        .collect()
+}
 fn claude_models() -> Vec<Model> {
-    CLAUDE
+    let offered = CLAUDE_OFFERED.lock().map(|o| o.clone()).unwrap_or_default();
+    claude_list(&offered)
+}
+/// Claude Code's own list when it has been seen, otherwise its aliases.
+pub fn claude_list(offered: &[(String, String)]) -> Vec<Model> {
+    let aliases: Vec<_> = CLAUDE
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect();
+    let pairs = if offered.is_empty() {
+        &aliases[..]
+    } else {
+        offered
+    };
+    pairs
         .iter()
         .map(|(value, label)| Model {
-            value: (*value).into(),
-            label: (*label).into(),
+            value: value.clone(),
+            label: label.clone(),
             efforts: CLAUDE_EFFORTS
                 .iter()
                 .map(|l| (l.to_string(), l.to_string()))
@@ -385,10 +430,10 @@ pub async fn status(c: &Config) -> V {
             Some(found.map_or(m.clone(), |f| f.label.clone()))
         }
         ("claude", Some(m)) => Some(
-            CLAUDE
-                .iter()
-                .find(|(alias, _)| alias == m)
-                .map_or(m.clone(), |(_, label)| (*label).into()),
+            claude_models()
+                .into_iter()
+                .find(|x| x.value == *m)
+                .map_or(m.clone(), |x| x.label),
         ),
         // The app names a known model ID by itself.
         (_, Some(m)) => Some(m.rsplit('/').next().unwrap_or(m).to_owned()),
@@ -608,6 +653,42 @@ openai  gpt-6  1M  128K  yes  yes
         assert!(list[2].efforts.is_empty() && list[2].default.is_none());
         assert_eq!(list[1].default.as_deref(), Some("medium"));
     }
+    #[test]
+    fn claude_models_are_named_as_claude_code_offers_them() {
+        // claude-agent-acp 0.118.1 with Claude Code 2.1.354, shortened.
+        let options = [
+            json!({"id":"model","category":"model","currentValue":"default","options":[
+            {"value":"default","name":"Default (recommended)","description":"Opus 5.6"},
+            {"value":"opus","name":"Opus 5.6"},
+            {"value":"claude-opus-5-5","name":"Opus 5.5"},
+            {"value":"fable","name":"Fable 5.2"},
+            {"value":"sonnet","name":"Sonnet 5.6"},
+            {"value":"claude-sonnet-5-5","name":"Sonnet 5.5"}]}),
+            json!({"id":"effort","category":"thought_level","options":[{"value":"low","name":"Low"}]}),
+        ];
+        let offered = claude_offered(&options);
+        let list = claude_list(&offered);
+        let named: Vec<_> = list
+            .iter()
+            .map(|m| (m.value.as_str(), m.label.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("opus", "Opus 5.6"),
+                ("claude-opus-5-5", "Opus 5.5"),
+                ("fable", "Fable 5.2"),
+                ("sonnet", "Sonnet 5.6"),
+                ("claude-sonnet-5-5", "Sonnet 5.5")
+            ]
+        );
+        assert!(list.iter().all(|m| m.efforts.len() == CLAUDE_EFFORTS.len()));
+        // Before any conversation, the aliases.
+        let aliases: Vec<_> = claude_list(&[]).into_iter().map(|m| m.value).collect();
+        assert_eq!(aliases, ["opus", "sonnet", "fable"]);
+        assert!(claude_offered(&[json!({"id":"mode","options":[{"value":"plan"}]})]).is_empty());
+    }
+
     #[test]
     fn other_lists_are_read_from_each_cli() {
         let codex = parse_codex(&codex());

@@ -458,6 +458,7 @@ impl Client {
     /// The mode and the owner's model and effort, as the CLI names them.
     fn settings(&mut self, r: &V) -> Vec<V> {
         let options = items(&r["configOptions"]).to_vec();
+        crate::models::offered(self.agent.program, &options);
         let same = |o: &V, want: &str| {
             [&o["value"], &o["name"]]
                 .iter()
