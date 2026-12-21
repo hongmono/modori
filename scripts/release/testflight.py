@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -47,9 +48,23 @@ def token(key_file):
 
 
 def get(path, key_file):
-    request = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + token(key_file)})
-    with urllib.request.urlopen(request, timeout=60) as answer:
-        return json.load(answer)
+    # Apple sometimes answers a good token with 401 or a 5xx for a moment; ask again with a new token.
+    for attempt in range(6):
+        request = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + token(key_file)})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return json.load(answer)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+            code = getattr(error, "code", None)
+            if attempt == 5 or (code is not None and code not in (401, 429) and code < 500):
+                raise
+            print(f"App Store Connect did not answer ({code or error}); asking again", flush=True)
+            time.sleep(20)
+
+
+def listed(app, version, build, key_file):
+    found = get(f"builds?filter[app]={app}&filter[version]={build}&filter[preReleaseVersion.version]={version}", key_file)["data"]
+    return found[0]["attributes"]["processingState"] if found else "NOT YET LISTED"
 
 
 def main(ipa):
@@ -63,15 +78,18 @@ def main(ipa):
         key_file = keys / f"AuthKey_{os.environ['ASC_API_KEY_ID']}.p8"
         key_file.write_text(os.environ["ASC_API_KEY"].strip() + "\n")
         key_file.chmod(0o600)
-        # altool looks for the key in ./private_keys.
-        subprocess.run(["xcrun", "altool", "--upload-app", "--type", "ios", "-f", str(Path(ipa).resolve()),
-                        "--apiKey", os.environ["ASC_API_KEY_ID"], "--apiIssuer", os.environ["ASC_API_ISSUER"]],
-                       check=True, cwd=folder)
-        print(f"Uploaded {bundle} {version} ({build}). Waiting for Apple to check it", flush=True)
         app = get(f"apps?filter[bundleId]={bundle}", str(key_file))["data"][0]["id"]
+        # A run started again after the upload went through must not send the same build twice.
+        if listed(app, version, build, str(key_file)) == "NOT YET LISTED":
+            # altool looks for the key in ./private_keys.
+            subprocess.run(["xcrun", "altool", "--upload-app", "--type", "ios", "-f", str(Path(ipa).resolve()),
+                            "--apiKey", os.environ["ASC_API_KEY_ID"], "--apiIssuer", os.environ["ASC_API_ISSUER"]],
+                           check=True, cwd=folder)
+            print(f"Uploaded {bundle} {version} ({build}). Waiting for Apple to check it", flush=True)
+        else:
+            print(f"{bundle} {version} ({build}) is already in App Store Connect", flush=True)
         for _ in range(80):
-            found = get(f"builds?filter[app]={app}&filter[version]={build}&filter[preReleaseVersion.version]={version}", str(key_file))["data"]
-            state = found[0]["attributes"]["processingState"] if found else "NOT YET LISTED"
+            state = listed(app, version, build, str(key_file))
             print("TestFlight:", state, flush=True)
             if state == "VALID":
                 return
