@@ -28,6 +28,13 @@ class PetFrames implements PetArtist {
     _controller.artboardChanged(_controller.artboard);
     // ignore: deprecated_member_use
     _input = _controller.stateMachine.number('state')!;
+    // The window says "생각 중" in a bubble, which would half cover the dots over the head.
+    // Their size belongs to the animation, so they go out of the picture instead.
+    for (var i = 0; i < 3; i++) {
+      final dot = _controller.artboard.component('dot_$i');
+      dot?.x = -10000;
+      dot?.dispose();
+    }
   }
 
   /// Room around the stage for props and raised poses, as a part of its side.

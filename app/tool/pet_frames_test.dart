@@ -56,6 +56,21 @@ void main() {
 
   // The window keeps one round of these poses and shows it again: whichever pose came before,
   // the same time since the timeline began must give the same picture.
+  testWidgets('no dots stand over the head while the bubble says it is thinking', (t) async {
+    await t.runAsync(() async {
+      const side = 200;
+      final artist = await PetFrames.open(null);
+      for (var i = 0; i < 40; i++) {
+        final pixels = (await artist.draw(CharacterMood.thinking, i == 0 ? 0 : .1, side))!.buffer.asUint8List();
+        // Before the pose has settled they fade. The head begins below a quarter of the frame.
+        for (var at = 0; at < side * (side ~/ 5) * 4; at += 4) {
+          expect(pixels[at + 3], lessThan(30), reason: 'picture $i, row ${at ~/ 4 ~/ side}');
+        }
+      }
+      artist.dispose();
+    });
+  });
+
   testWidgets('a pose at rest repeats after its round', (t) async {
     await t.runAsync(() async {
       const side = 200;

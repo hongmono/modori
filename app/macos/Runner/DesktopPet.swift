@@ -385,7 +385,7 @@ private final class PetWalk: NSObject {
     NotificationCenter.default.addObserver(
       self, selector: #selector(soon), name: NSWindow.didChangeOcclusionStateNotification, object: panel)
     NotificationCenter.default.addObserver(
-      self, selector: #selector(redraw), name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
+      self, selector: #selector(sharpen), name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
   }
 
   private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -437,7 +437,13 @@ private final class PetWalk: NSObject {
     soon()
   }
 
-  @objc func redraw() {
+  /// The screen under it has other pixels.
+  @objc private func sharpen() {
+    words = nil
+    redraw()
+  }
+
+  func redraw() {
     thaw()
     round = ("", 0, [])
     stale = true
@@ -456,6 +462,7 @@ private final class PetWalk: NSObject {
     guard next != size else { return }
     size = next
     world.size = next
+    words = nil
     panel.setContentSize(area)
     redraw()
     drawn = nil
@@ -731,8 +738,11 @@ private final class PetWalk: NSObject {
     if next?.text != words?.text {
       words = next
       if let next {
-        let image = Self.bubbleImage(next.text)
-        bubble.contents = image
+        let image = Self.bubbleImage(next.text, letters: letters)
+        // Drawn for the pixels of this screen: an image left to the layer comes at half of them and is blown up.
+        let scale = panel.screen?.backingScaleFactor ?? 2
+        bubble.contentsScale = scale
+        bubble.contents = image.layerContents(forContentsScale: scale)
         bubble.bounds.size = image.size
       }
       bubble.isHidden = next == nil
@@ -742,7 +752,7 @@ private final class PetWalk: NSObject {
       return
     }
     let box = bubble.bounds.size
-    let top = ground + bodyHeight * body.height + 14
+    let top = ground + bodyHeight * body.height + 8 * size
     // Under the top of a screen the bubble stands beside the head instead of outside.
     // Whole points keep the letters sharp. The size stays: rounding that too made it grow with each beat.
     let x = min(max(area.width / 2 + body.lean * size - box.width / 2, 2), area.width - box.width - 2)
@@ -786,23 +796,26 @@ private final class PetWalk: NSObject {
     return true
   }
 
-  private static func bubbleImage(_ words: String) -> NSImage {
+  /// Letters stay readable on a small character and do not grow with a large one.
+  private var letters: CGFloat { 10 + 2 * size }
+
+  private static func bubbleImage(_ words: String, letters: CGFloat) -> NSImage {
     let style = NSMutableParagraphStyle()
     style.alignment = .center
     style.lineBreakStrategy = .hangulWordPriority
     let text = NSAttributedString(string: words, attributes: [
-      .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+      .font: NSFont.systemFont(ofSize: letters, weight: .medium),
       .foregroundColor: NSColor(srgbRed: 0.106, green: 0.106, blue: 0.106, alpha: 1), .paragraphStyle: style,
     ])
-    let fit = text.boundingRect(with: NSSize(width: 220, height: 80), options: [.usesLineFragmentOrigin])
-    let margin: CGFloat = 8, tail: CGFloat = 7
-    let box = NSRect(x: margin, y: margin + tail, width: ceil(fit.width) + 26, height: ceil(fit.height) + 16)
+    let fit = text.boundingRect(with: NSSize(width: 15 * letters, height: 120), options: [.usesLineFragmentOrigin])
+    let margin: CGFloat = 8, tail: CGFloat = 5
+    let box = NSRect(x: margin, y: margin + tail, width: ceil(fit.width) + 18, height: ceil(fit.height) + 10)
     return NSImage(size: NSSize(width: box.maxX + margin, height: box.maxY + margin), flipped: false) { area in
-      let shape = NSBezierPath(roundedRect: box, xRadius: 15, yRadius: 15)
+      let shape = NSBezierPath(roundedRect: box, xRadius: 11, yRadius: 11)
       let point = NSBezierPath()
-      point.move(to: NSPoint(x: area.midX - 7, y: box.minY + 1))
+      point.move(to: NSPoint(x: area.midX - 5, y: box.minY + 1))
       point.line(to: NSPoint(x: area.midX, y: box.minY - tail))
-      point.line(to: NSPoint(x: area.midX + 7, y: box.minY + 1))
+      point.line(to: NSPoint(x: area.midX + 5, y: box.minY + 1))
       point.close()
       shape.append(point)
       shape.windingRule = .nonZero
@@ -815,7 +828,7 @@ private final class PetWalk: NSObject {
       NSColor.white.setFill()
       shape.fill()
       NSGraphicsContext.restoreGraphicsState()
-      text.draw(with: box.insetBy(dx: 13, dy: 8), options: [.usesLineFragmentOrigin])
+      text.draw(with: box.insetBy(dx: 9, dy: 5), options: [.usesLineFragmentOrigin])
       return true
     }
   }
