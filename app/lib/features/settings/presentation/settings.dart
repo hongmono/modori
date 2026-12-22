@@ -398,6 +398,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 trailing: Switch(value: pet.out, onChanged: s.pet.setOut),
               ),
             ),
+          if (pet.supported)
+            choice('바탕화면 $product 크기', Symbols.aspect_ratio, pet.size, {
+              for (final v in PetController.sizes) v: '$v%',
+            }, s.pet.setSize),
           (
             label: '보내기 애니메이션',
             row: _Row(

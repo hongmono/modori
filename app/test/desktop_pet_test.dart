@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +20,10 @@ class _Artist implements PetArtist {
   final Uint8List? animation;
   bool disposed = false;
   @override
-  Future<ByteData?> draw(CharacterMood mood, double seconds, int side) async => ByteData(side * side * 4);
+  Map<String, double> get rounds => {'idle': 2.8};
+  @override
+  Future<ByteData?> draw(CharacterMood mood, double seconds, int side, {PetPart? part}) async =>
+      ByteData((part?.width ?? side) * (part?.height ?? side) * 4);
   @override
   void dispose() => disposed = true;
 }
@@ -72,12 +77,14 @@ void main() {
     return reply;
   }
 
-  List<Object?> said() => [for (final c in calls) if (c.method == 'say') (c.arguments as Map)['text']];
+  List<Object?> said() => [
+    for (final c in calls)
+      if (c.method == 'say') (c.arguments as Map)['text'],
+  ];
   Object? mood() => (calls.lastWhere((c) => c.method == 'mood').arguments as Map)['mood'];
 
   /// Faces that take part in the app. An empty box keeps no place either.
-  Iterable<Size> faces(WidgetTester t) =>
-      find.byType(Character).evaluate().map((e) => e.size!).where((size) => size != Size.zero);
+  Iterable<Size> faces(WidgetTester t) => find.byType(Character).evaluate().map((e) => e.size!).where((size) => size != Size.zero);
 
   testWidgets('the character stays in the app until it is asked out, and comes back', (t) async {
     final app = await pump(t);
@@ -123,7 +130,7 @@ void main() {
     final app = await pump(t);
     await app.pet.setOut(true);
     await t.pumpAndSettle();
-    expect(app.container.read(petProvider), (supported: true, out: false, failed: true));
+    expect(app.container.read(petProvider), (supported: true, out: false, failed: true, size: 100));
     expect(faces(t), isNotEmpty);
     expect(artists.single.disposed, isTrue);
   }, variant: mac);
@@ -211,9 +218,18 @@ void main() {
     expect(artists, hasLength(2));
     expect(artists.first.disposed, isTrue);
     expect(artists.last.animation, isNull);
-    expect(calls.last.method, 'redraw');
-    final frame = await native(t, 'frame', {'mood': 'idle', 'seconds': .1, 'side': 16});
-    expect(frame, hasLength(16 * 16 * 4));
+    expect(calls.last.method, 'look');
+    expect(calls.last.arguments, {
+      'rounds': {'idle': 2.8},
+    });
+    final ask = ByteData(32)..setFloat64(0, .1, Endian.little);
+    for (final (i, number) in [16, 2, 4, 10, 8].indexed) {
+      ask.setInt32(8 + 4 * i, number, Endian.little);
+    }
+    ask.buffer.asUint8List().setAll(28, 'idle'.codeUnits);
+    ByteData? frame;
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('modori/pet/frame', ask, (data) => frame = data);
+    expect(frame!.lengthInBytes, 10 * 8 * 4, reason: 'only the part that was asked for');
   }, variant: mac);
 
   testWidgets('it stands still with the motion setting or reduced motion', (t) async {
@@ -241,7 +257,10 @@ void main() {
     final row = find.textContaining('꺼내기');
     final list = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(row, 200, scrollable: list);
-    final toggle = find.descendant(of: find.ancestor(of: row, matching: find.byType(Row)).first, matching: find.byType(Switch));
+    final toggle = find.descendant(
+      of: find.ancestor(of: row, matching: find.byType(Row)).first,
+      matching: find.byType(Switch),
+    );
     expect(t.widget<Switch>(toggle).value, isFalse);
     await t.tap(toggle);
     await t.pumpAndSettle();
@@ -252,6 +271,39 @@ void main() {
     await t.tap(find.text('비서 프로필'));
     await t.pumpAndSettle();
     expect(faces(t), hasLength(1), reason: 'only the look to choose');
+  }, variant: mac);
+
+  testWidgets('settings: the size changes at once and stays after a restart', (t) async {
+    final app = await pump(t, hub: StudioHub()..fillChat(1));
+    await app.pet.setOut(true);
+    expect((calls.singleWhere((c) => c.method == 'show').arguments as Map)['size'], 1);
+    expect((calls.singleWhere((c) => c.method == 'show').arguments as Map)['rounds'], {'idle': 2.8});
+    showSettings(t.element(find.byType(AppShell)));
+    await t.pumpAndSettle();
+    final row = find.textContaining(RegExp(r'^바탕화면 .* 크기$'));
+    await t.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first,
+    );
+    await t.tap(row);
+    await t.pumpAndSettle();
+    await t.tap(find.text('150%').last);
+    await t.pumpAndSettle();
+    expect(calls.last.method, 'size');
+    expect(calls.last.arguments, {'size': 1.5});
+    expect(app.container.read(petProvider), (supported: true, out: true, failed: false, size: 150));
+    expect(app.prefs.getInt('desktopPetSize'), 150);
+
+    // The next time it comes out.
+    await app.pet.setOut(false);
+    app.container.invalidate(petProvider);
+    await app.pet.start();
+    await app.pet.setOut(true);
+    expect((calls.lastWhere((c) => c.method == 'show').arguments as Map)['size'], 1.5);
+    app.prefs.setInt('desktopPetSize', 9000);
+    app.container.invalidate(petProvider);
+    expect(app.container.read(petProvider).size, 100, reason: 'only the sizes that can be chosen');
   }, variant: mac);
 
   testWidgets('without the native window there is no switch', (t) async {

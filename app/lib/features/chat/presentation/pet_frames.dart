@@ -9,9 +9,14 @@ import 'package:modori/features/character/character_session.dart';
 
 import 'character_gesture.dart';
 
+typedef PetPart = ({int x, int y, int width, int height});
+
 abstract interface class PetArtist {
-  /// Moves on by [seconds] and returns premultiplied RGBA of [side] by [side] pixels.
-  Future<ByteData?> draw(CharacterMood mood, double seconds, int side);
+  /// Seconds after which a pose at rest begins again, by its name. The window draws such a round once.
+  Map<String, double> get rounds;
+
+  /// Moves on by [seconds] and returns premultiplied RGBA of [side] by [side] pixels, or of only a [part] of them.
+  Future<ByteData?> draw(CharacterMood mood, double seconds, int side, {PetPart? part});
   void dispose();
 }
 
@@ -31,6 +36,9 @@ class PetFrames implements PetArtist {
   /// Where the body touches the ground, as a part of the stage. Leaning turns around it.
   static const _foot = .85;
 
+  /// Leaning and hopping as a part of what the face in the app does: the whole body moves here already.
+  static const _calm = .5;
+
   final rive.File _file;
   final rive.RiveWidgetController _controller;
   // ignore: deprecated_member_use
@@ -39,6 +47,18 @@ class PetFrames implements PetArtist {
   late final rive.Component? _shadow = _controller.artboard.component('shadow');
   CharacterMood? _mood;
   double _elapsed = 0;
+
+  @override
+  late final Map<String, double> rounds = {
+    for (final (mood, name) in [(CharacterMood.idle, 'idle'), (CharacterMood.sleeping, 'sleep')]) mood.name: ?_length(name),
+  };
+
+  double? _length(String name) {
+    final animation = _controller.artboard.animationNamed(name);
+    final seconds = animation?.duration;
+    animation?.dispose();
+    return seconds;
+  }
 
   /// The character the owner chose, or the bundled one.
   static Future<PetFrames> open(Uint8List? animation) async {
@@ -56,7 +76,7 @@ class PetFrames implements PetArtist {
   }
 
   @override
-  Future<ByteData?> draw(CharacterMood mood, double seconds, int side) async {
+  Future<ByteData?> draw(CharacterMood mood, double seconds, int side, {PetPart? part}) async {
     if (_mood != mood) {
       _mood = mood;
       _elapsed = 0;
@@ -68,6 +88,7 @@ class PetFrames implements PetArtist {
     _shadow?.scaleX = 0;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    if (part != null) canvas.translate(-part.x.toDouble(), -part.y.toDouble());
     final stage = side / (1 + 2 * margin);
     canvas.translate(stage * margin, stage * margin);
     final loop = mood.gestureLoop;
@@ -75,8 +96,8 @@ class PetFrames implements PetArtist {
     final (angle, lift) = mood.gestureAt(t);
     canvas
       ..save()
-      ..translate(stage / 2, (_foot - lift) * stage)
-      ..rotate(angle)
+      ..translate(stage / 2, (_foot - lift * _calm) * stage)
+      ..rotate(angle * _calm)
       ..translate(-stage / 2, -_foot * stage);
     final renderer = rive.Renderer.make(canvas);
     _controller.paint(renderer, Size.square(stage), 1);
@@ -86,7 +107,7 @@ class PetFrames implements PetArtist {
     final picture = recorder.endRecording();
     ui.Image? image;
     try {
-      image = await picture.toImage(math.max(1, side), math.max(1, side));
+      image = await picture.toImage(math.max(1, part?.width ?? side), math.max(1, part?.height ?? side));
       return await image.toByteData();
     } finally {
       picture.dispose();

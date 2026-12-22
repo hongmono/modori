@@ -21,7 +21,7 @@ struct PetLedge: Equatable {
   func contains(_ x: CGFloat) -> Bool { x >= minX && x <= maxX }
 
   /// `windows` runs from front to back. A top edge behind a nearer window cannot be stood on.
-  static func all(windows: [PetWindow], screens: [CGRect], headroom: CGFloat) -> [PetLedge] {
+  static func all(windows: [PetWindow], screens: [CGRect], headroom: CGFloat, least: CGFloat = 60) -> [PetLedge] {
     var result = screens.enumerated().map {
       PetLedge(owner: .floor($0.offset), y: $0.element.minY, minX: $0.element.minX, maxX: $0.element.maxX)
     }
@@ -37,7 +37,7 @@ struct PetLedge: Equatable {
           [(span.0, min(span.1, front.frame.minX)), (max(span.0, front.frame.maxX), span.1)].filter { $0.0 < $0.1 }
         }
       }
-      for span in spans where span.1 - span.0 >= 60 {
+      for span in spans where span.1 - span.0 >= least {
         result.append(PetLedge(owner: .window(window.id), y: y, minX: span.0, maxX: span.1))
       }
     }
@@ -59,18 +59,18 @@ struct PetSplat: Equatable {
     guard height >= Self.least else { return nil }
     force = min((height - Self.least) / (Self.most - Self.least), 1)
   }
-  var hold: CGFloat { 0.35 + 1.15 * force }
-  var rise: CGFloat { 0.45 + 0.3 * force }
-  var flat: CGFloat { 0.70 - 0.20 * force }
+  var hold: CGFloat { 0.12 + 0.38 * force }
+  var rise: CGFloat { 0.35 + 0.15 * force }
+  var flat: CGFloat { 0.86 - 0.14 * force }
   var over: Bool { elapsed >= hold + rise }
 
   /// The body's height at this moment, as a part of its usual one.
   var height: CGFloat {
     // It keeps running out a little while it lies there, and ends a touch rounder than round.
-    let lying = flat + 0.05 * exp(-3 * min(elapsed, hold))
+    let lying = flat + 0.03 * exp(-3 * min(elapsed, hold))
     guard elapsed > hold else { return lying }
     let t = min((elapsed - hold) / rise, 1)
-    return lying + (1 - lying) * t * t * (3 - 2 * t) + 0.07 * t * sin(.pi * t)
+    return lying + (1 - lying) * t * t * (3 - 2 * t) + 0.02 * t * sin(.pi * t)
   }
 }
 
@@ -90,10 +90,15 @@ final class PetWorld {
   }
 
   static let gravity: CGFloat = 2200
-  static let popDistance: CGFloat = 110
+  /// At the usual size.
+  static let popDistance: CGFloat = 90
   static let headroom: CGFloat = 100
-  private static let walkSpeed: CGFloat = 50
+  /// A window stands on whole points only. At 60 pictures a second this is one point for each,
+  /// so the walk does not stutter.
+  private static let walkSpeed: CGFloat = 60
 
+  /// How large it is, 1 as a rule. A larger one needs more room and takes longer steps.
+  var size: CGFloat = 1
   private(set) var x: CGFloat
   private(set) var y: CGFloat
   private(set) var vx: CGFloat = 0
@@ -157,7 +162,7 @@ final class PetWorld {
   func observe(windows: [PetWindow], screens: [CGRect]) {
     self.screens = screens
     let now = Dictionary(windows.map { ($0.id, $0.frame) }, uniquingKeysWith: { first, _ in first })
-    ledges = PetLedge.all(windows: windows, screens: screens, headroom: Self.headroom)
+    ledges = PetLedge.all(windows: windows, screens: screens, headroom: Self.headroom * size, least: 60 * max(size, 0.5))
     if let current = support {
       if case .window(let id) = current.owner, let old = frames[id], let new = now[id] { x += new.minX - old.minX }
       if let next = ledges.first(where: { $0.owner == current.owner && $0.contains(x) }) {
@@ -193,7 +198,7 @@ final class PetWorld {
   func drag(to point: CGPoint) {
     let pull = CGVector(dx: point.x - x - grip.dx, dy: point.y - y - grip.dy)
     switch mode {
-    case .pulled where hypot(pull.dx, pull.dy) > Self.popDistance:
+    case .pulled where hypot(pull.dx, pull.dy) > Self.popDistance * size:
       support = nil
       mode = .held
       events.append(.popped)
@@ -295,15 +300,14 @@ final class PetWorld {
 
   private func walk(_ direction: CGFloat, _ dt: CGFloat) {
     guard let ground = support else { return }
-    // Sticky feet: it gathers itself, then flows forward.
     stride += dt * 6
-    x += direction * Self.walkSpeed * (1 + 0.8 * sin(stride)) * dt
+    x += direction * Self.walkSpeed * size * dt
     guard !ground.contains(x) else { return }
     let outside = x + direction * 2
     if isOpen(x: outside, y: y), ground.isFloor || random() < 0.5 {
       x = outside
       leaveGround()
-      vx = direction * Self.walkSpeed
+      vx = direction * Self.walkSpeed * size
     } else {
       x = min(max(x, ground.minX), ground.maxX)
       mode = .walk(direction: -direction)

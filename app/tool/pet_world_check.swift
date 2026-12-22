@@ -54,12 +54,12 @@ enum Check {
     check(middle.splat != nil && high.splat != nil, "a high fall flattens")
     if let a = middle.splat, let b = high.splat {
       check(b.flat < a.flat && b.hold > a.hold, "higher is flatter and longer")
-      check(abs(b.hold - 1.5) < 0.01 && abs(b.rise - 0.75) < 0.06, "the highest lies about 1.5 s and rises for about 0.7 s")
+      check(abs(b.hold - 0.5) < 0.01 && abs(b.rise - 0.5) < 0.06, "the highest lies and rises for about half a second each")
     }
     if case .splat = high.world.mode {
       high.world.grab(at: CGPoint(x: 800, y: 80))
       check(high.world.mode == .pulled(.zero), "can be grabbed while flat")
-    } else { check(false, "still flat a second and a half after letting go") }
+    } else { check(false, "still flat shortly after landing") }
 
     let hand = world()
     run(hand, 0.5)
@@ -134,6 +134,16 @@ enum Check {
     func shape(_ body: PetBody) -> PetPixels {
       square.warped(by: body, width: 600, height: 580, ground: 500, foot: 0.78, head: 0.26, scale: 2)
     }
+    let next = square.next
+    check(next.width < side && next.x < 65 && next.y < 91 && next.x + next.width > 285 && next.y + next.height > foot, "asks only for where it is")
+    func cut(_ part: PetPart) -> Data {
+      var out = Data()
+      for y in part.y..<part.y + part.height { out.append(bytes[(y * side + part.x) * 4..<(y * side + part.x + part.width) * 4]) }
+      return out
+    }
+    check(PetPixels(square: side, part: next, bytes: cut(next))?.bytes == square.bytes, "a part is put back in its place")
+    let short = PetPart(x: 0, y: 0, width: 200, height: side)
+    check(PetPixels(square: side, part: short, bytes: cut(short)) == nil, "a part that cuts it off is not shown")
     let plain = shape(PetBody())
     check(plain.alpha(x: 300, y: 499) == 255 && plain.alpha(x: 300, y: 501) == 0, "at rest it stands on the ground line")
     var body = PetBody()
@@ -141,13 +151,78 @@ enum Check {
     let flat = shape(body)
     let rows = (0..<580).filter { flat.alpha(x: 300, y: $0) > 128 }
     check(rows.last == 499 && flat.alpha(x: 300, y: 502) == 0, "flat, it neither floats nor sinks")
-    check(CGFloat(rows.count) < 182 * 0.62, "flat, it is low: \(rows.count) of 182 rows")
+    check(CGFloat(rows.count) < 182 * 0.8, "flat, it is low: \(rows.count) of 182 rows")
     let faceTall = body.stretch(at: 0.55), faceWide = body.width(at: 0.55)
     check(faceTall > 0.75 && faceTall / faceWide > 0.5, "flat, the face stays readable: \(faceTall) by \(faceWide)")
     let mean = (0..<200).reduce(CGFloat(0)) { $0 + body.stretch(at: (CGFloat($1) + 0.5) / 200) } / 200
     check(abs(mean - body.height) < 0.01, "the parts add up to the height")
     for _ in 0..<600 { body.step(1 / 60, mode: .idle, stride: 0, speed: .zero, bodyHeight: 91) }
     check(body.plain && body.calm, "comes to rest")
+
+    // It gives a little and is soon still again.
+    func swing(_ start: (inout PetBody) -> Void) -> (least: CGFloat, most: CGFloat, seconds: CGFloat) {
+      var body = PetBody()
+      start(&body)
+      var least: CGFloat = 1, most: CGFloat = 1, seconds: CGFloat = 0
+      repeat {
+        body.step(1 / 60, mode: .idle, stride: 0, speed: .zero, bodyHeight: 91)
+        least = min(least, body.height)
+        most = max(most, body.height)
+        seconds += 1 / 60
+      } while !body.plain && seconds < 5
+      return (least, most, seconds)
+    }
+    for (name, one) in [("a press", swing { $0.poke() }), ("a landing", swing { $0.land(from: 200) }), ("coming off", swing { $0.pop() })] {
+      check(one.most - one.least > 0.03 && one.most - one.least < 0.12 && one.seconds < 0.8,
+            "\(name) is soft and short: \(Int((one.most - one.least) * 100))% for \((one.seconds * 100).rounded() / 100) s")
+    }
+    var lowest: CGFloat = 2, tall: CGFloat = 0, bend: CGFloat = 0
+    var walker = PetBody()
+    for i in 0..<240 {
+      walker.step(1 / 60, mode: .walk(direction: 1), stride: CGFloat(i) / 10, speed: .zero, bodyHeight: 91)
+      if i > 60 { lowest = min(lowest, walker.height); tall = max(tall, walker.height); bend = max(bend, abs(walker.lean)) }
+    }
+    check(tall - lowest > 0.02 && tall - lowest < 0.08 && bend < 6, "a walk rocks a little: \(((tall - lowest) * 100).rounded())% and \(bend.rounded()) pt")
+
+    // Sizes.
+    for size in [CGFloat(0.5), 1.5] {
+      let sized = world(y: 560, windows: [ledge])
+      sized.size = size
+      run(sized, 1)
+      check(sized.y == 500, "stands on a window at \(size)")
+      sized.grab(at: CGPoint(x: 800, y: 520))
+      sized.drag(to: CGPoint(x: 800, y: 520 + PetWorld.popDistance * size - 2))
+      let stuck = sized.support != nil
+      sized.drag(to: CGPoint(x: 800, y: 520 + PetWorld.popDistance * size + 2))
+      check(stuck && sized.mode == .held, "comes off after its own length at \(size)")
+      let part = PetWindow(id: 3, frame: CGRect(x: 100, y: 200, width: 400, height: 300 + 380))
+      let roomy = PetWorld(x: 200, y: 890)
+      roomy.size = size
+      roomy.observe(windows: [part], screens: [screen])
+      check(roomy.ledges.contains { !$0.isFloor } == (size < 1), "needs its own room under the top of the screen at \(size)")
+    }
+    // At rest one round of pictures is drawn once and shown again.
+    var breath = PetBreath(rounds: ["idle": 2.8, "sleeping": 4.4])
+    breath.drew("idle", 0.5)
+    check(breath.steps(of: "idle", rate: 30) == nil, "a round waits until the pose has settled")
+    breath.drew("greeting", 0.9)
+    check(breath.steps(of: "idle", rate: 30) == 84 && breath.steps(of: "sleeping", rate: 20) == nil, "a greeting carries the breath on")
+    let first = breath.next(of: "idle", steps: 84)
+    check(first == 43 && abs(breath.seconds(to: first, of: 84, in: "idle") - 1.0 / 30) < 1e-6, "the next step follows what was drawn")
+    var visited = Set<Int>(), at = first, passed = 0.0
+    for _ in 0..<84 {
+      let seconds = breath.seconds(to: at, of: 84, in: "idle")
+      breath.drew("idle", seconds)
+      visited.insert(at)
+      passed += seconds
+      at = (at + 1) % 84
+    }
+    check(visited.count == 84 && at == first && abs(passed - 2.8) < 1e-6, "a round has every step once and ends where it began")
+    check(abs(breath.seconds(to: (first + 29) % 84, of: 84, in: "idle") - 1) < 1e-6, "after kept pictures it catches up with what was missed")
+    breath.drew("sleeping", 0.02)
+    check(breath.steps(of: "sleeping", rate: 20) == nil && !breath.continues(in: "idle"), "sleep begins its own round")
+    check(PetBreath().steps(of: "idle", rate: 30) == nil, "a file without rounds is drawn as before")
+
     print(failures == 0 ? "all passed" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
   }

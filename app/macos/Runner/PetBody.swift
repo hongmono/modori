@@ -6,7 +6,7 @@ import Foundation
 struct PetBody {
   /// Height as a part of the usual one.
   private(set) var height: CGFloat = 1
-  /// How far the top is pushed sideways, in points.
+  /// How far the top is pushed sideways, in points at the usual size.
   private(set) var lean: CGFloat = 0
   /// 1 while the feet stick to something.
   private(set) var stuck: CGFloat = 1
@@ -15,7 +15,7 @@ struct PetBody {
   private var target: CGFloat = 1
   private var leanTarget: CGFloat = 0
   private var stiffness: CGFloat = 170
-  private var damping: CGFloat = 7
+  private var damping: CGFloat = 16
 
   /// Nothing left to move: the picture can be shown as it is.
   var calm: Bool {
@@ -23,45 +23,46 @@ struct PetBody {
   }
   var plain: Bool { height == 1 && lean == 0 }
 
-  mutating func land(from drop: CGFloat) { heightSpeed -= min(0.6 + drop / 70, 4.2) }
-  mutating func pop() { heightSpeed += 5 }
-  mutating func poke() { heightSpeed -= 3.4 }
+  mutating func land(from drop: CGFloat) { heightSpeed -= min(0.4 + drop / 140, 2) }
+  mutating func pop() { heightSpeed += 1.8 }
+  mutating func poke() { heightSpeed -= 1.8 }
 
   mutating func reset() { self = PetBody() }
 
-  mutating func step(_ dt: CGFloat, mode: PetWorld.Mode, stride: CGFloat, speed: CGVector, bodyHeight: CGFloat) {
+  /// `bodyHeight` is the usual height in points and `size` how large that is, 1 as a rule.
+  mutating func step(_ dt: CGFloat, mode: PetWorld.Mode, stride: CGFloat, speed: CGVector, bodyHeight: CGFloat, size: CGFloat = 1) {
     target = 1
     leanTarget = 0
-    // Slow and wobbly by default.
+    // Soft, but it swings back only once.
     stiffness = 170
-    damping = 7
+    damping = 16
     var grounded: CGFloat = 1
     switch mode {
     case .idle, .sleep:
       break
     case .walk(let direction):
-      target = 1 + 0.10 * sin(stride + 0.9)
-      leanTarget = direction * (4 + 9 * sin(stride))
+      target = 1 + 0.03 * sin(stride + 0.9)
+      leanTarget = direction * (2 + 2.5 * sin(stride))
     case .splat(let splat):
       // Hits the ground at once, then follows the slow rise.
       target = splat.height
       stiffness = 700
       damping = 34
     case .air:
-      target = 1 + min(abs(speed.dy) / 3200, 0.42)
-      leanTarget = -min(max(speed.dx * 0.03, -24), 24)
+      target = 1 + min(abs(speed.dy) / 7000, 0.18)
+      leanTarget = -min(max(speed.dx * 0.015, -10), 10)
       grounded = 0
     case .pulled(let pull):
-      target = min(max(1 + pull.dy / bodyHeight, 0.5), 2)
-      leanTarget = min(max(pull.dx, -100), 100)
+      target = min(max(1 + 0.6 * pull.dy / bodyHeight, 0.7), 1.6)
+      leanTarget = min(max(0.6 * pull.dx / size, -50), 50)
       // The hand leads and the dough follows close behind.
       stiffness = 900
       damping = 44
     case .held:
-      target = 1.24 + min(abs(speed.dy) / 5000, 0.25)
-      leanTarget = min(max(speed.dx * 0.05, -44), 44)
-      stiffness = 110
-      damping = 6.5
+      target = 1.08 + min(abs(speed.dy) / 10000, 0.10)
+      leanTarget = min(max(speed.dx * 0.02, -18), 18)
+      stiffness = 140
+      damping = 15
       grounded = 0
     }
     let slices = max(Int((dt * 240).rounded(.up)), 1)
@@ -132,64 +133,117 @@ struct PetBody {
   }
 }
 
+/// Where the character's file is in its breathing. At rest it does the same thing again and
+/// again, so a picture of each step of one round is all there is to draw.
+struct PetBreath {
+  /// Seconds of one round, by the pose.
+  var rounds: [String: Double] = [:]
+  private var track = 0
+  /// Since the track began. The app has drawn it up to here.
+  private var time: Double = 0
+
+  /// Poses share the timelines of the file, as in `CharacterMood.track`. A greeting does not start the breath anew.
+  static func track(of pose: String) -> Int {
+    switch pose {
+    case "thinking": return 1
+    case "answering", "happy", "celebrating": return 2
+    case "sleeping": return 3
+    default: return 0
+    }
+  }
+
+  init(rounds: [String: Double] = [:]) { self.rounds = rounds }
+
+  func continues(in pose: String) -> Bool { Self.track(of: pose) == track }
+
+  mutating func drew(_ pose: String, _ seconds: Double) {
+    if !continues(in: pose) {
+      track = Self.track(of: pose)
+      time = 0
+    }
+    time += seconds
+  }
+
+  /// Pictures in one round at about `rate` a second. Nothing while the pose before still fades out.
+  func steps(of pose: String, rate: Double) -> Int? {
+    guard continues(in: pose), time >= 1, let round = rounds[pose], round > 0.5, round < 10 else { return nil }
+    return Int((round * rate).rounded())
+  }
+
+  /// The first step that comes after what the app drew last.
+  func next(of pose: String, steps: Int) -> Int {
+    guard let round = rounds[pose] else { return 0 }
+    return (Int((time.truncatingRemainder(dividingBy: round) / round * Double(steps) + 0.001).rounded(.down)) + 1) % steps
+  }
+
+  /// How far the app must move on to stand at `step`, up to a whole round.
+  func seconds(to step: Int, of steps: Int, in pose: String) -> Double {
+    guard let round = rounds[pose] else { return 0 }
+    let left = (Double(step) / Double(steps) * round - time).truncatingRemainder(dividingBy: round)
+    return left < 0.0001 ? left + round : left
+  }
+}
+
+/// A part of a frame, in pixels from its top left.
+struct PetPart: Equatable {
+  let x: Int, y: Int, width: Int, height: Int
+  init(x: Int, y: Int, width: Int, height: Int) { (self.x, self.y, self.width, self.height) = (x, y, width, height) }
+  init(side: Int) { self.init(x: 0, y: 0, width: side, height: side) }
+}
+
 /// Premultiplied pixels with the alpha in the fourth byte. Row 0 is the top.
 struct PetPixels {
   let width: Int
   let height: Int
   private(set) var bytes: Data
-  private static let standard = CGColorSpace(name: CGColorSpace.sRGB)!
-  private var space = PetPixels.standard
-  private var info = CGImageAlphaInfo.premultipliedLast.rawValue
   /// The part of the picture that is not empty.
   private(set) var used: (minX: Int, maxX: Int, minY: Int, maxY: Int) = (0, -1, 0, -1)
 
-  /// A square frame from the app.
-  init?(square bytes: Data) {
-    let side = Int(Double(bytes.count / 4).squareRoot().rounded())
-    guard side > 8, side * side * 4 == bytes.count else { return nil }
-    width = side
-    height = side
-    self.bytes = bytes
+  /// A square frame of `side` pixels from the app, which sent only `part` of it.
+  /// Nothing comes back when the character reaches an edge where the frame goes on.
+  init?(square side: Int, part: PetPart, bytes sent: Data) {
+    guard side > 8, part.x >= 0, part.y >= 0, part.width > 0, part.height > 0, part.x + part.width <= side,
+          part.y + part.height <= side, sent.count == part.width * part.height * 4 else { return nil }
+    self.init(width: side, height: side)
     var minX = side, maxX = -1, minY = side, maxY = -1
-    bytes.withUnsafeBytes { raw in
-      let pixels = raw.bindMemory(to: UInt32.self)
-      for y in 0..<side {
-        let row = y * side
-        guard let first = (0..<side).first(where: { pixels[row + $0] != 0 }) else { continue }
-        let last = (first..<side).last { pixels[row + $0] != 0 }!
-        minX = min(minX, first)
-        maxX = max(maxX, last)
-        minY = min(minY, y)
-        maxY = y
+    bytes.withUnsafeMutableBytes { target in
+      sent.withUnsafeBytes { raw in
+        let from = raw.bindMemory(to: UInt32.self), to = target.bindMemory(to: UInt32.self)
+        for y in 0..<part.height {
+          let row = y * part.width
+          guard let first = (0..<part.width).first(where: { from[row + $0] != 0 }) else { continue }
+          let last = (first..<part.width).last { from[row + $0] != 0 }!
+          minX = min(minX, first)
+          maxX = max(maxX, last)
+          minY = min(minY, y)
+          maxY = y
+          (to.baseAddress! + (part.y + y) * side + part.x + first).update(from: from.baseAddress! + row + first, count: last - first + 1)
+        }
       }
     }
-    used = (minX, maxX, minY, maxY)
+    guard maxX >= 0 else { return }
+    if minX == 0 && part.x > 0 || minY == 0 && part.y > 0 || maxX == part.width - 1 && part.x + part.width < side
+      || maxY == part.height - 1 && part.y + part.height < side { return nil }
+    used = (part.x + minX, part.x + maxX, part.y + minY, part.y + maxY)
+  }
+
+  init?(square bytes: Data) {
+    let side = Int(Double(bytes.count / 4).squareRoot().rounded())
+    self.init(square: side, part: PetPart(side: side), bytes: bytes)
+  }
+
+  /// Where the next frame is, if it does not jump: the rest need not be drawn, read and sent.
+  var next: PetPart {
+    guard used.maxX >= used.minX else { return PetPart(side: width) }
+    let room = max(width / 16, 6)
+    let x = max(used.minX - room, 0), y = max(used.minY - room, 0)
+    return PetPart(x: x, y: y, width: min(used.maxX + room + 1, width) - x, height: min(used.maxY + room + 1, height) - y)
   }
 
   private init(width: Int, height: Int) {
     self.width = width
     self.height = height
     bytes = Data(count: width * height * 4)
-  }
-
-  /// In the screen's own colors and byte order. Without this the system converts every picture
-  /// that is shown, which costs more than the drawing.
-  func ready(for screen: CGColorSpace?) -> PetPixels {
-    let native = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-    guard let screen, screen.model == .rgb, let image else { return self }
-    var out = self
-    let drawn = out.bytes.withUnsafeMutableBytes { raw -> Bool in
-      guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                    bytesPerRow: width * 4, space: screen, bitmapInfo: native) else { return false }
-      context.setBlendMode(.copy)
-      context.interpolationQuality = .none
-      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-      return true
-    }
-    guard drawn else { return self }
-    out.space = screen
-    out.info = native
-    return out
   }
 
   func alpha(x: Int, y: Int) -> UInt8 {
@@ -201,8 +255,6 @@ struct PetPixels {
   /// `scale` is pixels per point. The feet keep their place at (`width / 2`, `ground`) of the result.
   func warped(by body: PetBody, width: Int, height: Int, ground: Int, foot: CGFloat, head: CGFloat, scale: CGFloat) -> PetPixels {
     var out = PetPixels(width: width, height: height)
-    out.space = space
-    out.info = info
     guard used.maxX >= used.minX else { return out }
     let side = CGFloat(self.width)
     let footRow = foot * side, tall = (foot - head) * side
@@ -259,13 +311,5 @@ struct PetPixels {
     let low = (((a & 0x00ff00ff) * keep + (b & 0x00ff00ff) * weight) >> 8) & 0x00ff00ff
     let high = (((a >> 8) & 0x00ff00ff) * keep + ((b >> 8) & 0x00ff00ff) * weight) & 0xff00ff00
     return low | high
-  }
-
-  var image: CGImage? {
-    guard let provider = CGDataProvider(data: bytes as CFData) else { return nil }
-    return CGImage(
-      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-      space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
-      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
   }
 }

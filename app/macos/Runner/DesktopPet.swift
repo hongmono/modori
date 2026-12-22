@@ -1,16 +1,20 @@
+import Accelerate
 import Cocoa
 import FlutterMacOS
+import IOSurface
 
 /// The character on the desktop: a clear window that walks over the others.
 /// The app draws the character itself and sends its pixels, so both always look the same.
 final class DesktopPet: NSObject {
   private let channel: FlutterMethodChannel
+  private let frames: FlutterBasicMessageChannel
   private weak var window: MainFlutterWindow?
   private var walk: PetWalk?
 
   init(_ messenger: FlutterBinaryMessenger, _ window: MainFlutterWindow) {
     self.window = window
     channel = FlutterMethodChannel(name: "modori/pet", binaryMessenger: messenger)
+    frames = FlutterBasicMessageChannel(name: "modori/pet/frame", binaryMessenger: messenger, codec: FlutterBinaryCodec.sharedInstance())
     super.init()
     channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) }
   }
@@ -25,11 +29,15 @@ final class DesktopPet: NSObject {
       walk = nil
       guard let bytes = (args["frame"] as? FlutterStandardTypedData)?.data, let pixels = PetPixels(square: bytes),
             let screen = window?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return result(false) }
-      let next = PetWalk(pixels, on: screen, still: args["still"] as? Bool ?? false)
-      next.ask = { [weak self] mood, seconds, side, done in
-        self?.channel.invokeMethod("frame", arguments: ["mood": mood, "seconds": seconds, "side": side]) { reply in
-          done((reply as? FlutterStandardTypedData).flatMap { PetPixels(square: $0.data) })
+      let next = PetWalk(pixels, on: screen, still: args["still"] as? Bool ?? false, size: args["size"] as? Double ?? 1,
+                         rounds: args["rounds"] as? [String: Double] ?? [:])
+      next.ask = { [weak self] mood, seconds, side, part, done in
+        var ask = withUnsafeBytes(of: seconds.bitPattern.littleEndian) { Data($0) }
+        for number in [side, part.x, part.y, part.width, part.height] {
+          withUnsafeBytes(of: Int32(number).littleEndian) { ask.append(contentsOf: $0) }
         }
+        ask.append(contentsOf: mood.utf8)
+        self?.frames.sendMessage(ask) { reply in done((reply as? Data).flatMap { PetPixels(square: side, part: part, bytes: $0) }) }
       }
       next.open = { [weak self] reply in
         self?.window?.reveal()
@@ -52,8 +60,11 @@ final class DesktopPet: NSObject {
     case "say":
       walk?.say(args["text"] as? String ?? "")
       result(nil)
-    case "redraw":
-      walk?.redraw()
+    case "size":
+      walk?.resize(args["size"] as? Double ?? 1)
+      result(nil)
+    case "look":
+      walk?.change(rounds: args["rounds"] as? [String: Double] ?? [:])
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -135,35 +146,183 @@ private final class PetView: NSView {
   }
 }
 
-/// Runs the window: as often as something moves, and rarely while nothing does.
+/// Beats in step with the screen. A timer that is set again after each picture always
+/// comes a little late, and then shows some pictures twice as long as others.
+private final class PetClock: NSObject {
+  var beat: (_ now: TimeInterval) -> Void = { _ in }
+  private var link: AnyObject?
+  private var timer: Timer?
+  private var rate: Double = 0
+
+  func run(at next: Double, in view: NSView) {
+    guard next != rate else { return }
+    let linked = link != nil
+    rate = next
+    if #available(macOS 14, *), next > 5 {
+      timer?.invalidate()
+      timer = nil
+      let link = linked ? self.link as! CADisplayLink : view.displayLink(target: self, selector: #selector(turn))
+      let wanted = Float(next)
+      link.preferredFrameRateRange = CAFrameRateRange(minimum: wanted, maximum: wanted, preferred: wanted)
+      if !linked { link.add(to: .main, forMode: .common) }
+      self.link = link
+      return
+    }
+    drop()
+    let timer = Timer(timeInterval: 1 / next, repeats: true) { [weak self] _ in self?.beat(CACurrentMediaTime()) }
+    timer.tolerance = next > 5 ? 0 : 0.2 / next
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
+  }
+
+  func stop() {
+    drop()
+    rate = 0
+  }
+
+  private func drop() {
+    timer?.invalidate()
+    timer = nil
+    if #available(macOS 14, *) { (link as? CADisplayLink)?.invalidate() }
+    link = nil
+  }
+
+  @available(macOS 14, *)
+  @objc private func turn(_ link: CADisplayLink) { beat(link.timestamp) }
+}
+
+/// Pictures the window server reads where they are. They name their color space, so it
+/// converts them while drawing and the app does not have to.
+private final class PetSurfaces {
+  private var pool: [IOSurface] = []
+  private var shown: IOSurface?
+
+  func picture(of pixels: PetPixels) -> IOSurface? {
+    if pool.first.map({ $0.width != pixels.width || $0.height != pixels.height }) ?? false { pool = [] }
+    guard let surface = pool.first(where: { $0 !== shown && !$0.isInUse }) ?? make(pixels.width, pixels.height) else { return nil }
+    surface.lock(options: [], seed: nil)
+    defer { surface.unlock(options: [], seed: nil) }
+    let done = pixels.bytes.withUnsafeBytes { raw -> Bool in
+      var from = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: raw.baseAddress), height: vImagePixelCount(pixels.height),
+                               width: vImagePixelCount(pixels.width), rowBytes: pixels.width * 4)
+      var to = vImage_Buffer(data: surface.baseAddress, height: from.height, width: from.width, rowBytes: surface.bytesPerRow)
+      // RGBA to BGRA.
+      return vImagePermuteChannels_ARGB8888(&from, &to, [2, 1, 0, 3], vImage_Flags(kvImageDoNotTile)) == kvImageNoError
+    }
+    guard done else { return nil }
+    shown = surface
+    return surface
+  }
+
+  private func make(_ width: Int, _ height: Int) -> IOSurface? {
+    guard let made = Self.blank(width, height) else { return nil }
+    if pool.count < 4 { pool.append(made) }
+    return made
+  }
+
+  static func blank(_ width: Int, _ height: Int) -> IOSurface? {
+    let made = IOSurface(properties: [
+      .width: width, .height: height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA,
+    ])
+    guard let made else { return nil }
+    if let space = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() {
+      IOSurfaceSetValue(unsafeBitCast(made, to: IOSurfaceRef.self), kIOSurfaceColorSpace, space)
+    }
+    return made
+  }
+}
+
+/// A picture that is kept: only the character without the empty room around it, ready for the window server.
+private final class PetStill {
+  let surface: IOSurface
+  let part: PetPart
+  private let side: Int
+
+  init?(_ pixels: PetPixels) {
+    let used = pixels.used
+    guard used.maxX >= used.minX, pixels.width == pixels.height else { return nil }
+    let x = max(used.minX - 1, 0), y = max(used.minY - 1, 0)
+    part = PetPart(x: x, y: y, width: min(used.maxX + 2, pixels.width) - x, height: min(used.maxY + 2, pixels.height) - y)
+    side = pixels.width
+    guard let surface = PetSurfaces.blank(part.width, part.height) else { return nil }
+    self.surface = surface
+    surface.lock(options: [], seed: nil)
+    defer { surface.unlock(options: [], seed: nil) }
+    let (part, side) = (part, side)
+    let done = pixels.bytes.withUnsafeBytes {
+      Self.swap($0.baseAddress! + (part.y * side + part.x) * 4, side * 4, surface.baseAddress, surface.bytesPerRow, part)
+    }
+    guard done else { return nil }
+  }
+
+  /// The whole frame again, to bend it.
+  var pixels: PetPixels? {
+    surface.lock(options: .readOnly, seed: nil)
+    defer { surface.unlock(options: .readOnly, seed: nil) }
+    var bytes = Data(count: part.width * part.height * 4)
+    let done = bytes.withUnsafeMutableBytes { Self.swap(surface.baseAddress, surface.bytesPerRow, $0.baseAddress!, part.width * 4, part) }
+    return done ? PetPixels(square: side, part: part, bytes: bytes) : nil
+  }
+
+  func alpha(x: Int, y: Int) -> UInt8 {
+    guard x >= 0, y >= 0, x < part.width, y < part.height else { return 0 }
+    surface.lock(options: .readOnly, seed: nil)
+    defer { surface.unlock(options: .readOnly, seed: nil) }
+    return surface.baseAddress.load(fromByteOffset: y * surface.bytesPerRow + x * 4 + 3, as: UInt8.self)
+  }
+
+  /// RGBA to BGRA and back.
+  private static func swap(_ from: UnsafeRawPointer, _ fromRow: Int, _ to: UnsafeMutableRawPointer, _ toRow: Int, _ part: PetPart) -> Bool {
+    var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: from), height: vImagePixelCount(part.height),
+                               width: vImagePixelCount(part.width), rowBytes: fromRow)
+    var target = vImage_Buffer(data: to, height: source.height, width: source.width, rowBytes: toRow)
+    return vImagePermuteChannels_ARGB8888(&source, &target, [2, 1, 0, 3], vImage_Flags(kvImageDoNotTile)) == kvImageNoError
+  }
+}
+
+/// Runs the window: with the screen while something moves, and less often while it only breathes.
 private final class PetWalk: NSObject {
-  /// Points. A frame is the character with room around it for props.
+  /// Points at the usual size. A frame is the character with room around it for props.
   private static let frame: CGFloat = 175
   private static let foot: CGFloat = 0.78, head: CGFloat = 0.26
-  private static let bodyHeight = frame * (foot - head)
-  private static let size = NSSize(width: 340, height: 400)
-  private static let ground: CGFloat = 60
-  private static let art = NSSize(width: 300, height: 290)
+  private static let art = CGRect(x: 0, y: 20, width: 300, height: 290)
 
-  var ask: (_ mood: String, _ seconds: Double, _ side: Int, _ done: @escaping (PetPixels?) -> Void) -> Void = { $3(nil) }
+  /// The chosen size, 1 as a rule. The bubble keeps the size of its words.
+  private var size: CGFloat
+  private var side: CGFloat { Self.frame * size }
+  private var bodyHeight: CGFloat { side * (Self.foot - Self.head) }
+  private var ground: CGFloat { 60 * size }
+  private var area: NSSize { NSSize(width: max(340 * size, 300).rounded(), height: (Self.art.maxY * size + 90).rounded()) }
+
+  var ask: (_ mood: String, _ seconds: Double, _ side: Int, _ part: PetPart, _ done: @escaping (PetPixels?) -> Void) -> Void = { $4(nil) }
   var open: (_ reply: Bool) -> Void = { _ in }
   var home: () -> Void = {}
 
   private let world: PetWorld
   private var body = PetBody()
-  private let panel = PetPanel(size: size)
-  private let view = PetView(frame: NSRect(origin: .zero, size: size))
+  private let panel: PetPanel
+  private let view: PetView
   private let picture = CALayer(), shadow = CALayer(), bubble = CALayer()
   private var pixels: PetPixels
+  private var fresh = true
   private var drawn: PetPixels?
-  /// Of the screen it stands on. Kept, because asking reads the profile's file.
-  private var colors: CGColorSpace?
+  private let surfaces = PetSurfaces()
 
-  private var timer: Timer?
+  private var breath: PetBreath
+  /// One round of the pose at rest, drawn once and then shown again and again.
+  private var round: (pose: String, side: Int, stills: [PetStill?]) = ("", 0, [])
+  /// The step of the round it is at, while it rests.
+  private var turn: Int?
+  private var coming: PetStill?, shown: PetStill?
+
+  private let beats = PetClock()
+  private var called = false
   private var closed = false
   private var last = CACurrentMediaTime()
   private var clock: TimeInterval = 0
   private var before: CGPoint
+  /// In points of the usual size.
+  private var speed = CGVector.zero
   private var scanned: TimeInterval = -1, windowsMoved: TimeInterval = -1
   private var windows: [PetWindow] = []
 
@@ -177,12 +336,16 @@ private final class PetWalk: NSObject {
   private var words: (text: String, reply: Bool)?
   private var reply: (text: String, until: TimeInterval)?
 
-  init(_ pixels: PetPixels, on screen: NSScreen, still: Bool) {
-    colors = screen.colorSpace?.cgColorSpace
-    self.pixels = pixels.ready(for: colors)
-    let area = screen.visibleFrame
-    world = PetWorld(x: area.midX, y: area.maxY - 160)
+  init(_ pixels: PetPixels, on screen: NSScreen, still: Bool, size: CGFloat, rounds: [String: Double]) {
+    self.pixels = pixels
+    breath = PetBreath(rounds: rounds)
+    self.size = size
+    let visible = screen.visibleFrame
+    world = PetWorld(x: visible.midX, y: visible.maxY - 160 * size)
+    world.size = size
     before = CGPoint(x: world.x, y: world.y)
+    panel = PetPanel(size: .zero)
+    view = PetView(frame: .zero)
     super.init()
     world.still = still || Self.reducesMotion
     view.wantsLayer = true
@@ -192,6 +355,8 @@ private final class PetWalk: NSObject {
     }
     shadow.contents = Self.shadowImage
     panel.contentView = view
+    panel.setContentSize(area)
+    beats.beat = { [weak self] now in self?.tick(now) }
     view.grab = { [weak self] point in
       guard let self else { return }
       self.wokenByHand = self.world.mode == .sleep
@@ -219,15 +384,15 @@ private final class PetWalk: NSObject {
       self, selector: #selector(soon), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     NotificationCenter.default.addObserver(
       self, selector: #selector(soon), name: NSWindow.didChangeOcclusionStateNotification, object: panel)
-    for name in [NSWindow.didChangeScreenNotification, NSWindow.didChangeScreenProfileNotification] {
-      NotificationCenter.default.addObserver(self, selector: #selector(changeScreen), name: name, object: panel)
-    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(redraw), name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
   }
 
   private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   func start() -> Bool {
-    tick()
+    see(Self.visibleWindows(), at: CACurrentMediaTime())
+    tick(CACurrentMediaTime())
     // At rest it looks at the pointer only a few times a second: a quick press would go to the
     // window behind it. Watching the pointer move needs no permission, unlike watching keys.
     let moves: NSEvent.EventTypeMask = [.mouseMoved]
@@ -244,8 +409,7 @@ private final class PetWalk: NSObject {
 
   func close() {
     closed = true
-    timer?.invalidate()
-    timer = nil
+    beats.stop()
     monitors.forEach(NSEvent.removeMonitor)
     monitors = []
     NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -273,14 +437,28 @@ private final class PetWalk: NSObject {
     soon()
   }
 
-  @objc private func changeScreen() {
-    colors = panel.screen?.colorSpace?.cgColorSpace
-    redraw()
-  }
-
-  func redraw() {
+  @objc func redraw() {
+    thaw()
+    round = ("", 0, [])
     stale = true
     soon()
+  }
+
+  /// Another character, whose file starts from its beginning.
+  func change(rounds: [String: Double]) {
+    redraw()
+    turn = nil
+    breath = PetBreath(rounds: rounds)
+  }
+
+  /// It stays on its feet and shows the old picture larger or smaller until the new one comes.
+  func resize(_ next: CGFloat) {
+    guard next != size else { return }
+    size = next
+    world.size = next
+    panel.setContentSize(area)
+    redraw()
+    drawn = nil
   }
 
   private func press() {
@@ -291,15 +469,13 @@ private final class PetWalk: NSObject {
 
   // MARK: Time
 
-  @objc private func soon() { schedule(0) }
-
-  private func schedule(_ delay: TimeInterval) {
-    guard !closed else { return }
-    timer?.invalidate()
-    let timer = Timer(timeInterval: max(delay, 0.001), repeats: false) { [weak self] _ in self?.tick() }
-    timer.tolerance = delay > 0.05 ? delay * 0.2 : 0
-    RunLoop.main.add(timer, forMode: .common)
-    self.timer = timer
+  @objc private func soon() {
+    guard !closed, !called else { return }
+    called = true
+    DispatchQueue.main.async { [weak self] in
+      self?.called = false
+      self?.tick(CACurrentMediaTime())
+    }
   }
 
   private var held: Bool {
@@ -316,14 +492,14 @@ private final class PetWalk: NSObject {
     }
   }
 
-  private func tick() {
-    let now = CACurrentMediaTime()
-    let dt = min(now - last, 0.25)
-    last = now
+  private func tick(_ now: TimeInterval) {
+    guard !closed else { return }
+    let dt = min(max(now - last, 0), 0.25)
+    last = max(now, last)
     clock += dt
     // Behind a locked or dark screen nobody watches.
     if panel.isVisible, !panel.occlusionState.contains(.visible), !held {
-      return schedule(1)
+      return beats.run(at: 1, in: view)
     }
     world.still = asksStill || Self.reducesMotion
     let pressed = NSEvent.pressedMouseButtons != 0
@@ -337,41 +513,47 @@ private final class PetWalk: NSObject {
       }
     }
     let position = CGPoint(x: world.x, y: world.y)
-    let speed = CGVector(dx: (position.x - before.x) / max(dt, 0.001), dy: (position.y - before.y) / max(dt, 0.001))
-    before = position
+    if dt > 0.004 {
+      speed = CGVector(dx: (position.x - before.x) / dt / size, dy: (position.y - before.y) / dt / size)
+      before = position
+    }
     let wasPlain = body.plain
     if world.still, !held {
       body.rest()
     } else if moving || !body.plain {
-      body.step(CGFloat(dt), mode: world.mode, stride: world.stride, speed: speed, bodyHeight: Self.bodyHeight)
+      body.step(CGFloat(dt), mode: world.mode, stride: world.stride, speed: speed, bodyHeight: bodyHeight, size: size)
     }
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if drawn == nil || !body.plain || !wasPlain { draw() }
+    if !body.plain { thaw() }
+    if let next = coming {
+      show(next)
+    } else if fresh || drawn == nil || !body.plain || !wasPlain {
+      draw()
+    }
     place(words: line())
     CATransaction.commit()
 
-    let origin = NSPoint(x: position.x - Self.size.width / 2, y: position.y - Self.ground)
+    // After the commit: a window that moves inside one can hold it up for half a second.
+    let origin = NSPoint(x: (position.x - area.width / 2).rounded(), y: (position.y - ground).rounded())
     if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+
     let pointer = NSEvent.mouseLocation
     meet(pointer)
-    request()
-
-    // The pointer must find it ready to be pressed, and a dragged window must carry it along.
-    let near = panel.frame.insetBy(dx: -60, dy: -60).contains(pointer)
-    if case .walk = world.mode { return schedule(1.0 / 30) }
-    schedule(moving || pressed && world.support?.isFloor == false || now - windowsMoved < 0.6 ? 1.0 / 60
-             : near ? 1.0 / 20 : 1 / rate)
+    // A dragged window must carry it along.
+    let ridden = pressed && world.support?.isFloor == false || now - windowsMoved < 0.6
+    if moving || ridden || !rests() { request() }
+    beats.run(at: moving || ridden ? 60 : rate, in: view)
   }
 
-  /// How often the face changes. The slow breath of rest needs little.
+  /// Pictures a second while it stays in place. Breath is slow and needs fewer.
   private var rate: Double {
     if world.still { return 2 }
     switch pose {
-    case "sleeping": return 3
-    case "idle": return 7
-    default: return 20
+    case "sleeping": return 20
+    case "idle": return 30
+    default: return 60
     }
   }
 
@@ -384,39 +566,105 @@ private final class PetWalk: NSObject {
     return mood
   }
 
+  /// The next picture of its breath, from the kept ones if it was drawn before.
+  /// False when there is no round to follow.
+  private func rests() -> Bool {
+    let pose = pose
+    guard !world.still, body.plain, pose == askedMood, !stale, let steps = breath.steps(of: pose, rate: rate) else { return false }
+    // A press or a message calls between the beats.
+    let since = (clock - asked) * rate
+    guard !asking, since > 0.6 else { return true }
+    asked = clock
+    let side = wanted
+    if round.pose != pose || round.side != side || round.stills.count != steps {
+      round = (pose, side, Array(repeating: nil, count: steps))
+      turn = nil
+    }
+    let step = turn.map { ($0 + max(Int(since.rounded()), 1)) % steps } ?? breath.next(of: pose, steps: steps)
+    turn = step
+    if let still = round.stills[step] {
+      coming = still
+      return true
+    }
+    let seconds = breath.seconds(to: step, of: steps, in: pose)
+    let part = pixels.width == side ? pixels.next : PetPart(side: side)
+    asking = true
+    breath.drew(pose, seconds)
+    ask(pose, seconds, side, part) { [weak self] next in
+      guard let self, !self.closed else { return }
+      self.asking = false
+      guard let next else {
+        self.stale = true
+        return
+      }
+      self.pixels = next
+      self.fresh = true
+      guard self.round.pose == pose, self.round.side == side, self.round.stills.count == steps else { return }
+      self.round.stills[step] = PetStill(next)
+    }
+    return true
+  }
+
+  /// Takes the picture on the screen as the one to go on from.
+  private func thaw() {
+    if let pixels = (coming ?? shown)?.pixels {
+      self.pixels = pixels
+      fresh = true
+    }
+    coming = nil
+    shown = nil
+  }
+
+  private var wanted: Int { Int((side * (panel.screen?.backingScaleFactor ?? 2)).rounded()) }
+
   private func request() {
     let pose = pose
     let changed = pose != askedMood || stale
-    guard !asking, changed || !world.still && clock - asked >= 0.8 / rate else { return }
+    guard !asking, changed || !world.still else { return }
     // Standing still it shows the settled pose at once.
-    let seconds = changed ? (world.still ? 1.2 : 0.02) : min(clock - asked, 0.2)
+    var seconds = changed ? (world.still ? 1.2 : 0.02) : min(clock - asked, 0.2)
+    // The app did not hear of the pictures that were shown again.
+    if let turn, breath.continues(in: pose) {
+      let missed = breath.seconds(to: turn, of: round.stills.count, in: round.pose)
+      if missed < breath.rounds[round.pose, default: 0] - 0.0001 { seconds += missed }
+    }
+    turn = nil
     let settling = world.still && changed && pose != askedMood
     asking = true
     stale = false
     asked = clock
     askedMood = pose
-    let scale = panel.screen?.backingScaleFactor ?? 2
-    ask(pose, seconds, Int((Self.frame * scale).rounded())) { [weak self] next in
+    let wanted = wanted
+    breath.drew(pose, seconds)
+    let part = changed || pixels.width != wanted ? PetPart(side: wanted) : pixels.next
+    ask(pose, seconds, wanted, part) { [weak self] next in
       guard let self, !self.closed else { return }
       self.asking = false
-      guard let next else { return }
-      self.pixels = next.ready(for: self.colors)
+      guard let next else {
+        // It moved out of the part that was asked for, or could not be drawn. Ask for all of it.
+        self.stale = part != PetPart(side: wanted)
+        return
+      }
+      self.pixels = next
+      // The next beat shows it together with the body.
+      self.fresh = true
       // The first frame of a pose starts it, the second is where it leads.
       if settling { self.stale = true }
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      self.draw()
-      CATransaction.commit()
-      if settling { self.soon() }
+      if self.world.still { self.soon() }
     }
   }
 
   private func scan(_ now: TimeInterval, pressed: Bool) {
-    // Windows are moved with a button held, or by a program now and then.
-    let every = pressed && world.support?.isFloor == false || now - windowsMoved < 0.6 ? 1.0 / 60 : moving ? 0.2 : 0.5
+    // Windows are moved with a button held, or by a program now and then. The question may take
+    // half of a picture's time, and asked beside the main thread it stops the window for half a second.
+    let ridden = pressed && world.support?.isFloor == false || now - windowsMoved < 0.6
+    let every = ridden ? 1.0 / 60 : world.mode == .air ? 0.2 : 0.5
     guard now - scanned >= every * 0.9 else { return }
+    see(Self.visibleWindows(), at: now)
+  }
+
+  private func see(_ next: [PetWindow], at now: TimeInterval) {
     scanned = now
-    let next = Self.visibleWindows()
     if next != windows {
       windows = next
       windowsMoved = now
@@ -425,7 +673,7 @@ private final class PetWalk: NSObject {
   }
 
   private static func visibleWindows() -> [PetWindow] {
-    guard let primary = NSScreen.screens.first,
+    guard let top = NSScreen.screens.first?.frame.maxY,
           let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
     else { return [] }
     return list.compactMap { info in
@@ -433,7 +681,7 @@ private final class PetWalk: NSObject {
       guard info[kCGWindowLayer as String] as? Int == 0, (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
             let id = info[kCGWindowNumber as String] as? Int, let bounds = info[kCGWindowBounds as String] as? NSDictionary,
             let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-      return PetWindow(id: id, frame: CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY,
+      return PetWindow(id: id, frame: CGRect(x: frame.minX, y: top - frame.maxY,
                                              width: frame.width, height: frame.height))
     }
   }
@@ -441,31 +689,45 @@ private final class PetWalk: NSObject {
   // MARK: Picture
 
   private var artFrame: CGRect {
-    CGRect(x: (Self.size.width - Self.art.width) / 2, y: 20, width: Self.art.width, height: Self.art.height)
+    let art = Self.art
+    return CGRect(x: (area.width - art.width * size) / 2, y: art.minY * size, width: art.width * size, height: art.height * size)
   }
 
   private func draw() {
-    if body.plain, let image = pixels.image {
-      let side = Self.frame
-      drawn = pixels
-      picture.contents = image
-      picture.frame = CGRect(x: (Self.size.width - side) / 2, y: Self.ground - side * (1 - Self.foot), width: side, height: side)
-      return
+    let shape: PetPixels, frame: CGRect
+    if body.plain {
+      shape = pixels
+      frame = CGRect(x: (area.width - side) / 2, y: ground - side * (1 - Self.foot), width: side, height: side)
+    } else {
+      frame = artFrame
+      let scale = CGFloat(pixels.width) / side
+      shape = pixels.warped(
+        by: body, width: Int(frame.width * scale), height: Int(frame.height * scale),
+        ground: Int((frame.maxY - ground) * scale), foot: Self.foot, head: Self.head, scale: scale * size)
     }
-    let scale = CGFloat(pixels.width) / Self.frame
-    let next = pixels.warped(
-      by: body, width: Int(Self.art.width * scale), height: Int(Self.art.height * scale),
-      ground: Int((artFrame.maxY - Self.ground) * scale), foot: Self.foot, head: Self.head, scale: scale)
-    guard let image = next.image else { return }
-    drawn = next
+    guard let image = surfaces.picture(of: shape) else { return }
+    fresh = false
+    shown = nil
+    drawn = shape
     picture.contents = image
-    picture.frame = artFrame
+    picture.frame = frame
+  }
+
+  private func show(_ still: PetStill) {
+    coming = nil
+    fresh = false
+    shown = still
+    let scale = side / CGFloat(round.side), part = still.part
+    let left = (area.width - side) / 2, top = ground + side * Self.foot
+    picture.contents = still.surface
+    picture.frame = CGRect(x: left + CGFloat(part.x) * scale, y: top - CGFloat(part.y + part.height) * scale,
+                           width: CGFloat(part.width) * scale, height: CGFloat(part.height) * scale)
   }
 
   private func place(words next: (text: String, reply: Bool)?) {
-    let width = 104 * body.width(at: 0)
+    let width = 104 * size * body.width(at: 0)
     shadow.isHidden = world.support == nil
-    shadow.frame = CGRect(x: Self.size.width / 2 - width / 2, y: Self.ground - 7, width: width, height: 14)
+    shadow.frame = CGRect(x: area.width / 2 - width / 2, y: ground - 7 * size, width: width, height: 14 * size)
     if next?.text != words?.text {
       words = next
       if let next {
@@ -479,11 +741,12 @@ private final class PetWalk: NSObject {
       bubble.isHidden = true
       return
     }
-    let size = bubble.bounds.size
-    let top = Self.ground + Self.bodyHeight * body.height + 14
+    let box = bubble.bounds.size
+    let top = ground + bodyHeight * body.height + 14
     // Under the top of a screen the bubble stands beside the head instead of outside.
-    bubble.frame = CGRect(x: min(max(Self.size.width / 2 + body.lean - size.width / 2, 2), Self.size.width - size.width - 2),
-                          y: min(top, Self.size.height - size.height), width: size.width, height: size.height).integral
+    // Whole points keep the letters sharp. The size stays: rounding that too made it grow with each beat.
+    let x = min(max(area.width / 2 + body.lean * size - box.width / 2, 2), area.width - box.width - 2)
+    bubble.frame = CGRect(origin: CGPoint(x: x.rounded(), y: min(top, area.height - box.height).rounded()), size: box)
   }
 
   private func line() -> (text: String, reply: Bool)? {
@@ -504,10 +767,11 @@ private final class PetWalk: NSObject {
   private func covers(_ screen: CGPoint) -> Bool {
     let point = CGPoint(x: screen.x - panel.frame.minX, y: screen.y - panel.frame.minY)
     if words != nil, bubble.frame.insetBy(dx: 6, dy: 6).contains(point) { return true }
-    let shown = picture.frame
-    guard let drawn, shown.contains(point) else { return false }
-    let scale = CGFloat(drawn.width) / shown.width
-    return drawn.alpha(x: Int((point.x - shown.minX) * scale), y: Int((shown.maxY - point.y) * scale)) > 60
+    let frame = picture.frame
+    guard let drawn, frame.contains(point) else { return false }
+    let scale = CGFloat(shown?.part.width ?? drawn.width) / frame.width
+    let x = Int((point.x - frame.minX) * scale), y = Int((frame.maxY - point.y) * scale)
+    return (shown?.alpha(x: x, y: y) ?? drawn.alpha(x: x, y: y)) > 60
   }
 
   private static let shadowImage = NSImage(size: NSSize(width: 104, height: 14), flipped: false) { area in

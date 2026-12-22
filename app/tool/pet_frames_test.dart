@@ -1,6 +1,8 @@
 // Native check of the desktop character's frames.
 // flutter test tool/pet_frames_test.dart --dart-define=OUT_DIR=/tmp/pet
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -28,8 +30,17 @@ void main() {
           before = sum;
           if (i % 5 != 4) continue;
           final buffer = await ui.ImmutableBuffer.fromUint8List(data.buffer.asUint8List());
-          final codec = await ui.ImageDescriptor.raw(buffer, width: side, height: side, pixelFormat: ui.PixelFormat.rgba8888).instantiateCodec();
-          sheet.drawImage((await codec.getNextFrame()).image, ui.Offset(i ~/ 5 * side.toDouble(), mood.index * side.toDouble()), ui.Paint());
+          final codec = await ui.ImageDescriptor.raw(
+            buffer,
+            width: side,
+            height: side,
+            pixelFormat: ui.PixelFormat.rgba8888,
+          ).instantiateCodec();
+          sheet.drawImage(
+            (await codec.getNextFrame()).image,
+            ui.Offset(i ~/ 5 * side.toDouble(), mood.index * side.toDouble()),
+            ui.Paint(),
+          );
         }
         expect(changed, isTrue, reason: '${mood.name} moves');
         expect(ink, greaterThan(side * side ~/ 10), reason: '${mood.name} is drawn');
@@ -40,6 +51,41 @@ void main() {
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       Directory(output).createSync(recursive: true);
       File('$output/moods.png').writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  });
+
+  // The window keeps one round of these poses and shows it again: whichever pose came before,
+  // the same time since the timeline began must give the same picture.
+  testWidgets('a pose at rest repeats after its round', (t) async {
+    await t.runAsync(() async {
+      const side = 200;
+      final artist = await PetFrames.open(null);
+      expect(artist.rounds.keys, ['idle', 'sleeping']);
+      for (final (mood, before) in [
+        (CharacterMood.idle, CharacterMood.thinking),
+        (CharacterMood.idle, CharacterMood.sleeping),
+        (CharacterMood.sleeping, CharacterMood.idle),
+      ]) {
+        final round = artist.rounds[mood.name]!;
+        await artist.draw(before, 0, side);
+        await artist.draw(before, 1.37, side);
+        await artist.draw(mood, .02, side);
+        await artist.draw(mood, .98, side);
+        final once = <Uint8List>[];
+        for (var i = 0; i < 40; i++) {
+          final picture = (await artist.draw(mood, round / 20, side))!.buffer.asUint8List();
+          if (i < 20) {
+            once.add(Uint8List.fromList(picture));
+            continue;
+          }
+          var most = 0;
+          for (var at = 0; at < picture.length; at++) {
+            most = math.max(most, (picture[at] - once[i - 20][at]).abs());
+          }
+          expect(most, lessThan(4), reason: '${mood.name} after ${before.name}, step ${i - 20}');
+        }
+      }
+      artist.dispose();
     });
   });
 }

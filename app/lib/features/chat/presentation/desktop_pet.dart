@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show AccessibilityFeatures;
 
@@ -19,8 +20,8 @@ import 'chat_controller.dart';
 import 'pet_frames.dart';
 
 /// [supported] is false wherever the desktop cannot hold a character, and its switch is not shown.
-/// [out] is true only while the window is really there.
-typedef PetState = ({bool supported, bool out, bool failed});
+/// [out] is true only while the window is really there. [size] is in percent.
+typedef PetState = ({bool supported, bool out, bool failed, int size});
 
 final petProvider = NotifierProvider<PetController, PetState>(PetController.new);
 
@@ -31,6 +32,12 @@ final petOutProvider = petProvider.select((s) => s.out);
 /// this side draws the frames it asks for and tells it what happens in the conversation.
 class PetController extends Notifier<PetState> with WidgetsBindingObserver {
   static const _channel = MethodChannel('modori/pet');
+
+  /// Sixty pictures a second. A method call copies each a few times, and clearing the copies away
+  /// costs more than the drawing. Plain bytes go as they are.
+  static const _frames = BasicMessageChannel<ByteData>('modori/pet/frame', BinaryCodec());
+
+  static const sizes = [50, 75, 100, 125, 150];
 
   /// Pixels of a frame before the window has said how dense its screen is.
   static const _firstSide = 330;
@@ -51,7 +58,7 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
   @override
   PetState build() {
     ref.onDispose(_close);
-    return (supported: false, out: false, failed: false);
+    return (supported: false, out: false, failed: false, size: _savedSize);
   }
 
   /// Once per launch. Brings the character out again where the owner left it out.
@@ -65,7 +72,8 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     }
     if (!ref.mounted || !supported) return;
     _channel.setMethodCallHandler(_handle);
-    state = (supported: true, out: false, failed: false);
+    _frames.setMessageHandler(_draw);
+    _set(supported: true);
     if (app.prefs.getBool('desktopPet') ?? false) await _serial(_show);
   }
 
@@ -74,22 +82,43 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     await _serial(out ? _show : _hide);
   }
 
+  void setSize(int size) {
+    if (!sizes.contains(size) || size == state.size) return;
+    unawaited(app.prefs.setInt('desktopPetSize', size));
+    _set(size: size);
+    if (state.out) _send('size', {'size': size / 100});
+  }
+
+  int get _savedSize {
+    final saved = app.prefs.getInt('desktopPetSize');
+    return sizes.contains(saved) ? saved! : 100;
+  }
+
+  void _set({bool? supported, bool? out, bool failed = false, int? size}) =>
+      state = (supported: supported ?? state.supported, out: out ?? state.out, failed: failed, size: size ?? state.size);
+
   /// A quick on and off must end the way it was pressed last.
   Future<void> _serial(Future<void> Function() step) => _turn = _turn.then((_) => ref.mounted ? step() : null);
 
   Future<void> _show() async {
     if (state.out || !state.supported) return;
     PetArtist? artist;
+    final size = state.size;
     try {
       artist = await _open();
       final frame = await artist.draw(CharacterMood.greeting, 0, _firstSide);
       if (frame == null) throw const FormatException();
-      final shown = await _channel.invokeMethod<bool>('show', {'frame': frame.buffer.asUint8List(), 'still': _still});
+      final shown = await _channel.invokeMethod<bool>('show', {
+        'frame': frame.buffer.asUint8List(),
+        'still': _still,
+        'size': size / 100,
+        'rounds': artist.rounds,
+      });
       if (shown != true) throw const FormatException();
     } catch (error) {
       debugPrint('Desktop character unavailable: $error');
       artist?.dispose();
-      if (ref.mounted) state = (supported: true, out: false, failed: true);
+      if (ref.mounted) _set(failed: true);
       return;
     }
     if (!ref.mounted) {
@@ -100,7 +129,9 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     _artist = artist;
     // The character in the app no longer greets.
     app.character.greeted = true;
-    state = (supported: true, out: true, failed: false);
+    _set(out: true);
+    // Chosen while the window was opening.
+    if (state.size != size) _send('size', {'size': state.size / 100});
     _watch();
   }
 
@@ -151,7 +182,7 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
 
   Future<void> _hide() async {
     if (!state.out) {
-      if (state.failed) state = (supported: state.supported, out: false, failed: false);
+      if (state.failed) _set();
       return;
     }
     _unwatch();
@@ -160,13 +191,14 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     } catch (error) {
       debugPrint('Desktop character did not close: $error');
     }
-    if (ref.mounted) state = (supported: true, out: false, failed: false);
+    if (ref.mounted) _set(out: false);
   }
 
   void _close() {
     if (_artist == null) return;
     _unwatch();
     _channel.setMethodCallHandler(null);
+    _frames.setMessageHandler(null);
     unawaited(_channel.invokeMethod<void>('hide').catchError((Object _) {}));
   }
 
@@ -199,7 +231,7 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     if (!ref.mounted || !state.out || !identical(chosen, app.character.active.value)) return next.dispose();
     _retire();
     _artist = next;
-    _send('redraw', null);
+    _send('look', {'rounds': next.rounds});
   }
 
   /// A frame may still be on its way to the window.
@@ -247,24 +279,25 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     _replies = now;
   }
 
+  /// Asked with the seconds since the last frame (8 bytes), its side in pixels, the left, top, width and
+  /// height of the part that is wanted (4 each) and the name of the mood.
+  Future<ByteData> _draw(ByteData? ask) async {
+    final artist = _artist;
+    if (artist == null || ask == null) return ByteData(0);
+    _drawing++;
+    try {
+      int number(int i) => ask.getInt32(8 + 4 * i, Endian.little);
+      final mood = CharacterMood.values.byName(utf8.decode(Uint8List.sublistView(ask, 28)));
+      final part = (x: number(1), y: number(2), width: number(3), height: number(4));
+      return await artist.draw(mood, ask.getFloat64(0, Endian.little), number(0), part: part) ?? ByteData(0);
+    } finally {
+      _drawing--;
+      _dropRetired();
+    }
+  }
+
   Future<Object?> _handle(MethodCall call) async {
     switch (call.method) {
-      case 'frame':
-        final artist = _artist;
-        if (artist == null) return null;
-        final args = call.arguments as Map;
-        _drawing++;
-        try {
-          final frame = await artist.draw(
-            CharacterMood.values.byName(args['mood'] as String),
-            (args['seconds'] as num).toDouble(),
-            args['side'] as int,
-          );
-          return frame?.buffer.asUint8List();
-        } finally {
-          _drawing--;
-          _dropRetired();
-        }
       case 'open':
         // The answer in the bubble may be in another room than the one left open.
         app.revealRoom?.call();
