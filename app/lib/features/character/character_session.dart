@@ -49,6 +49,9 @@ class CharacterRig {
       decoded = ValueNotifier(null);
   final String id;
   final Uint8List _bytes;
+
+  /// The source file, for a surface that keeps its own copy while the app rests.
+  Uint8List get animation => _bytes;
   final ValueNotifier<rive.File?> decoded;
   rive.File? get file => decoded.value;
   int _generation = 0;

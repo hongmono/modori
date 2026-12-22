@@ -19,6 +19,7 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/forum.dart';
@@ -258,6 +259,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.watch(spaceProvider);
     ref.watch(chatProvider.select((c) => (c.roomId, c.directory, c.seen)));
     ref.watch(taskProvider.select((w) => w.selectedTaskId));
+    final petOut = ref.watch(petOutProvider);
 
     final s = readApp(context);
     final layout = WindowLayout.of(MediaQuery.sizeOf(context));
@@ -303,7 +305,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (isMac) {
       return FaceScope(
         compact: layout.lowHeight,
-        panel: panel,
+        // Out on the desktop it needs no room here either.
+        panel: panel || petOut,
         child: MacTraversal(
           child: Scaffold(
             backgroundColor: Colors.transparent,
@@ -322,8 +325,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                 available: available,
                 open: panel,
                 home: s.atHome,
+                away: petOut,
                 onToggle: () => s.settings.showProfilePanel(!panel),
-                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: _tasks),
+                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: _tasks, away: petOut),
                 child: _MacMotionBody(
                   child: TasksDock(
                     open: dock,
@@ -474,7 +478,10 @@ class _MacMotionBody extends StatelessWidget {
 }
 
 class _MacToolbar extends StatelessWidget {
-  const _MacToolbar({required this.state, required this.reserve, this.tasks});
+  const _MacToolbar({required this.state, required this.reserve, required this.away, this.tasks});
+
+  /// The assistant is out on the desktop.
+  final bool away;
   final AppState state;
   final TasksEntry? tasks;
 
@@ -486,11 +493,11 @@ class _MacToolbar extends StatelessWidget {
     final headerLeading = MacSidebarMotion.maybeOf(context, MacSidebarAspect.header)?.headerLeading ?? 16.0;
     final channel = state.chat.activeChannel;
     final space = state.boards.summary(state.chat.room?.forum ?? state.chat.roomId);
-    // The assistant's own conversation shows its face instead of a name.
+    // The assistant's own conversation shows its face instead of a name, while the face is here.
     final title = state.tab == AppTab.tasks
         ? context.assistant.tasksTitle
         : state.chat.roomId == 'chat'
-        ? ''
+        ? (away ? context.assistant.name : '')
         : state.chat.alerts
         ? context.assistant.alertsTitle
         : state.assistant.value.screenTitle(state.chat.roomId) ??

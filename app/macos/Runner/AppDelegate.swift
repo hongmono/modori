@@ -24,6 +24,7 @@ final class AppDelegate: FlutterAppDelegate {
   private var status: NSStatusItem!
   private var desktop: FlutterMethodChannel!
   private var alerts: MacAlerts!
+  private var pet: DesktopPet!
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     let controller = FlutterViewController()
@@ -50,6 +51,7 @@ final class AppDelegate: FlutterAppDelegate {
     status.button?.target = self
     status.button?.action = #selector(showWindow)
     alerts = MacAlerts(messenger, window, status)
+    pet = DesktopPet(messenger, window)
     installMenu()
     window.makeKeyAndOrderFront(nil)
   }

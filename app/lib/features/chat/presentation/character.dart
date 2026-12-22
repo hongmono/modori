@@ -6,15 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rive/rive.dart' as rive;
 
-import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
-
-import 'chat_controller.dart';
 
 import 'package:modori/features/character/character_session.dart';
 
 import 'character_gesture.dart';
+import 'character_mood.dart';
+import 'desktop_pet.dart';
 
 export 'package:modori/features/character/character_session.dart' show CharacterMood;
 
@@ -92,8 +91,17 @@ class AssistantPortrait extends StatelessWidget {
 }
 
 class Character extends ConsumerWidget {
-  const Character(this.mood, {super.key, required this.size, this.preview, this.still = false});
-  const Character.profile({super.key, required this.size, this.still = false}) : mood = CharacterMood.idle, preview = null;
+  const Character(this.mood, {super.key, required this.size, this.preview, this.still = false}) : sample = false;
+  const Character.profile({super.key, required this.size, this.still = false})
+    : mood = CharacterMood.idle,
+      preview = null,
+      sample = false;
+
+  /// Shows a look to choose, not the assistant itself.
+  const Character.sample(this.mood, {super.key, required this.size, this.preview}) : still = false, sample = true;
+
+  /// Stays while the assistant is out on the desktop. Every other face leaves.
+  final bool sample;
 
   /// Small repeats of the face stay still, so only one moves at a time.
   final bool still;
@@ -103,6 +111,7 @@ class Character extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!sample && ref.watch(petOutProvider)) return const SizedBox.shrink();
     if (!TickerMode.valuesOf(context).enabled) return SizedBox.square(dimension: size);
     final preference = ref.watch(settingsProvider.select((s) => s.characterMotion));
     final visible =
@@ -197,97 +206,33 @@ class CharacterHeader extends ConsumerStatefulWidget {
 }
 
 class _CharacterHeaderState extends ConsumerState<CharacterHeader> {
-  Timer? _quiet, _answer;
   late final session = ref.read(appProvider).character;
+  late final mood = MoodTracker(ProviderScope.containerOf(context, listen: false), quiet: const Duration(minutes: 5));
   void _greet() {
     if (!mounted || session.greeted || CharacterRuntime.file.value == null && session.active.value == null) return;
     session.greeted = true;
     if (session.pulse.value == null) session.signal(CharacterMood.greeting);
   }
 
-  bool _asleep = false;
   @override
   void initState() {
     super.initState();
     CharacterRuntime.file.addListener(_greet);
     session.active.addListener(_greet);
     WidgetsBinding.instance.addPostFrameCallback((_) => _greet());
-    _wake();
-  }
-
-  void _wake() {
-    _asleep = false;
-    _quiet?.cancel();
-    _quiet = Timer(const Duration(minutes: 5), () => setState(() => _asleep = true));
   }
 
   @override
   void dispose() {
     CharacterRuntime.file.removeListener(_greet);
     session.active.removeListener(_greet);
-    _answer?.cancel();
-    _quiet?.cancel();
+    mood.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final offline = ref.watch(
-      overviewProvider.select(
-        (s) => s.error != null || (s.dashboard?.services.any((service) => service.id == 'engine' && !service.ok) ?? false),
-      ),
-    );
-    final signal = chatProvider.select((s) {
-      final m = s.messages.firstOrNull;
-      final status = s.directory.rooms.where((r) => r.id == 'chat').firstOrNull?.status;
-      return (
-        loaded: s.version != null,
-        id: m?.id,
-        text: m?.text,
-        question: m?.question != null && m?.answer == null && m?.closed == false,
-        engine: m?.author == 'engine',
-        delivered: m?.delivered,
-        status: status,
-        failed: s.error != null,
-      );
-    });
-    final current = ref.watch(signal);
-    ref.listen(signal, (before, next) {
-      _wake();
-      _answer?.cancel();
-      _answer = null;
-      if (next.engine &&
-          before != null &&
-          (before.loaded || before.status != null) &&
-          (before.id != next.id || before.text != next.text)) {
-        if (next.question && before.id != next.id) session.signal(CharacterMood.surprised);
-        _answer = Timer(const Duration(milliseconds: 2400), () => setState(() => _answer = null));
-      }
-    });
-    return ListenableBuilder(
-      listenable: Listenable.merge([session.pulse, session.work, session.listening]),
-      builder: (_, _) {
-        final pulse = session.pulse.value;
-        final work = session.work.value;
-        final mood = offline || current.failed
-            ? CharacterMood.sleeping
-            : pulse != null && pulse != CharacterMood.greeting
-            ? pulse
-            : current.status != null
-            ? CharacterMood.thinking
-            : _answer != null && !current.question
-            ? CharacterMood.answering
-            : session.listening.value
-            ? CharacterMood.listening
-            : work != null && work.running > work.waiting
-            ? CharacterMood.supervising
-            : current.question || (work?.waiting ?? 0) > 0
-            ? CharacterMood.waiting
-            : _asleep
-            ? CharacterMood.sleeping
-            : pulse ?? CharacterMood.idle;
-        return IgnorePointer(child: Character(mood, size: widget.size));
-      },
-    );
-  }
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: mood,
+    builder: (_, mood, _) => IgnorePointer(child: Character(mood, size: widget.size)),
+  );
 }

@@ -14,6 +14,7 @@ import 'package:modori/core/network/alert_socket.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/settings/data/updater.dart';
 import 'package:modori/features/settings/presentation/home_widgets.dart';
@@ -77,6 +78,7 @@ class AppState {
   WorkState get workState => container.read(taskProvider);
   bool get active => container.read(foregroundProvider);
   SettingsController get settings => container.read(settingsProvider.notifier);
+  PetController get pet => container.read(petProvider.notifier);
   UpdateController get updates => container.read(updateProvider.notifier);
   PreferencesStore get prefs => _prefs;
   final PreferencesStore _prefs;

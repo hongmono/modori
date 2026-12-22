@@ -55,7 +55,7 @@ class _CharacterPreviewState extends State<CharacterPreview> {
                 children: [
                   Row(
                     children: [
-                      Character(mood, key: ValueKey(replay), size: size, preview: widget.candidate),
+                      Character.sample(mood, key: ValueKey(replay), size: size, preview: widget.candidate),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Semantics(

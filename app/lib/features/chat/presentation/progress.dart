@@ -1,10 +1,12 @@
 import 'package:modori/features/chat/presentation/character.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/presentation/desktop_pet.dart';
 
 Widget _pop(Widget child, Animation<double> animation) => FadeTransition(
   opacity: animation,
@@ -16,7 +18,7 @@ Widget _pop(Widget child, Animation<double> animation) => FadeTransition(
 
 const receiptStyles = {'paw': '발바닥', 'check': '체크', 'heart': '하트', 'spark': '반짝임', 'avatar': '비서 캐릭터'};
 Widget receiptGlyph(BuildContext context, String style) {
-  if (style == 'avatar') return const Character.profile(size: 20, still: true);
+  if (style == 'avatar') return const _ReceiptFace();
   final icon = switch (style) {
     'check' => Icons.done_rounded,
     'heart' => Icons.favorite_rounded,
@@ -27,6 +29,14 @@ Widget receiptGlyph(BuildContext context, String style) {
     angle: style == 'paw' ? -0.24 : 0,
     child: Icon(icon, color: context.palette.accent, size: 16),
   );
+}
+
+class _ReceiptFace extends ConsumerWidget {
+  const _ReceiptFace();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(petOutProvider)
+      ? Icon(Icons.face_rounded, color: context.palette.accent, size: 16)
+      : const Character.profile(size: 20, still: true);
 }
 
 /// Anchor the paw to the actual bubble, independent of pane or text width.
@@ -116,7 +126,14 @@ class ProgressCapsule extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (character) ...[const Character(CharacterMood.thinking, size: 30, still: true), const SizedBox(width: 6)],
+                  if (character)
+                    Consumer(
+                      builder: (_, ref, child) => ref.watch(petOutProvider) ? const SizedBox.shrink() : child!,
+                      child: const Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: Character(CharacterMood.thinking, size: 30, still: true),
+                      ),
+                    ),
                   Flexible(
                     child: KeyedSubtree(
                       key: anchor,

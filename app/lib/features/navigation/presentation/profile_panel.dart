@@ -29,6 +29,7 @@ class MacProfileDock extends StatefulWidget {
     required this.available,
     required this.open,
     required this.home,
+    this.away = false,
     required this.onToggle,
     required this.toolbar,
     required this.child,
@@ -37,6 +38,9 @@ class MacProfileDock extends StatefulWidget {
   /// The window is wide enough and the current room is a conversation.
   final bool available;
   final bool open, home;
+
+  /// The assistant is out on the desktop, so no face travels here.
+  final bool away;
   final VoidCallback onToggle;
 
   /// Builds the toolbar from the space to leave for the toggle.
@@ -124,7 +128,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
                     excluding: !widget.open,
                     child: ExcludeSemantics(
                       excluding: !widget.open,
-                      child: const RepaintBoundary(child: ProfilePanel()),
+                      child: RepaintBoundary(child: ProfilePanel(away: widget.away)),
                     ),
                   ),
                 ),
@@ -132,7 +136,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
                 rect: Rect.fromCenter(center: at.center, width: box, height: box),
                 child: AnimatedSwitcher(
                   duration: Motion.of(context, Motion.quick),
-                  child: widget.home || widget.open ? AssistantFace(size: at.width) : null,
+                  child: !widget.away && (widget.home || widget.open) ? AssistantFace(size: at.width) : null,
                 ),
               ),
               if (widget.available)
@@ -160,7 +164,10 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
 /// is ahead today and what was missed. The face itself is drawn by
 /// [MacProfileDock] so it can travel.
 class ProfilePanel extends StatelessWidget {
-  const ProfilePanel({super.key});
+  const ProfilePanel({super.key, this.away = false});
+
+  /// Without the face the panel starts at the top.
+  final bool away;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
@@ -174,7 +181,7 @@ class ProfilePanel extends StatelessWidget {
           minHeight: math.max(box.maxHeight, 480),
           maxHeight: math.max(box.maxHeight, 480),
           child: Padding(
-            padding: const EdgeInsets.only(top: _panelFaceTop + _panelFace + 10),
+            padding: EdgeInsets.only(top: away ? 12 : _panelFaceTop + _panelFace + 10),
             child: context.assistant.tasks
                 ? const TasksPanel(underFace: true)
                 : ListView(

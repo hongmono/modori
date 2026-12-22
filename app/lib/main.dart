@@ -32,7 +32,7 @@ Future<void> main() async {
     installer: (Platform.isAndroid || Platform.isMacOS) ? ChannelInstaller() : null,
   );
   runApp(ModoriApp(state: state));
-  WidgetsBinding.instance.addPostFrameCallback((_) => CharacterRuntime.load());
+  WidgetsBinding.instance.addPostFrameCallback((_) => CharacterRuntime.load().whenComplete(state.pet.start));
   if (state.setup.value) return;
   state.refresh();
   state.updates.checkUpdate();

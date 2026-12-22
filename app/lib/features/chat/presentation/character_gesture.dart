@@ -3,6 +3,38 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:modori/features/character/character_session.dart';
 
+/// The gesture over the Rive pose, for any surface that draws the character.
+/// The first four moods are Rive's own and have none.
+extension CharacterGestures on CharacterMood {
+  Duration? get gestureLoop => index < 4
+      ? null
+      : Duration(
+          milliseconds: switch (this) {
+            CharacterMood.supervising => 3200,
+            CharacterMood.waiting => 2750,
+            CharacterMood.listening => 1800,
+            _ => 1500,
+          },
+        );
+
+  /// How far the body leans and rises at [t], from 0 to 1 within a loop.
+  (double angle, double lift) gestureAt(double t) {
+    final sway = math.sin(t * 2 * math.pi);
+    final pulse = math.sin(t * math.pi);
+    return switch (this) {
+      CharacterMood.supervising => (.15 * sway, .014 * math.sin(t * 4 * math.pi)),
+      CharacterMood.listening => (-.17 * pulse, .02 * pulse),
+      CharacterMood.greeting => (-.14 * sway, .05 * pulse),
+      CharacterMood.surprised => (-.09 * pulse, .13 * math.pow(pulse, 6)),
+      CharacterMood.embarrassed => (.12 * math.sin(t * 6 * math.pi) * pulse, -.055 * pulse),
+      CharacterMood.waiting => (.12 * sway, 0.0),
+      _ => (0.0, 0.0),
+    };
+  }
+
+  void paintProps(Canvas canvas, Size size, double t) => _PropPainter(this, t).paint(canvas, size);
+}
+
 // Props share the 48-unit stage. The Rive controller underneath keeps animating the
 // face and breathing mesh, including while a transient gesture settles.
 class CharacterGesture extends StatefulWidget {
@@ -30,15 +62,9 @@ class _CharacterGestureState extends State<CharacterGesture> with SingleTickerPr
   void _start() {
     clock.stop();
     clock.value = 0;
-    if (widget.mood.index < 4) return;
-    clock.duration = Duration(
-      milliseconds: switch (widget.mood) {
-        CharacterMood.supervising => 3200,
-        CharacterMood.waiting => 2750,
-        CharacterMood.listening => 1800,
-        _ => 1500,
-      },
-    );
+    final loop = widget.mood.gestureLoop;
+    if (loop == null) return;
+    clock.duration = loop;
     clock.repeat();
   }
 
@@ -50,23 +76,13 @@ class _CharacterGestureState extends State<CharacterGesture> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    if (widget.mood.index < 4) return widget.child;
+    if (widget.mood.gestureLoop == null) return widget.child;
     return AnimatedBuilder(
       animation: clock,
       child: widget.child,
       builder: (_, child) {
         final t = clock.value;
-        final sway = math.sin(t * 2 * math.pi);
-        final pulse = math.sin(t * math.pi);
-        final (angle, lift) = switch (widget.mood) {
-          CharacterMood.supervising => (.15 * sway, .014 * math.sin(t * 4 * math.pi)),
-          CharacterMood.listening => (-.17 * pulse, .02 * pulse),
-          CharacterMood.greeting => (-.14 * sway, .05 * pulse),
-          CharacterMood.surprised => (-.09 * pulse, .13 * math.pow(pulse, 6)),
-          CharacterMood.embarrassed => (.12 * math.sin(t * 6 * math.pi) * pulse, -.055 * pulse),
-          CharacterMood.waiting => (.12 * sway, 0.0),
-          _ => (0.0, 0.0),
-        };
+        final (angle, lift) = widget.mood.gestureAt(t);
         return CustomPaint(
           foregroundPainter: _PropPainter(widget.mood, t),
           child: FractionalTranslation(

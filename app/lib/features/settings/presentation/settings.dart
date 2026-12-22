@@ -5,6 +5,7 @@ import 'package:modori/features/chat/presentation/character.dart';
 import 'profile.dart';
 
 import 'package:modori/core/network/repository.dart';
+import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
 import 'package:modori/features/library/presentation/library.dart';
@@ -233,6 +234,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     final pref = ref.watch(settingsProvider);
     ref.watch(overviewProvider);
     ref.watch(updateProvider);
+    final pet = ref.watch(petProvider);
 
     final s = readApp(context);
     final p = context.palette;
@@ -300,7 +302,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               label: '비서 프로필 캐릭터 사진 이름 호칭 말투 색상',
               row: _Row(
                 icon: Symbols.face,
-                leading: Character.profile(size: isMac ? 32 : 40),
+                leading: pet.out ? null : Character.profile(size: isMac ? 32 : 40),
                 label: '비서 프로필',
                 sub: context.assistant.name,
                 chevron: true,
@@ -382,6 +384,20 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ),
             ),
           ),
+          if (pet.supported)
+            (
+              label: '바탕화면에 모도리 꺼내기 데스크톱 펫 캐릭터',
+              row: _Row(
+                icon: Symbols.desktop_mac,
+                label: '바탕화면에 $product 꺼내기',
+                sub: pet.failed
+                    ? '바탕화면에 띄우지 못했어요. 스위치를 다시 켜 주세요.'
+                    : pet.out
+                    ? '바탕화면에 나와 있어요. 앱 안에서는 보이지 않아요.'
+                    : '창 위를 걷고, 졸고, 답이 오면 알려 줘요.',
+                trailing: Switch(value: pet.out, onChanged: s.pet.setOut),
+              ),
+            ),
           (
             label: '보내기 애니메이션',
             row: _Row(

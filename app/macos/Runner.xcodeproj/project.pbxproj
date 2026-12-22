@@ -29,6 +29,9 @@
 		BC0000000000000000000004 /* space-host.html in Resources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000004 /* space-host.html */; };
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
 		BC0000000000000000000003 /* HtmlSpace.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000003 /* HtmlSpace.swift */; };
+		BC0000000000000000000008 /* DesktopPet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000008 /* DesktopPet.swift */; };
+		BC0000000000000000000009 /* PetWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000009 /* PetWorld.swift */; };
+		BC0000000000000000000010 /* PetBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000010 /* PetBody.swift */; };
 		BC0000000000000000000002 /* MacUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000002 /* MacUpdate.swift */; };
 		BC0000000000000000000001 /* MacFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000001 /* MacFiles.swift */; };
 		BC0000000000000000000000 /* MacAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000000 /* MacAlerts.swift */; };
@@ -79,6 +82,9 @@
 		33CC10F72044A3C60003C045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Runner/Info.plist; sourceTree = "<group>"; };
 		33CC11122044BFA00003C045 /* MainFlutterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFlutterWindow.swift; sourceTree = "<group>"; };
 		AC0000000000000000000003 /* HtmlSpace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HtmlSpace.swift; sourceTree = "<group>"; };
+		AC0000000000000000000008 /* DesktopPet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopPet.swift; sourceTree = "<group>"; };
+		AC0000000000000000000009 /* PetWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetWorld.swift; sourceTree = "<group>"; };
+		AC0000000000000000000010 /* PetBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetBody.swift; sourceTree = "<group>"; };
 		AC0000000000000000000002 /* MacUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdate.swift; sourceTree = "<group>"; };
 		AC0000000000000000000001 /* MacFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFiles.swift; sourceTree = "<group>"; };
 		AC0000000000000000000000 /* MacAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAlerts.swift; sourceTree = "<group>"; };
@@ -181,6 +187,9 @@
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				AC0000000000000000000003 /* HtmlSpace.swift */,
+				AC0000000000000000000008 /* DesktopPet.swift */,
+				AC0000000000000000000009 /* PetWorld.swift */,
+				AC0000000000000000000010 /* PetBody.swift */,
 				AC0000000000000000000002 /* MacUpdate.swift */,
 				AC0000000000000000000001 /* MacFiles.swift */,
 				AC0000000000000000000000 /* MacAlerts.swift */,
@@ -386,6 +395,9 @@
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
 				BC0000000000000000000003 /* HtmlSpace.swift in Sources */,
+				BC0000000000000000000008 /* DesktopPet.swift in Sources */,
+				BC0000000000000000000009 /* PetWorld.swift in Sources */,
+				BC0000000000000000000010 /* PetBody.swift in Sources */,
 				BC0000000000000000000002 /* MacUpdate.swift in Sources */,
 				BC0000000000000000000001 /* MacFiles.swift in Sources */,
 				BC0000000000000000000000 /* MacAlerts.swift in Sources */,
