@@ -39,8 +39,8 @@ mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi, MachineApi {
   }
 
   @override
-  Future<void> downloadRelease(File to, void Function(int received, int? total) onProgress) async {
-    await for (final (received, total) in client.core.download(path: to.path)) {
+  Future<void> downloadRelease(AppRelease release, File to, void Function(int received, int? total) onProgress) async {
+    await for (final (received, total) in client.core.download(version: release.versionName, path: to.path)) {
       onProgress(received, total);
     }
   }

@@ -78,7 +78,7 @@ class ChannelInstaller implements AppInstaller {
 Future<File> fetchVerified(HubRepository hub, AppRelease release, String dir, void Function(double) onProgress) async {
   final ext = hub is HttpHubRepository && hub.mac ? 'zip' : 'apk';
   final file = File('$dir/modori-${release.versionCode}.$ext');
-  await hub.downloadRelease(file, (got, total) => onProgress(got / (total ?? release.size).clamp(1, double.infinity)));
+  await hub.downloadRelease(release, file, (got, total) => onProgress(got / (total ?? release.size).clamp(1, double.infinity)));
   try {
     await verifyRelease(path: file.path, expected: release.sha256);
   } on AnyhowException catch (e) {

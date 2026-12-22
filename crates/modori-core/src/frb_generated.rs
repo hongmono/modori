@@ -666,6 +666,7 @@ fn wire__crate__api__Hub_download_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Hub>,
             >>::sse_decode(&mut deserializer);
+            let api_version = <String>::sse_decode(&mut deserializer);
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_sink = <StreamSink<
                 (i64, Option<i64>),
@@ -692,8 +693,13 @@ fn wire__crate__api__Hub_download_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::Hub::download(&*api_that_guard, api_path, api_sink).await?;
+                        let output_ok = crate::api::Hub::download(
+                            &*api_that_guard,
+                            api_version,
+                            api_path,
+                            api_sink,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,

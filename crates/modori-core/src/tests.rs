@@ -278,7 +278,8 @@ async fn public_builds_update_from_a_served_release() {
                 "null"
             );
         }
-        crate::media::public_download(&base, mac, path, |_, _| Ok(()))
+        let version = found["versionName"].as_str().unwrap();
+        crate::media::public_download(&base, version, mac, path, |_, _| Ok(()))
             .await
             .unwrap();
         crate::media::verify(path, found["sha256"].as_str().unwrap())
@@ -317,14 +318,14 @@ async fn public_builds_read_release_files_and_treat_a_missing_one_as_no_update()
     let base = serve(
         Router::new()
             .route(
-                "/release.json",
+                "/latest/download/release.json",
                 get(|| async { axum::response::Redirect::temporary("/stored.json") }),
             )
             .route(
                 "/stored.json",
                 get(|| async { Json(json!({"versionCode":90})) }),
             )
-            .route("/modori.apk", get(|| async { "12345" })),
+            .route("/download/v0.2.9/modori.apk", get(|| async { "12345" })),
     )
     .await;
     let found = crate::media::public_release(&base, false).await.unwrap();
@@ -336,15 +337,81 @@ async fn public_builds_read_release_files_and_treat_a_missing_one_as_no_update()
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("modori.apk");
     let path = file.to_str().unwrap();
-    crate::media::public_download(&base, false, path, |_, _| Ok(()))
+    crate::media::public_download(&base, "0.2.9", false, path, |_, _| Ok(()))
         .await
         .unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"12345");
     assert!(
-        crate::media::public_download(&base, true, path, |_, _| Ok(()))
+        crate::media::public_download(&base, "0.2.9", true, path, |_, _| Ok(()))
             .await
             .is_err()
     );
+    for wrong in ["", "..", "0.2.9/../../x", "v0.2.9"] {
+        let found = crate::media::public_download(&base, wrong, false, path, |_, _| Ok(())).await;
+        assert!(found.is_err(), "{wrong}");
+    }
+}
+
+#[tokio::test]
+async fn a_release_published_after_the_info_was_read_does_not_change_the_download() {
+    let newest = Arc::new(Mutex::new("0.2.21"));
+    let info = |version: &str| {
+        let sum = format!(
+            "{:x}",
+            sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(version))
+        );
+        Json(
+            json!({"platform":"macos","versionCode":1,"versionName":version,"sha256":sum,"size":6}),
+        )
+    };
+    let (android, mac) = (newest.clone(), newest.clone());
+    // Every package holds its version, so the wrong one has another SHA-256.
+    let base = serve(
+        Router::new()
+            .route(
+                "/latest/download/release.json",
+                get(move || async move { info(*android.lock().unwrap()) }),
+            )
+            .route(
+                "/latest/download/release-macos.json",
+                get(move || async move { info(*mac.lock().unwrap()) }),
+            )
+            .route(
+                "/download/{tag}/{name}",
+                get(
+                    |axum::extract::Path((tag, _)): axum::extract::Path<(String, String)>| async move {
+                        tag.trim_start_matches('v').to_owned()
+                    },
+                ),
+            ),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("package");
+    let path = path.to_str().unwrap();
+    for mac in [false, true] {
+        *newest.lock().unwrap() = "0.2.21";
+        let known = crate::media::public_release(&base, mac).await.unwrap();
+        *newest.lock().unwrap() = "0.2.22";
+        let version = known["versionName"].as_str().unwrap();
+        crate::media::public_download(&base, version, mac, path, |_, _| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "0.2.21");
+        crate::media::verify(path, known["sha256"].as_str().unwrap())
+            .await
+            .unwrap();
+        // Another package is still refused and thrown away.
+        crate::media::public_download(&base, "0.2.22", mac, path, |_, _| Ok(()))
+            .await
+            .unwrap();
+        let refused = crate::media::verify(path, known["sha256"].as_str().unwrap()).await;
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("올린 파일과 달라요"));
+        assert!(!std::path::Path::new(path).exists());
+    }
 }
 
 #[tokio::test]

@@ -84,7 +84,8 @@ abstract class Hub implements RustOpaqueInterface {
 
   Future<void> deleteExtension({required String id, required bool deleted});
 
-  Stream<(int, int?)> download({required String path});
+  /// `version` is the one [Resource::Latest] told. A hub has only one package and ignores it.
+  Stream<(int, int?)> download({required String version, required String path});
 
   Future<String> fetch({required Resource resource});
 

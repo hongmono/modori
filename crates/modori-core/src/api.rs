@@ -537,13 +537,15 @@ pub async fn verify_release(path: String, expected: String) -> Result<()> {
 }
 
 impl Hub {
+    /// `version` is the one [Resource::Latest] told. A hub has only one package and ignores it.
     pub async fn download(
         &self,
+        version: String,
         path: String,
         sink: crate::frb_generated::StreamSink<(i64, Option<i64>)>,
     ) -> Result<()> {
         let tmp = format!("{path}.part");
-        let result = crate::media::download(&self.0, &tmp, |got, total| {
+        let result = crate::media::download(&self.0, &version, &tmp, |got, total| {
             sink.add((got, total))
                 .map_err(|_| anyhow::anyhow!("취소됐어요."))
         })

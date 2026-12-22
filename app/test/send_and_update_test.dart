@@ -1,5 +1,4 @@
 import 'package:modori/core/state/overview_controller.dart';
-import 'package:modori/core/network/repository.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -7,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/domain/models.dart';
+import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/settings/data/updater.dart';
 
 import 'support/fake_hub.dart';
@@ -143,6 +144,75 @@ void main() {
       expect(await tester.runAsync(state.updates.installUpdate), isFalse);
     });
 
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+      final only = TargetPlatformVariant.only(platform);
+      final old = List.generate(100, (i) => i), fresh = List.generate(120, (i) => i * 2 % 256);
+      AppRelease made(List<int> bytes, int code) =>
+          AppRelease(versionName: '0.1.$code', versionCode: code, sha256: sha256.convert(bytes).toString(), size: bytes.length);
+
+      Future<(AppState, _ReleaseHub)> opened(WidgetTester tester) async {
+        final hub = _ReleaseHub()..publish(made(old, 9), old);
+        final state = await pumpApp(tester, const Size(410, 920), hub: hub, installer: FakeInstaller(3, dir.path));
+        await tester.runAsync(state.updates.checkUpdate);
+        await tester.pumpAndSettle();
+        expect(find.text('새 버전 0.1.9'), findsOneWidget);
+        return (state, hub);
+      }
+
+      Future<void> press(WidgetTester tester, AppState state) async {
+        await tester.tap(find.byKey(const ValueKey('update-action')));
+        // The file and its check run outside the test's clock, the rest inside it.
+        for (var i = 0; i < 200 && state.updates.update is UpdateDownloading; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('an app left open takes the release published since', (tester) async {
+        final (state, hub) = await opened(tester);
+        hub.publish(made(fresh, 10), fresh);
+        await press(tester, state);
+        expect((state.updates.update as UpdateReady).release.versionCode, 10);
+        expect(find.text('새 버전 0.1.10 준비됨'), findsOneWidget);
+        expect(hub.asked, ['0.1.10']);
+      }, variant: only);
+
+      testWidgets('without the newest info the known release is taken from its own address', (tester) async {
+        final (state, hub) = await opened(tester);
+        hub
+          ..publish(made(fresh, 10), fresh)
+          ..silent = true;
+        await press(tester, state);
+        final ready = state.updates.update as UpdateReady;
+        expect(File(ready.path).readAsBytesSync(), old);
+        expect(hub.asked, ['0.1.9']);
+      }, variant: only);
+
+      testWidgets('다시 받기 starts from the newest info after a failure', (tester) async {
+        final (state, hub) = await opened(tester);
+        // What arrives is not what the info says.
+        hub.files['0.1.9'] = fresh;
+        await press(tester, state);
+        expect(find.textContaining('받은 파일이 올린 파일과 달라요'), findsOneWidget);
+        expect(find.text('다시 받기'), findsOneWidget);
+        expect(dir.listSync(), isEmpty);
+        hub.publish(made(fresh, 10), fresh);
+        await press(tester, state);
+        expect((state.updates.update as UpdateReady).release.versionCode, 10);
+        expect(hub.asked, ['0.1.9', '0.1.10']);
+      }, variant: only);
+
+      testWidgets('a release taken back leaves nothing to install', (tester) async {
+        final (state, hub) = await opened(tester);
+        hub.release = null;
+        await press(tester, state);
+        expect(state.updates.update, isA<UpToDate>());
+        expect(find.byKey(const ValueKey('update-banner')), findsNothing);
+        expect(hub.asked, isEmpty);
+      }, variant: only);
+    }
+
     testWidgets('the same or an older build stays quiet', (tester) async {
       final hub = FixtureHub()..release = release(const [1, 2, 3]);
       final state = await pumpApp(tester, const Size(410, 920), hub: hub, installer: FakeInstaller(9, dir.path));
@@ -152,6 +222,27 @@ void main() {
       expect(find.byKey(const ValueKey('update-banner')), findsNothing);
     });
   });
+}
+
+/// Every release keeps its file, as on GitHub. [release] is the newest.
+class _ReleaseHub extends FixtureHub {
+  final files = <String, List<int>>{};
+  final asked = <String>[];
+  bool silent = false;
+
+  void publish(AppRelease next, List<int> bytes) {
+    release = next;
+    files[next.versionName] = bytes;
+  }
+
+  @override
+  Future<AppRelease?> latestRelease() async => silent ? throw const HubUnreachable('offline') : release;
+
+  @override
+  Future<void> downloadRelease(AppRelease release, File to, void Function(int received, int? total) onProgress) async {
+    asked.add(release.versionName);
+    await to.writeAsBytes(files[release.versionName]!);
+  }
 }
 
 class _AnswersLater extends FixtureHub {

@@ -193,8 +193,7 @@ pub(crate) async fn verify(path: &str, expected: &str) -> Result<()> {
 /// hub is sent. The app checks SHA-256 and the system checks the signature.
 pub(crate) fn public_releases() -> Option<String> {
     let repository = env!("BRAND_APP_RELEASES");
-    (!repository.is_empty())
-        .then(|| format!("https://github.com/{repository}/releases/latest/download"))
+    (!repository.is_empty()).then(|| format!("https://github.com/{repository}/releases"))
 }
 
 async fn public_file(base: &str, name: &str, seconds: u64) -> Result<Option<reqwest::Response>> {
@@ -226,14 +225,17 @@ pub(crate) async fn public_release(base: &str, mac: bool) -> Result<serde_json::
     } else {
         "release.json"
     };
-    match public_file(base, name, 30).await? {
+    match public_file(&format!("{base}/latest/download"), name, 30).await? {
         Some(response) => Ok(response.json().await.map_err(|e| e.without_url())?),
         None => Ok(serde_json::Value::Null),
     }
 }
 
+/// Takes the package of the release the app has read about. The newest one may
+/// have changed since, and its package would not match the SHA-256 the app holds.
 pub(crate) async fn public_download(
     base: &str,
+    version: &str,
     mac: bool,
     path: &str,
     progress: impl Fn(i64, Option<i64>) -> Result<()>,
@@ -243,7 +245,12 @@ pub(crate) async fn public_download(
     } else {
         "modori.apk"
     };
-    let response = public_file(base, name, 600)
+    // The release script names every tag after its version.
+    ensure!(
+        !version.is_empty() && version.split('.').all(|n| n.parse::<u32>().is_ok()),
+        "버전 정보가 올바르지 않아요."
+    );
+    let response = public_file(&format!("{base}/download/v{version}"), name, 600)
         .await?
         .ok_or_else(|| anyhow::anyhow!("설치 파일이 아직 없어요."))?;
     save(response, path, progress).await
@@ -251,11 +258,12 @@ pub(crate) async fn public_download(
 
 pub(crate) async fn download(
     h: &Transport,
+    version: &str,
     path: &str,
     progress: impl Fn(i64, Option<i64>) -> Result<()>,
 ) -> Result<()> {
     if let Some(base) = public_releases() {
-        return public_download(&base, h.mac, path, progress).await;
+        return public_download(&base, version, h.mac, path, progress).await;
     }
     let url = h.url(&["app", if h.mac { "macos" } else { "apk" }])?;
     let response = h

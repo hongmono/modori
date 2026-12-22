@@ -59,8 +59,8 @@ abstract interface class UpdatesApi {
   /// Null when nothing has been published yet.
   Future<AppRelease?> latestRelease();
 
-  /// Writes the latest platform archive to [to], reporting bytes received and the expected total.
-  Future<void> downloadRelease(File to, void Function(int received, int? total) onProgress);
+  /// Writes the platform archive of [release] to [to], reporting bytes received and the expected total.
+  Future<void> downloadRelease(AppRelease release, File to, void Function(int received, int? total) onProgress);
 }
 
 /// An AI program on the hub's computer. [signedIn] is null when it cannot be told.

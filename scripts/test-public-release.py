@@ -294,7 +294,7 @@ os.execv("/usr/bin/curl", ["curl", "--noproxy", "*", *args])
     def apps(repo, code=7):
         subprocess.run(["cargo", "test", "--offline", "--locked", "-q", "-p", "modori-core", "public_builds_update_from_a_served_release", "--", "--ignored"],
                        cwd=REPO, check=True, stdout=subprocess.DEVNULL,
-                       env={**os.environ, "MODORI_TEST_RELEASES": f"{github.base}/{repo}/releases/latest/download", "MODORI_TEST_CODE": str(code)})
+                       env={**os.environ, "MODORI_TEST_RELEASES": f"{github.base}/{repo}/releases", "MODORI_TEST_CODE": str(code)})
     apps(NEW)
     apps(MOVED)
     print("The Android and Mac update files matched their checksums")

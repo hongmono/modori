@@ -119,6 +119,7 @@ abstract class RustLibApi extends BaseApi {
 
   Stream<(int, int?)> crateApiHubDownload({
     required Hub that,
+    required String version,
     required String path,
   });
 
@@ -702,6 +703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Stream<(int, int?)> crateApiHubDownload({
     required Hub that,
+    required String version,
     required String path,
   }) {
     final sink = RustStreamSink<(int, int?)>();
@@ -714,6 +716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
               that,
               serializer,
             );
+            sse_encode_String(version, serializer);
             sse_encode_String(path, serializer);
             sse_encode_StreamSink_record_casted_primitive_i_64_opt_casted_primitive_i_64_Sse(
               sink,
@@ -731,7 +734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             decodeErrorData: sse_decode_AnyhowException,
           ),
           constMeta: kCrateApiHubDownloadConstMeta,
-          argValues: [that, path, sink],
+          argValues: [that, version, path, sink],
           apiImpl: this,
         ),
       ),
@@ -741,7 +744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiHubDownloadConstMeta => const TaskConstMeta(
     debugName: "Hub_download",
-    argNames: ["that", "path", "sink"],
+    argNames: ["that", "version", "path", "sink"],
   );
 
   @override
@@ -3302,8 +3305,15 @@ class HubImpl extends RustOpaque implements Hub {
         deleted: deleted,
       );
 
-  Stream<(int, int?)> download({required String path}) =>
-      RustLib.instance.api.crateApiHubDownload(that: this, path: path);
+  /// `version` is the one [Resource::Latest] told. A hub has only one package and ignores it.
+  Stream<(int, int?)> download({
+    required String version,
+    required String path,
+  }) => RustLib.instance.api.crateApiHubDownload(
+    that: this,
+    version: version,
+    path: path,
+  );
 
   Future<String> fetch({required Resource resource}) =>
       RustLib.instance.api.crateApiHubFetch(that: this, resource: resource);

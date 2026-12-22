@@ -59,7 +59,7 @@ class FixtureHub implements HubRepository, ScreenEvents {
   Future<AppRelease?> latestRelease() async => release;
 
   @override
-  Future<void> downloadRelease(File to, void Function(int received, int? total) onProgress) async {
+  Future<void> downloadRelease(AppRelease release, File to, void Function(int received, int? total) onProgress) async {
     await to.writeAsBytes(apk);
     onProgress(apk.length, apk.length);
   }

@@ -198,18 +198,34 @@ class UpdateController extends Notifier<UpdateState> {
     }
   }
 
+  /// Reads the newest release again first: the app may have been open since an
+  /// older one, or a try with what it knew may have failed.
   Future<void> downloadUpdate() async {
     final api = app.repository;
     final i = app.installer;
     final s = state;
-    final release = switch (s) {
+    final known = switch (s) {
       UpdateAvailable(:final release) => release,
       UpdateFailed(:final release?) => release,
       _ => null,
     };
-    if (i == null || release == null) return;
-    if (ref.mounted && api == app.repository) state = UpdateDownloading(release, 0);
+    if (i == null || known == null) return;
+    if (ref.mounted && api == app.repository) state = UpdateDownloading(known, 0);
 
+    var release = known;
+    try {
+      final latest = await api.latestRelease();
+      final mine = await i.versionCode();
+      if (!ref.mounted || api != app.repository) return;
+      if (latest == null || latest.versionCode <= mine) {
+        state = const UpToDate();
+        return;
+      }
+      state = UpdateDownloading(release = latest, 0);
+    } catch (_) {
+      // The release known so far keeps its own address.
+      if (!ref.mounted || api != app.repository) return;
+    }
     try {
       final file = await fetchVerified(api, release, await i.cacheDir(), (p) {
         if (ref.mounted && api == app.repository) state = UpdateDownloading(release, p.clamp(0, 1));
