@@ -568,4 +568,58 @@ mod programs {
         .await
         .unwrap();
     }
+
+    /// The app gives up on a request after 8 seconds.
+    async fn work_list(program: &str) -> (Duration, String) {
+        let (_tmp, st) = fixture();
+        guard(&st);
+        put(&st, "programs/tasks/main.sh", program);
+        add(
+            &st,
+            "tasks",
+            json!({"name":"작업","program":{"run":["sh","main.sh"],"deliver":"none","live":"tasks"}}),
+        );
+        put(
+            &st,
+            "data/tasks.json",
+            r#"{"tasks":[],"sessions":[{"id":"a-1","title":"있던 일","updatedAt":null}]}"#,
+        );
+        fs::File::options()
+            .write(true)
+            .open(data::file(&st.c, "tasks"))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(300))
+            .unwrap();
+        let h = hub(st);
+        super::super::super::programs::start(h.clone());
+        until(&h, "running", |st| {
+            items(&st.program_list().unwrap()["items"])
+                .iter()
+                .any(|r| r["running"] == true)
+        })
+        .await;
+        let start = std::time::Instant::now();
+        let (code, rows) = req(&h, "sessions", USER, true, None).await;
+        assert_eq!(code, 200);
+        (start.elapsed(), rows.to_string())
+    }
+    #[tokio::test]
+    async fn the_work_list_does_not_wait_long_for_a_program_that_writes_nothing() {
+        let (took, rows) = work_list("exec sleep 60\n").await;
+        assert!(rows.contains("있던 일"), "{rows}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
+    #[tokio::test]
+    async fn the_work_list_takes_what_a_program_writes_when_it_is_looked_at() {
+        let (took, rows) = work_list(
+            r#"while read -r line; do
+  echo '{"tasks":[],"sessions":[{"id":"a-1","title":"새로 쓴 일","updatedAt":null}]}' > "$MODORI_DATA/new"
+  mv "$MODORI_DATA/new" "$MODORI_DATA/tasks.json"
+done
+"#,
+        )
+        .await;
+        assert!(rows.contains("새로 쓴 일"), "{rows}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
 }

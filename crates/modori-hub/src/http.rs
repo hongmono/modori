@@ -685,8 +685,11 @@ async fn with_push(h: &Hub, info: &mut V) {
         info["phoneAlerts"] = state;
     }
 }
+/// How long a request waits for that. The app gives up after 8 seconds.
+const LIVE_WAIT: Duration = Duration::from_secs(3);
 /// Some when files fill the tasks screen. A program that declares `live` gets a
-/// moment to write what is going on right now, and false means that it did not.
+/// moment to write what is going on right now, and false means that the file is
+/// more than a minute old. A program may also leave an unchanged file alone.
 async fn fresh_tasks(h: &Hub) -> Result<Option<bool>> {
     let (own, live) = h
         .run(|st| {
@@ -703,11 +706,9 @@ async fn fresh_tasks(h: &Hub) -> Result<Option<bool>> {
                 .and_then(|t| t.elapsed().ok())
                 .is_some_and(|age| age > Duration::from_millis(limit))
         };
-        // Nobody has looked for a while: other computers may take a moment.
-        let mut left = if old(60_000) { 100 } else { 25 };
-        while old(3000) && left > 0 {
+        let until = tokio::time::Instant::now() + LIVE_WAIT;
+        while old(3000) && tokio::time::Instant::now() < until {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            left -= 1;
         }
         // Each row says itself when it was last checked.
         return Ok(Some(!old(60_000)));
