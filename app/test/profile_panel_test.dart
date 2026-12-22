@@ -6,6 +6,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart' show messageGap, replyGap;
 import 'package:modori/features/chat/presentation/character.dart';
+import 'package:modori/features/chat/presentation/chat.dart' show Composer;
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
@@ -27,7 +28,7 @@ class _WorkHub extends ChatHub implements SessionApi {
     reads++;
     return (
       rows: [
-        for (var i = 1; i <= 4; i++) sample('run$i', SessionState.working, minutes: i * 10),
+        for (var i = 1; i <= 6; i++) sample('run$i', SessionState.working, minutes: i * 10),
         sample('ask', SessionState.needsInput),
       ],
       disconnected: <String>{},
@@ -148,7 +149,7 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  testWidgets('the Mac panel shows current work, pushes the chat and remembers its choice', (t) async {
+  testWidgets('the Mac panel leaves current work above the composer, pushes the chat and remembers its choice', (t) async {
     final hub = _WorkHub()
       ..fillChat(30)
       ..work('앱 화면 확인 중');
@@ -156,13 +157,25 @@ void main() {
     expect(panel, findsOneWidget);
     expect(t.getSize(header).width, 132);
     expect(t.getRect(header).center.dx, closeTo(t.getRect(panel).center.dx, .5));
-    expect(find.descendant(of: panel, matching: find.text('앱 화면 확인 중')), findsOneWidget);
-    expect(t.getRect(find.byKey(const ValueKey('progress-pill'))).center.dx, closeTo(t.getRect(panel).center.dx, 1));
+    expect(find.descendant(of: panel, matching: find.byType(ProgressCapsule)), findsNothing);
+    // Said above the composer and, among the rest, below the face.
+    expect(find.text('앱 화면 확인 중'), findsNWidgets(2));
+    expect(find.descendant(of: panel, matching: find.byKey(const ValueKey('assistant-now'))), findsOneWidget);
+    final pill = t.getRect(find.byKey(const ValueKey('progress-pill')));
+    final composer = t.getRect(find.byType(Composer));
+    expect(composer.top - pill.bottom, inInclusiveRange(0, 16));
+    expect(pill.left, inInclusiveRange(composer.left, composer.left + 60));
     expect(inChat, findsNothing);
     // Full width conversation beside the panel.
     expect(t.getSize(find.byKey(const ValueKey('mac-workspace'))).width, greaterThanOrEqualTo(760));
-    // The handed-over work has a panel of its own; this one only says what the assistant does.
-    expect(find.descendant(of: panel, matching: find.byType(TaskPanelRow)), findsNothing);
+    // The handed-over work stands below the face, clear of it.
+    final work = find.descendant(of: panel, matching: find.byType(TaskPanelRow));
+    // With more than a few running the rest waits behind a button, so the day stays in sight.
+    expect(work, findsNWidgets(4));
+    await t.tap(find.text('3개 더 보기'));
+    await t.pumpAndSettle();
+    expect(work, findsNWidgets(7));
+    expect(t.getRect(work.first).top, greaterThan(t.getRect(header).bottom));
     expect(tasksPanel, findsNothing);
     expect(tasksButton, findsOneWidget);
 
@@ -198,7 +211,8 @@ void main() {
     expect(app.prefs.getBool('profilePanel'), isFalse);
     expect(t.getSize(header).width, 76);
     expect(t.getRect(header).center.dx, closeTo(t.getRect(find.byKey(const ValueKey('mac-workspace'))).center.dx, .5));
-    expect(inChat, findsOneWidget);
+    expect(inChat, findsNothing);
+    expect(find.byKey(const ValueKey('progress-pill')), findsOneWidget);
 
     await t.tap(toggle);
     await t.pump();
@@ -220,24 +234,32 @@ void main() {
     expect(panel, findsOneWidget);
     expect(app.settings.sidebarOpen, isTrue);
 
-    // One panel at a time: the work's button puts the assistant's panel away, and back.
+    // There is one panel: the work's button and the panel's own do the same.
     await t.tap(tasksButton);
     await t.pumpAndSettle();
     expect(panel, findsNothing);
-    expect(tasksPanel, findsOneWidget);
+    expect(tasksPanel, findsNothing);
     expect(app.prefs.getBool('profilePanel'), isFalse);
-    expect(find.descendant(of: tasksPanel, matching: find.byType(TaskPanelRow)), findsNWidgets(5));
-    await t.tap(toggle);
+    await t.tap(tasksButton);
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+
+    // Without the room for the face the work has the panel, and it stays open as the window grows.
+    setSize(t, const Size(1200, 800));
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(tasksPanel, findsNothing);
+    await t.tap(tasksButton);
+    await t.pumpAndSettle();
+    expect(tasksPanel, findsOneWidget);
+    setSize(t, const Size(1280, 800));
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);
     expect(tasksPanel, findsNothing);
-    expect(app.prefs.getBool('tasksPanel'), isFalse);
 
-    await t.tap(tasksButton);
+    await t.tap(find.descendant(of: panel, matching: find.text('테스트 ask')));
     await t.pumpAndSettle();
-    await t.tap(find.descendant(of: tasksPanel, matching: find.text('테스트 ask')));
-    await t.pumpAndSettle();
-    await t.tap(find.descendant(of: tasksPanel, matching: find.text('자세히')));
+    await t.tap(find.descendant(of: panel, matching: find.text('자세히')));
     await t.pumpAndSettle();
     expect(app.tab, AppTab.tasks);
     expect(app.workState.selectedTaskId, 'ask');
@@ -273,7 +295,7 @@ void main() {
     expect(header, findsOneWidget);
   }, variant: mac);
 
-  testWidgets('a reply after hidden work arrives without a capsule to morph from', (t) async {
+  testWidgets('a reply beside the panel grows out of the capsule and older messages settle upwards', (t) async {
     final hub = _WorkHub()
       ..fillChat(3)
       ..work('앱 화면 확인 중');
@@ -286,8 +308,11 @@ void main() {
       ..work(null)
       ..contract['rooms'].firstWhere((r) => r['id'] == 'chat')['version'] = 'answered';
     await app.chat.syncChat();
+    final start = t.getTopLeft(old).dy;
+    await t.pump(const Duration(milliseconds: 16));
+    // The capsule's row closes as the reply takes its place, as in a narrow window.
     var y = t.getTopLeft(old).dy;
-    final start = y;
+    expect(y - start, inInclusiveRange(0, 8));
     for (var i = 0; i < 40; i++) {
       await t.pump(const Duration(milliseconds: 16));
       final next = t.getTopLeft(old).dy;
@@ -298,7 +323,7 @@ void main() {
     }
     await t.pumpAndSettle();
     expect(tile, findsOneWidget);
-    expect(start - t.getTopLeft(old).dy, greaterThan(20));
+    expect(t.getTopLeft(old).dy, lessThan(start));
     expect(find.byKey(const ValueKey('progress-pill')), findsNothing);
   }, variant: mac);
 

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:modori/features/chat/presentation/assistant_face.dart';
@@ -179,10 +180,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     _shownCapsule = _capsule;
   }
 
-  // The Mac panel already shows what the assistant is doing in this room.
-  String? get _capsule => _inPanel ? null : _status;
+  // Stays above the composer, also while older messages are read.
+  String? get _capsule => _status;
   String? _shownCapsule;
-  bool _inPanel = false;
 
   void _readArrivals(AppState s) {
     if (s.chat.loadingRoom) {
@@ -211,9 +211,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         _follow();
       }
     }
-    if (!_away || s.chat.alerts) {
-      _status = status;
-    }
+    _status = status;
     if (_outgoing case final draft?) {
       // chat.updated can supersede the POST refresh before its page arrives.
       // Keep the local tile until the echo, explicit failure, or a room change.
@@ -236,7 +234,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final replies = fresh.reversed.where((m) => !m.mine);
     // Both morphs share the clock. A fast reply can use its normal entrance
     // without restarting an outgoing paragraph mid-flight.
-    final morph = !_inPanel && _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
+    final morph = _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
     final from = morph ? bubbleBounds(_surface, _pill) : null;
     final now = WidgetsBinding.instance.currentFrameTimeStamp;
     for (final m in replies) {
@@ -484,7 +482,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final visible = TickerMode.valuesOf(context).enabled;
     final home = _home;
     final face = _face = FaceScope.maybeOf(context);
-    _inPanel = home && face?.panel == true;
     if (visible) _arrivals(s);
     final thread = s.chat.room?.forum != null;
     final onMenu = widget.onBoard ?? (thread ? s.chat.backToParent : widget.onMenu);
@@ -667,8 +664,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       notice = '새 메시지 $_pending개';
     } else if (_reading != null && _reading!.firstOrNull?.text != _edge?.text) {
       notice = '메시지 수정됨';
-    } else if (_away && !_alertsList && s.chat.room?.status != null && _status != s.chat.room?.status) {
-      notice = '답변 준비 중';
     }
     final showJump = _showArrow || notice != null;
     final topInset = _topInset = inset();
@@ -853,7 +848,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     // The flight aims at the layout without them, so sending clears them at once.
     final launching = s.chat.sending || _flight?.mine == true;
     // Reserve room for the fixed controls and the newest message even above a landscape IME.
-    final space = height - trayHeight - quoteHeight - (cramped ? 106 : 174);
+    final working = !s.chat.alerts && s.chat.conversations != null;
+    final capsuleHeight = working && _capsule != null
+        ? math.max(MediaQuery.textScalerOf(context).scale(18) + progressInsets.vertical, compact ? 0.0 : 30.0) + 10
+        : 0.0;
+    final space = height - trayHeight - quoteHeight - capsuleHeight - (cramped ? 106 : 174);
     final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
     return Stack(
       clipBehavior: Clip.none,
@@ -948,6 +947,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                   _ => null,
                 },
               ),
+              if (working)
+                Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: edge),
+                      child: _flight?.mine == false && _status == null
+                          ? const SizedBox(width: double.infinity)
+                          : ProgressCapsule(_capsule, anchor: _pill, character: s.chat.roomId == 'chat' && !compact),
+                    ),
+                  ),
+                ),
               if (!s.chat.alerts)
                 Center(
                   child: ConstrainedBox(
@@ -1084,15 +1096,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       addMessage(messages[i], beforeReply: !s.chat.alerts && i > 0 && !messages[i].mine && !messages[i - 1].mine);
     }
     if (_outgoing case final pending?) addMessage(pending, pending: true);
-    // Keep a stable last child for the exit animation, even after the reply arrives.
-    if (!s.chat.alerts && !s.chat.readOnly && s.chat.conversations != null) {
-      out.add((
-        'progress',
-        _flight?.mine == false && _status == null
-            ? const SizedBox.shrink()
-            : ProgressCapsule(_capsule, anchor: _pill, character: s.chat.roomId == 'chat' && !_away),
-      ));
-    }
     if (s.chat.chatError != null) out.add(('chat-error', _Bubble(mine: false, text: s.chat.chatError!)));
     if (s.error != null) out.add(('error', _Bubble(mine: false, text: s.error!)));
     return out;

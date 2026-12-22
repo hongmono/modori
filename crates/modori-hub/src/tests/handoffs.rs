@@ -96,7 +96,7 @@ fn the_old_file_is_still_read_and_names_no_tool() {
 }
 
 #[test]
-fn an_answer_that_is_needed_lights_the_dot_and_is_told_once() {
+fn work_that_needs_the_owner_lights_the_dot_and_never_enters_the_conversation() {
     let (_tmp, mut st) = ready();
     let work = |state: &str, at: i64| json!([{"id":"s1","title":"문서 정리","state":state,"progress":"제목을 골라 주세요","source":"tool","updatedAt":ago(at)}]);
     // What was there before the hub knew the list is not news.
@@ -107,7 +107,7 @@ fn an_answer_that_is_needed_lights_the_dot_and_is_told_once() {
     st.refresh().unwrap();
     assert!(told(&st).is_empty());
     read(&st, work("working", 0));
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     assert_eq!(dot(&mut st), 0);
 
     // The assistant is in the middle of a turn. Its own line stays.
@@ -115,43 +115,37 @@ fn an_answer_that_is_needed_lights_the_dot_and_is_told_once() {
         .unwrap();
     st.received_chat(1).unwrap();
     read(&st, work("needs_input", 0));
-    assert!(st.refresh().unwrap());
+    st.refresh().unwrap();
     assert_eq!(dot(&mut st), 1);
-    assert_eq!(
-        told(&st)[0],
-        "답이 필요한 일이 있어요 · 문서 정리 (tool)\n제목을 골라 주세요"
-    );
+    assert_eq!(told(&st), ["요약해 줘"]);
     let chat = st.rooms().unwrap().remove(0);
     assert_eq!(chat["status"], "읽었어요, 생각 중…");
     let phone = st.deliveries(false, Some(0), true).unwrap();
-    let last = items(&phone["events"]).last().unwrap().clone();
-    assert!(s(&last["preview"]).starts_with("답이 필요한 일이 있어요"));
+    assert!(items(&phone["events"]).is_empty());
 
-    // Neither another round, a restart, a broken file nor a missed read tells it again.
-    let count = told(&st).len();
-    assert!(!st.refresh().unwrap());
+    // Neither another round, a restart, a broken file nor a missed read says anything.
+    st.refresh().unwrap();
     let c = st.c.clone();
     drop(st);
     let mut st = Store::open(c).unwrap();
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     fs::write(st.c.workspace().join("data/tasks.json"), "{").unwrap();
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     read(&st, json!([]));
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     read(&st, work("needs_input", 0));
-    assert!(!st.refresh().unwrap());
-    assert_eq!(told(&st).len(), count);
+    st.refresh().unwrap();
 
-    // Done is told by the assistant. Stopped is told here, and leaves the dot after a day.
+    // Done is told by the assistant. Stopped leaves the dot after a day.
     read(&st, work("done", 0));
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     assert_eq!(dot(&mut st), 0);
     read(&st, work("stopped", 0));
-    assert!(st.refresh().unwrap());
-    assert!(told(&st)[0].starts_with("맡긴 일이 멈췄어요 · 문서 정리"));
+    st.refresh().unwrap();
     assert_eq!(dot(&mut st), 1);
     read(&st, work("stopped", 1500));
     assert_eq!(dot(&mut st), 0);
+    assert_eq!(told(&st), ["요약해 줘"]);
 }
 
 #[test]
@@ -168,7 +162,7 @@ fn nothing_is_told_while_the_list_is_off() {
         &st,
         json!([{"id":"s1","title":"문서","state":"needs_input"}]),
     );
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
     assert!(told(&st).is_empty());
 }
 
@@ -328,7 +322,7 @@ fn a_turn_of_the_assistant_is_a_row_of_its_own() {
     st.command(true, "chat", "send", &json!({"text":"정리했어요"}), vec![])
         .unwrap();
     assert!(rows(&mut st).is_empty());
-    assert!(!st.refresh().unwrap());
+    st.refresh().unwrap();
 }
 
 /// The program is gone: the list is still served, and the character knows nothing.

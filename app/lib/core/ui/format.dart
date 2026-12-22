@@ -40,6 +40,17 @@ String kstTime(DateTime t) {
   return '${k.hour < 12 ? '오전' : '오후'} $h:${_two(k.minute)}';
 }
 
+/// A day at or after today: "오늘", "내일", then the date.
+String kstDayAhead(DateTime t, DateTime now) {
+  final a = toKst(t), b = toKst(now);
+  final days = DateTime.utc(a.year, a.month, a.day).difference(DateTime.utc(b.year, b.month, b.day)).inDays;
+  return switch (days) {
+    <= 0 => '오늘',
+    1 => '내일',
+    _ => '${a.month}월 ${a.day}일',
+  };
+}
+
 String kstDay(DateTime t, DateTime now) {
   final a = toKst(t), b = toKst(now);
   final days = DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;

@@ -99,31 +99,28 @@ pub async fn serve(hub: Hub) -> Result<()> {
                 Ok(false) => (),
                 Err(_) => eprintln!("schedule check failed"),
             }
-            match h
-                .run(|st| {
-                    let mut told = false;
-                    if !st.c.dev {
-                        st.poll_files()?;
-                        st.poll_screens()?;
-                        st.widget_expire()?;
-                        st.tick()?
-                    }
-                    if st.plugin.is_some()
-                        || !st.c.dev && data::file(&st.c, "tasks").is_file()
-                        || st.lists_work()
-                    {
-                        told = st.refresh()?
-                    }
-                    if !st.c.dev {
-                        st.widget_signal()?
-                    }
-                    Ok(told)
-                })
-                .await
+            if h.run(|st| {
+                if !st.c.dev {
+                    st.poll_files()?;
+                    st.poll_screens()?;
+                    st.widget_expire()?;
+                    st.tick()?
+                }
+                if st.plugin.is_some()
+                    || !st.c.dev && data::file(&st.c, "tasks").is_file()
+                    || st.lists_work()
+                {
+                    st.refresh()?
+                }
+                if !st.c.dev {
+                    st.widget_signal()?
+                }
+                Ok(())
+            })
+            .await
+            .is_err()
             {
-                Ok(true) => h.notify(),
-                Ok(false) => (),
-                Err(_) => eprintln!("extension refresh failed"),
+                eprintln!("extension refresh failed")
             }
             // A file someone has just finished writing does not wait for the next round.
             let next = tokio::time::Instant::now() + delay;
@@ -421,6 +418,11 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
             }
             ["engines"] if !engine && !c.dev => {
                 return Ok(Json(engine::choices(c).await).into_response());
+            }
+            ["machine"] if !engine && !c.dev => {
+                let folder = c.dir.clone();
+                let state = tokio::task::spawn_blocking(move || machine::status(&folder)).await??;
+                return Ok(Json(state).into_response());
             }
             // An engine of the hub is described by the hub. The local provider
             // describes only an assistant outside it.

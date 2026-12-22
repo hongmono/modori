@@ -122,7 +122,7 @@ void main() {
   testWidgets('Mac settings and quick switcher keep the conversation draft intact', (tester) async {
     final state = await pumpApp(tester, const Size(900, 660), hub: ChatHub()..fillChat(2));
     await tester.enterText(draft, '보관할 내용');
-    await tester.tap(find.text('설정'));
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings')));
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(370, 420);
     await tester.pumpAndSettle();

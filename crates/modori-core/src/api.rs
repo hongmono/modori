@@ -49,6 +49,8 @@ pub enum Resource {
     Schedules,
     Usage,
     Latest,
+    Today,
+    Machine,
 }
 pub struct Upload {
     pub name: String,
@@ -111,6 +113,8 @@ impl Hub {
             Schedules => "schedules",
             Usage => "usage",
             Latest => "app",
+            Today => "today",
+            Machine => "machine",
         };
         let mut url = h.url(&[path])?;
         if matches!(resource, Latest) {
@@ -132,7 +136,7 @@ impl Hub {
                     200,
                     matches!(
                         resource,
-                        Latest | Profile | Capabilities | Commands | Engines
+                        Latest | Profile | Capabilities | Commands | Engines | Today | Machine
                     ),
                 )
                 .await?
@@ -142,7 +146,7 @@ impl Hub {
             return Ok("null".into());
         }
         match resource {
-            Commands | Engine | Engines | Watchers => Ok(data.to_string()),
+            Commands | Engine | Engines | Watchers | Today | Machine => Ok(data.to_string()),
             Health => Ok((data["ok"] == true).to_string()),
             Profile => model::<wire::AssistantProfile>(data),
             Capabilities => {

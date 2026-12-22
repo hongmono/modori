@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/features/chat/presentation/chat.dart' show Composer;
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -201,7 +202,10 @@ void main() {
       await state.chat.syncChat();
       await tester.pumpAndSettle();
       expect(tester.getRect(anchor), before);
-      expect(find.text('답변 준비 중'), findsOneWidget);
+      // What the assistant is doing stays in sight above the composer.
+      final pill = tester.getRect(find.byKey(const ValueKey('progress-pill')));
+      expect(find.text('확인 중').hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.byType(Composer)).top - pill.bottom, inInclusiveRange(0, 16));
       hub.chat.addAll({'typing': false, 'status': null});
       hub.contract['pages']['chat']['messages'].first['text'] = '실시간 변경 ' * 200;
       await state.chat.syncChat(force: true);

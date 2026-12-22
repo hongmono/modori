@@ -2762,6 +2762,8 @@ impl SseDecode for crate::api::Resource {
             13 => crate::api::Resource::Schedules,
             14 => crate::api::Resource::Usage,
             15 => crate::api::Resource::Latest,
+            16 => crate::api::Resource::Today,
+            17 => crate::api::Resource::Machine,
             _ => unreachable!("Invalid variant for Resource: {}", inner),
         };
     }
@@ -2973,6 +2975,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::Resource {
             Self::Schedules => 13.into_dart(),
             Self::Usage => 14.into_dart(),
             Self::Latest => 15.into_dart(),
+            Self::Today => 16.into_dart(),
+            Self::Machine => 17.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -3277,6 +3281,8 @@ impl SseEncode for crate::api::Resource {
                 crate::api::Resource::Schedules => 13,
                 crate::api::Resource::Usage => 14,
                 crate::api::Resource::Latest => 15,
+                crate::api::Resource::Today => 16,
+                crate::api::Resource::Machine => 17,
                 _ => {
                     unimplemented!("");
                 }

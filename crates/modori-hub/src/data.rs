@@ -1,5 +1,6 @@
 //! Values the assistant and its programs keep in the working folder.
-//! `data/tasks.json`, `data/handoffs.json` and `data/usage.json` fill the app's own screens.
+//! `data/tasks.json`, `data/handoffs.json`, `data/usage.json` and `data/today.json`
+//! fill the app's own screens.
 //! `data/schedules.json` and `data/commands.json` add rows to lists that the hub
 //! also fills itself.
 use super::*;
@@ -290,9 +291,87 @@ fn commands_from(doc: &V) -> Result<Vec<V>, String> {
     }
     Ok(list.iter().take(500).cloned().collect())
 }
+/// What the owner's day holds and what they may have missed. Only the assistant
+/// can judge what is worth a line here, so the hub adds nothing of its own.
+fn today_from(doc: &V, now: i64) -> Result<V, String> {
+    const HOUR: i64 = 3_600_000;
+    let time = |v: &V| {
+        chrono::DateTime::parse_from_rfc3339(s(v))
+            .ok()
+            .map(|t| t.timestamp_millis())
+    };
+    let list = |key: &str| match &doc[key] {
+        V::Null => Ok(&[][..]),
+        V::Array(a) => Ok(&a[..]),
+        _ => Err(format!("`{key}`는 배열이어야 함")),
+    };
+    let word = |v: &V, max: usize| {
+        let text = s(v).split_whitespace().collect::<Vec<_>>().join(" ");
+        (!text.is_empty()).then(|| text.chars().take(max).collect::<String>())
+    };
+    let link = |v: &V| {
+        Some(s(v))
+            .filter(|l| l.starts_with("https://"))
+            .map(String::from)
+    };
+    let mut events = vec![];
+    for (i, e) in list("events")?.iter().take(100).enumerate() {
+        let (Some(title), Some(at)) = (word(&e["title"], 120), time(&e["at"])) else {
+            return Err(format!("events[{i}]: title과 시간대가 있는 at이 필요"));
+        };
+        let whole = flag(&e["allDay"]);
+        // One without an end counts as an hour, or as its day.
+        let end = time(&e["end"])
+            .filter(|end| *end > at)
+            .unwrap_or(at + if whole { 24 * HOUR } else { HOUR });
+        if end <= now {
+            continue;
+        }
+        events.push((
+            at,
+            json!({"title":title,"at":date(&e["at"]),"end":date(&e["end"]),"allDay":whole,
+                "place":word(&e["place"],80),"link":link(&e["link"])}),
+        ));
+    }
+    let mut notices = vec![];
+    for (i, m) in list("notices")?.iter().take(100).enumerate() {
+        let (Some(title), Some(source), Some(at)) = (
+            word(&m["title"], 120),
+            word(&m["source"], 40),
+            time(&m["at"]),
+        ) else {
+            return Err(format!(
+                "notices[{i}]: title, source와 시간대가 있는 at이 필요"
+            ));
+        };
+        if at < now - 48 * HOUR {
+            continue;
+        }
+        notices.push((
+            at,
+            json!({"title":title,"text":word(&m["text"],300),"source":source,"at":date(&m["at"]),"link":link(&m["link"])}),
+        ));
+    }
+    events.sort_by_key(|(at, _)| *at);
+    notices.sort_by_key(|(at, _)| -*at);
+    let take = |list: Vec<(i64, V)>| {
+        list.into_iter()
+            .take(10)
+            .map(|(_, v)| v)
+            .collect::<Vec<_>>()
+    };
+    Ok(json!({"events":take(events),"notices":take(notices)}))
+}
 pub(super) fn problems(c: &Config) -> Vec<String> {
     let mut out = vec![];
-    for name in ["tasks", "handoffs", "usage", "schedules", "commands"] {
+    for name in [
+        "tasks",
+        "handoffs",
+        "usage",
+        "today",
+        "schedules",
+        "commands",
+    ] {
         let why = match read(c, name) {
             None => continue,
             Some(Err(why)) => Some(why),
@@ -302,6 +381,7 @@ pub(super) fn problems(c: &Config) -> Vec<String> {
                 .and_then(|_| stale_minutes(&doc).map(drop))
                 .err(),
             Some(Ok(doc)) if name == "handoffs" => notes_from(&doc, &V::Null).err(),
+            Some(Ok(doc)) if name == "today" => today_from(&doc, 0).err(),
             Some(Ok(doc)) if name == "schedules" => schedules_from(&doc).err(),
             Some(Ok(doc)) if name == "commands" => commands_from(&doc).err(),
             Some(Ok(doc)) => usage_from(&doc, &V::Null).err(),
@@ -402,6 +482,12 @@ impl Store {
         match read(&self.c, "commands") {
             Some(Ok(doc)) => commands_from(&doc).unwrap_or_default(),
             _ => vec![],
+        }
+    }
+    pub(super) fn file_today(&self) -> V {
+        match read(&self.c, "today") {
+            Some(Ok(doc)) => today_from(&doc, ms()).unwrap_or_default(),
+            _ => V::Null,
         }
     }
     pub(super) fn file_usage(&self) -> Option<V> {

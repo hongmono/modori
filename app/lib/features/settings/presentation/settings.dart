@@ -29,7 +29,6 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/settings/presentation/quota_panel.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 
@@ -403,12 +402,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ],
         null,
       ),
-      if (context.assistant.supports('usage'))
-        (
-          '남은 사용량',
-          [(label: '남은 사용량 잔여량 크레딧 잔액 5시간 주간 Claude 클로드 Codex 코덱스 agy Gemini 제미나이', row: QuotaPanel(key: ValueKey(s.serverUrl)))],
-          null,
-        ),
       (
         '알림',
         [
@@ -633,7 +626,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     ];
 
     // Nothing else works before the address is there.
-    final order = [if (s.serverUrl.isEmpty) '허브 연결', '비서', '모양', '대화', '알림', '기능', '남은 사용량', '허브 연결', '앱 정보'];
+    final order = [if (s.serverUrl.isEmpty) '허브 연결', '비서', '모양', '대화', '알림', '기능', '허브 연결', '앱 정보'];
     groups.sort((a, b) => order.indexOf(a.$1).compareTo(order.indexOf(b.$1)));
     final q = _query.trim().toLowerCase();
     final shown = [

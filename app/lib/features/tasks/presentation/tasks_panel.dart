@@ -15,6 +15,7 @@ import 'package:modori/features/tasks/domain/tasks.dart';
 import 'package:modori/features/tasks/presentation/session_row.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/task_look.dart';
+import 'package:modori/features/today/presentation/today_view.dart';
 
 /// The panel beside the conversation.
 const tasksPanelWidth = 352.0;
@@ -75,9 +76,13 @@ mixin _MinuteTicker<T extends StatefulWidget> on State<T> {
 }
 
 /// The work that was handed over, by state: what needs the owner, what runs, what ended.
-/// The same in the panel beside the conversation and in the phone's sheet.
+/// With it what the assistant does now, what is ahead today and what was missed.
+/// The same in the panel beside the conversation, under the Mac's face and in the phone's sheet.
 class TasksPanel extends ConsumerStatefulWidget {
-  const TasksPanel({super.key, this.onClose, this.onOpen});
+  const TasksPanel({super.key, this.onClose, this.onOpen, this.underFace = false});
+
+  /// In the Mac's panel, right below the assistant's face.
+  final bool underFace;
 
   /// Shows a close button in the header.
   final VoidCallback? onClose;
@@ -91,7 +96,10 @@ class TasksPanel extends ConsumerStatefulWidget {
 
 class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
   String? _place, _expanded;
-  bool _showDone = false;
+  bool _showDone = false, _showAll = false;
+
+  /// Below the face there is less height, and the day has to stay in sight.
+  static const _fewRunning = 3;
 
   void _open(BoardItem item) => (widget.onOpen ?? readApp(context).work.openHandoff)(item);
 
@@ -114,6 +122,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
 
     Widget section(Lane lane, String label, Color color, List<BoardItem> items, {bool folds = false}) {
       final open = !folds || _showDone;
+      final cut = widget.underFace && lane == Lane.running && !_showAll && items.length > _fewRunning + 1;
       final head = Padding(
         padding: const EdgeInsets.fromLTRB(6, 14, 6, 6),
         child: Row(
@@ -163,7 +172,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final item in items)
+                      for (final item in cut ? items.take(_fewRunning) : items)
                         TaskPanelRow(
                           item,
                           key: ValueKey('tasks-row-${item.id}'),
@@ -171,6 +180,18 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
                           expanded: _expanded == item.id,
                           onTap: () => setState(() => _expanded = _expanded == item.id ? null : item.id),
                           onOpen: () => _open(item),
+                        ),
+                      if (cut)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 38),
+                            child: TextButton(
+                              key: const ValueKey('tasks-all'),
+                              onPressed: () => setState(() => _showAll = true),
+                              child: Text('${items.length - _fewRunning}개 더 보기'),
+                            ),
+                          ),
                         ),
                     ],
                   )
@@ -185,6 +206,11 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
       key: const ValueKey('tasks-panel-body'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.underFace)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 18),
+            child: AssistantNow(centered: true),
+          ),
         Padding(
           padding: EdgeInsets.fromLTRB(18, isMac ? 12 : 14, widget.onClose == null ? 18 : 8, 4),
           child: Row(
@@ -200,6 +226,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
             ],
           ),
         ),
+        if (!widget.underFace) const Padding(padding: EdgeInsets.fromLTRB(18, 2, 18, 6), child: AssistantNow()),
         if (places.isNotEmpty)
           SizedBox(
             height: 44,
@@ -218,7 +245,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
           ),
         Expanded(
           child: ScrollEdge(
-            color: p.sidebar,
+            color: widget.underFace ? p.background : p.sidebar,
             child: ListView(
               primary: false,
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
@@ -231,6 +258,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
                     padding: const EdgeInsets.fromLTRB(8, 18, 8, 0),
                     child: Text('지금은 없어요', style: t.bodyMedium!.copyWith(color: p.textMuted)),
                   ),
+                const TodaySections(),
               ],
             ),
           ),
@@ -416,8 +444,9 @@ class _Details extends StatelessWidget {
     final running = item.lane == Lane.running;
     final link = item.link;
     final where = workPlace(item);
-    return Padding(
+    return Container(
       key: ValueKey('tasks-details-${item.id}'),
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(50, 0, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -640,8 +669,11 @@ class TasksSurface extends StatelessWidget {
 
 /// Puts [TasksPanel] beside the conversation. It comes and goes with its button.
 class TasksDock extends StatefulWidget {
-  const TasksDock({super.key, required this.open, required this.child});
+  const TasksDock({super.key, required this.open, bool? listed, required this.child}) : listed = listed ?? open;
   final bool open;
+
+  /// The work is listed beside the conversation, here or under the Mac's face.
+  final bool listed;
   final Widget child;
 
   @override
@@ -652,19 +684,19 @@ class _TasksDockState extends State<TasksDock> {
   @override
   void initState() {
     super.initState();
-    if (widget.open) _watch();
+    if (widget.listed) _watch();
   }
 
   @override
   void didUpdateWidget(TasksDock old) {
     super.didUpdateWidget(old);
-    if (widget.open != old.open) _watch();
+    if (widget.listed != old.listed) _watch();
   }
 
   @override
   void dispose() {
     final app = _app;
-    if (widget.open && app != null) WidgetsBinding.instance.addPostFrameCallback((_) => app.work.showPanel(false));
+    if (widget.listed && app != null) WidgetsBinding.instance.addPostFrameCallback((_) => app.work.showPanel(false));
     super.dispose();
   }
 
@@ -678,7 +710,7 @@ class _TasksDockState extends State<TasksDock> {
 
   // The work is read with every delivery while it is listed here.
   void _watch() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) readApp(context).work.showPanel(widget.open);
+    if (mounted) readApp(context).work.showPanel(widget.listed);
   });
 
   @override

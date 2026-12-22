@@ -9,10 +9,15 @@
 //! and never written. A choice takes effect with the next request: a CLI that
 //! stays running is started again, its conversation kept.
 //!
+//! The models on offer are always the engine's own list, asked from its CLI, so
+//! that a new model needs no new hub or app. The last list is kept in
+//! `engine-model-lists.json` for when the CLI cannot be asked.
+//!
 //! The app changes it with a message `/model VALUE` or `/thinking LEVEL`, the
 //! commands of the chip. The hub takes such a message itself and never passes it
 //! to the engine.
 use super::*;
+use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, process::Stdio, time::Instant};
 use tokio::{process::Command, time::timeout};
 
@@ -27,7 +32,7 @@ pub struct Choice {
 /// A model the engine offers. `value` is what `/model` takes. Each effort is
 /// a level and what is passed for it: the level itself, or for Antigravity the
 /// model of that level.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Model {
     pub value: String,
     pub label: String,
@@ -36,6 +41,7 @@ pub struct Model {
     pub default: Option<String>,
 }
 const FILE: &str = "engine-models.json";
+const LISTS: &str = "engine-model-lists.json";
 /// From least to most. Codex may offer more, in its own order.
 const LEVELS: [&str; 8] = [
     "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
@@ -44,7 +50,7 @@ const LEVELS: [&str; 8] = [
 /// adapter takes (pi-acp 0.0.36 has no "off").
 const THINKING: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// Claude Code's aliases for the latest model of each family, from its `--help`,
-/// offered until a conversation shows the models by name.
+/// offered only until its own list has been read once.
 const CLAUDE: [(&str, &str); 3] = [("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable")];
 const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -267,75 +273,166 @@ pub fn parse_table(out: &str, provider: &str) -> Vec<Model> {
         })
         .collect()
 }
-/// The models Claude Code offered when a conversation last opened, as its ACP
-/// adapter names them, such as `opus` named "Opus 5.6". Empty until then.
-static CLAUDE_OFFERED: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
-/// Keeps what Claude Code offers, from the configuration options of a new or loaded conversation.
-pub fn offered(program: &str, options: &[V]) {
-    if program != "claude" {
-        return;
-    }
-    let seen = claude_offered(options);
-    if !seen.is_empty()
-        && let Ok(mut offered) = CLAUDE_OFFERED.lock()
-    {
-        *offered = seen;
-    }
-}
-/// The models of the model option, without `default`, which follows the account.
-pub fn claude_offered(options: &[V]) -> Vec<(String, String)> {
-    options
-        .iter()
-        .filter(|o| o["category"] == "model" || o["id"] == "model")
-        .flat_map(|o| o["options"].as_array().cloned().unwrap_or_default())
-        .filter_map(|o| {
-            let value = o["value"]
-                .as_str()
-                .filter(|v| usable(v) && *v != "default")?;
-            let name = o["name"].as_str().filter(|n| usable(n)).unwrap_or(value);
-            Some((value.to_owned(), name.to_owned()))
-        })
-        .collect()
-}
-fn claude_models() -> Vec<Model> {
-    let offered = CLAUDE_OFFERED.lock().map(|o| o.clone()).unwrap_or_default();
-    claude_list(&offered)
-}
-/// Claude Code's own list when it has been seen, otherwise its aliases.
-pub fn claude_list(offered: &[(String, String)]) -> Vec<Model> {
-    let aliases: Vec<_> = CLAUDE
-        .iter()
-        .map(|(v, l)| (v.to_string(), l.to_string()))
-        .collect();
-    let pairs = if offered.is_empty() {
-        &aliases[..]
-    } else {
-        offered
+/// Claude Code's models and efforts from the configuration options of its ACP
+/// adapter, such as `opus` named "Opus 5.6". Without `default`, which follows
+/// the account.
+pub fn parse_claude(options: &[V]) -> Vec<Model> {
+    let of = |category: &str, id: &str| -> Vec<(String, String)> {
+        options
+            .iter()
+            .filter(|o| o["category"] == category || o["id"] == id)
+            .flat_map(|o| items(&o["options"]))
+            .filter_map(|o| {
+                let value = o["value"]
+                    .as_str()
+                    .filter(|v| usable(v) && *v != "default")?;
+                let name = o["name"].as_str().filter(|n| usable(n)).unwrap_or(value);
+                Some((value.to_owned(), name.to_owned()))
+            })
+            .collect()
     };
-    pairs
-        .iter()
-        .map(|(value, label)| Model {
-            value: value.clone(),
-            label: label.clone(),
-            efforts: CLAUDE_EFFORTS
-                .iter()
-                .map(|l| (l.to_string(), l.to_string()))
-                .collect(),
-            default: None,
-        })
+    let levels: Vec<_> = of("thought_level", "effort")
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    of("model", "model")
+        .into_iter()
+        .map(|(value, label)| claude(value, label, &levels))
         .collect()
+}
+fn claude(value: String, label: String, levels: &[String]) -> Model {
+    let efforts = if levels.is_empty() {
+        CLAUDE_EFFORTS.map(String::from).to_vec()
+    } else {
+        levels.to_vec()
+    };
+    Model {
+        value,
+        label,
+        efforts: efforts.into_iter().map(|l| (l.clone(), l)).collect(),
+        default: None,
+    }
+}
+/// Offered when the engine has never told its models.
+fn fallback(program: &str) -> Vec<Model> {
+    match program {
+        "claude" => CLAUDE
+            .iter()
+            .map(|(v, l)| claude(v.to_string(), l.to_string(), &[]))
+            .collect(),
+        _ => vec![],
+    }
+}
+/// Keeps what Claude Code offers in a conversation that has just opened.
+pub fn offered(c: &Config, program: &str, options: &[V]) {
+    if program == "claude" {
+        keep(c, "claude:", parse_claude(options));
+    }
 }
 
-type Cache = HashMap<String, (Instant, Vec<Model>)>;
+/// The last list of an engine, and when to ask for it again.
+struct Known {
+    list: Vec<Model>,
+    until: Instant,
+}
+/// By data folder and `program:provider`.
+type Cache = HashMap<(PathBuf, String), Known>;
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
 /// A list is asked for again after this long, or a minute after it failed.
 const KEEP: Duration = Duration::from_secs(600);
-#[cfg(test)]
-pub fn remember(key: &str, list: Vec<Model>) {
-    let mut cache = CACHE.lock().unwrap();
-    cache
+const RETRY: Duration = Duration::from_secs(60);
+/// Changes what is known of a list. The first use reads what an earlier hub kept.
+fn known<T>(c: &Config, key: &str, change: impl FnOnce(&mut Known) -> T) -> Option<T> {
+    let mut cache = CACHE.lock().ok()?;
+    let entry = cache
         .get_or_insert_default()
-        .insert(key.into(), (Instant::now(), list));
+        .entry((c.dir.clone(), key.to_owned()))
+        .or_insert_with(|| Known {
+            list: read_json(c.dir.join(LISTS))
+                .ok()
+                .and_then(|v| serde_json::from_value(v[key].clone()).ok())
+                .unwrap_or_default(),
+            until: Instant::now(),
+        });
+    Some(change(entry))
+}
+/// Keeps a list the engine gave. An empty one tells nothing.
+pub fn keep(c: &Config, key: &str, list: Vec<Model>) {
+    if list.is_empty() {
+        return;
+    }
+    let new = known(c, key, |k| {
+        k.until = Instant::now() + KEEP;
+        let new = k.list != list;
+        k.list = list.clone();
+        new
+    });
+    if new != Some(true) {
+        return;
+    }
+    let Ok(_lock) = SAVING.lock() else { return };
+    let mut all = read_json(c.dir.join(LISTS))
+        .ok()
+        .filter(V::is_object)
+        .unwrap_or_else(|| json!({}));
+    all[key] = json!(list);
+    let saved = serde_json::to_vec_pretty(&all)
+        .map_err(Into::into)
+        .and_then(|text| atomic(&c.dir.join(LISTS), &text));
+    if let Err(error) = saved {
+        eprintln!("cannot keep the models of {key} {error}");
+    }
+}
+/// Asks the engine for its models. When it cannot tell, the last list stays.
+async fn ask(c: &Config, program: &str, provider: &str) {
+    // Tests give the lists themselves and never start the CLIs of this computer.
+    if cfg!(test) {
+        return;
+    }
+    let list = match program {
+        "agy" => output("agy", &["models"]).await.map(|o| parse_agy(&o)),
+        "codex" => output("codex", &["debug", "models"])
+            .await
+            .map(|o| parse_codex(&o)),
+        "claude" => acp::options(c, "claude").await.map(|o| parse_claude(&o)),
+        "omo" | "pi" if !provider.is_empty() => output(program, &["--list-models"])
+            .await
+            .map(|o| parse_table(&o, provider)),
+        _ => None,
+    };
+    match list {
+        Some(list) if !list.is_empty() => keep(c, &format!("{program}:{provider}"), list),
+        _ => eprintln!("{program} did not tell its models"),
+    }
+}
+/// The models the engine offers. An old list is answered at once and asked for
+/// again meanwhile. An engine that never told any is waited for if `wait`.
+async fn list(c: &Config, program: &str, provider: &str, wait: bool) -> Vec<Model> {
+    let key = format!("{program}:{provider}");
+    let read = || known(c, &key, |k| (k.list.clone(), Instant::now() >= k.until));
+    let Some((mut list, due)) = read() else {
+        return fallback(program);
+    };
+    let retry = || known(c, &key, |k| k.until = Instant::now() + RETRY);
+    if due && list.is_empty() && fallback(program).is_empty() {
+        if wait {
+            ask(c, program, provider).await;
+            list = read().unwrap_or_default().0;
+            if list.is_empty() {
+                retry();
+            }
+        }
+    } else if due {
+        // The next question is due only when this one brings nothing.
+        retry();
+        let (c, program, provider) = (c.clone(), program.to_owned(), provider.to_owned());
+        tokio::spawn(async move { ask(&c, &program, &provider).await });
+    }
+    if list.is_empty() {
+        fallback(program)
+    } else {
+        list
+    }
 }
 async fn output(program: &str, args: &[&str]) -> Option<String> {
     let run = Command::new(engine::executable(program)?)
@@ -351,44 +448,6 @@ async fn output(program: &str, args: &[&str]) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-/// The models the engine offers. Empty when the CLI cannot tell.
-async fn list(program: &str, provider: &str) -> Vec<Model> {
-    if program == "claude" {
-        return claude_models();
-    }
-    let key = format!("{program}:{provider}");
-    if let Some((at, list)) = CACHE
-        .lock()
-        .ok()
-        .and_then(|c| c.as_ref()?.get(&key).cloned())
-    {
-        let fresh = if list.is_empty() {
-            Duration::from_secs(60)
-        } else {
-            KEEP
-        };
-        if at.elapsed() < fresh {
-            return list;
-        }
-    }
-    let list = match program {
-        "agy" => output("agy", &["models"]).await.map(|o| parse_agy(&o)),
-        "codex" => output("codex", &["debug", "models"])
-            .await
-            .map(|o| parse_codex(&o)),
-        "omo" | "pi" if !provider.is_empty() => output(program, &["--list-models"])
-            .await
-            .map(|o| parse_table(&o, provider)),
-        _ => None,
-    }
-    .unwrap_or_default();
-    if let Ok(mut cache) = CACHE.lock() {
-        cache
-            .get_or_insert_default()
-            .insert(key, (Instant::now(), list.clone()));
-    }
-    list
 }
 /// The provider of an omo or Pi model, such as `anthropic` of `anthropic/claude-opus-5-5`.
 fn provider(program: &str, model: Option<&str>) -> String {
@@ -418,23 +477,27 @@ pub async fn status(c: &Config) -> V {
     let program = runs(c).unwrap_or_default();
     let now = current(c, &program, &home().unwrap_or_default());
     let mut thinking = level(&program, &now);
+    // Read when the app opens, so that the chip has the newest list when it does.
+    let list = list(
+        c,
+        &program,
+        &provider(&program, now.model.as_deref()),
+        false,
+    )
+    .await;
     let model = match (program.as_str(), &now.model) {
         (_, None) => None,
         ("agy", Some(m)) => Some(split(m).0),
         ("codex", Some(m)) => {
-            let list = list("codex", "").await;
             let found = find("codex", &list, m);
             if thinking.is_none() {
                 thinking = found.and_then(|f| f.default.clone());
             }
             Some(found.map_or(m.clone(), |f| f.label.clone()))
         }
-        ("claude", Some(m)) => Some(
-            claude_models()
-                .into_iter()
-                .find(|x| x.value == *m)
-                .map_or(m.clone(), |x| x.label),
-        ),
+        ("claude", Some(m)) => {
+            Some(find("claude", &list, m).map_or(m.clone(), |x| x.label.clone()))
+        }
         // The app names a known model ID by itself.
         (_, Some(m)) => Some(m.rsplit('/').next().unwrap_or(m).to_owned()),
     };
@@ -458,7 +521,7 @@ fn ko(level: &str) -> &str {
 pub async fn commands(c: &Config) -> Vec<V> {
     let program = runs(c).unwrap_or_default();
     let now = current(c, &program, &home().unwrap_or_default());
-    let list = list(&program, &provider(&program, now.model.as_deref())).await;
+    let list = list(c, &program, &provider(&program, now.model.as_deref()), true).await;
     let using = now.model.as_deref().and_then(|m| find(&program, &list, m));
     let mut out = vec![];
     for m in &list {
@@ -471,7 +534,7 @@ pub async fn commands(c: &Config) -> Vec<V> {
     // takes these for every model.
     let efforts = match using {
         Some(m) => m.efforts.clone(),
-        None if program == "claude" => claude_models()[0].efforts.clone(),
+        None if program == "claude" => list[0].efforts.clone(),
         None => vec![],
     };
     let level = level(&program, &now).or_else(|| using.and_then(|m| m.default.clone()));
@@ -508,7 +571,17 @@ pub async fn change(c: &Config, program: &str, kind: &str, value: &str) -> Resul
     } else {
         now.model.as_deref()
     };
-    let list = list(program, &provider(program, wanted)).await;
+    let from = provider(program, wanted);
+    let mut list = list(c, program, &from, true).await;
+    // It may have come out since the list was read.
+    let has = |list: &[Model]| {
+        list.iter()
+            .any(|m| m.value == value || m.efforts.iter().any(|(_, v)| v == value))
+    };
+    if kind == "model" && !has(&list) {
+        ask(c, program, &from).await;
+        list = self::list(c, program, &from, true).await;
+    }
     let unknown = || {
         format!(
             "{}에서 고를 수 없는 모델이에요: {value}",
@@ -547,7 +620,7 @@ pub async fn change(c: &Config, program: &str, kind: &str, value: &str) -> Resul
         _ => {
             let efforts = match now.model.as_deref().and_then(|m| find(program, &list, m)) {
                 Some(m) => m.efforts.clone(),
-                None if program == "claude" => claude_models()[0].efforts.clone(),
+                None if program == "claude" => list[0].efforts.clone(),
                 None => vec![],
             };
             let Some((_, pass)) = efforts.iter().find(|(l, _)| l == value) else {
@@ -666,8 +739,7 @@ openai  gpt-6  1M  128K  yes  yes
             {"value":"claude-sonnet-5-5","name":"Sonnet 5.5"}]}),
             json!({"id":"effort","category":"thought_level","options":[{"value":"low","name":"Low"}]}),
         ];
-        let offered = claude_offered(&options);
-        let list = claude_list(&offered);
+        let list = parse_claude(&options);
         let named: Vec<_> = list
             .iter()
             .map(|m| (m.value.as_str(), m.label.as_str()))
@@ -682,11 +754,17 @@ openai  gpt-6  1M  128K  yes  yes
                 ("claude-sonnet-5-5", "Sonnet 5.5")
             ]
         );
-        assert!(list.iter().all(|m| m.efforts.len() == CLAUDE_EFFORTS.len()));
-        // Before any conversation, the aliases.
-        let aliases: Vec<_> = claude_list(&[]).into_iter().map(|m| m.value).collect();
+        // The levels are its own too.
+        assert!(
+            list.iter()
+                .all(|m| m.efforts == [("low".into(), "low".into())])
+        );
+        let bare = parse_claude(&options[..1]);
+        assert!(bare.iter().all(|m| m.efforts.len() == CLAUDE_EFFORTS.len()));
+        // Before it has told anything, the aliases.
+        let aliases: Vec<_> = fallback("claude").into_iter().map(|m| m.value).collect();
         assert_eq!(aliases, ["opus", "sonnet", "fable"]);
-        assert!(claude_offered(&[json!({"id":"mode","options":[{"value":"plan"}]})]).is_empty());
+        assert!(parse_claude(&[json!({"id":"mode","options":[{"value":"plan"}]})]).is_empty());
     }
 
     #[test]

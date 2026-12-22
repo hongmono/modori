@@ -171,8 +171,7 @@ impl Store {
         }
         self.rpc("updateWatcher", body)
     }
-    /// Returns whether it wrote a message.
-    pub fn refresh(&mut self) -> Result<bool> {
+    pub fn refresh(&mut self) -> Result<()> {
         self.services = self.rpc("refresh", V::Null)?;
         let mut next = vec![];
         for t in items(&self.rpc("tasks", V::Null)?) {
@@ -296,6 +295,10 @@ impl Store {
             }
             ["engine"] => Ok(json!({"provider":self.c.engine(),
                 "model":null,"thinking":null,"actualModel":null,"at":null})),
+            ["today"] if !self.c.dev => Ok(match self.file_today() {
+                V::Null => json!({"events":[],"notices":[]}),
+                today => today,
+            }),
             ["requests"] => Ok(json!({"requests":self.rpc("requests",V::Null)?})),
             ["push"] if self.c.dev => Ok(json!({"enabled":false})),
             ["push"] => self.push_info(),

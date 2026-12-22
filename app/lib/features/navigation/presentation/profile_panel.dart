@@ -2,15 +2,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import 'package:modori/core/assistant.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
-import 'package:modori/features/chat/presentation/chat_controller.dart';
-import 'package:modori/features/chat/presentation/progress.dart';
+import 'package:modori/features/tasks/presentation/tasks_panel.dart';
+import 'package:modori/features/today/presentation/today_view.dart';
 
 const profilePanelWidth = 276.0;
 
@@ -156,40 +156,35 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
   }
 }
 
-/// What the assistant is doing now, under its face. The work it handed over has a panel of its own. The face itself is drawn
-/// by [MacProfileDock] so it can travel.
-class ProfilePanel extends ConsumerWidget {
+/// Below the assistant's face: what it does now, the work it handed over, what
+/// is ahead today and what was missed. The face itself is drawn by
+/// [MacProfileDock] so it can travel.
+class ProfilePanel extends StatelessWidget {
   const ProfilePanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.palette;
-    final status = ref.watch(chatProvider.select((s) => s.directory.rooms.where((r) => r.id == 'chat').firstOrNull?.status));
-    return ColoredBox(
-      key: const ValueKey('profile-panel'),
-      color: p.background,
-      // A low window puts the panel away; on its way out it is cut, not squeezed.
-      child: ClipRect(
-        child: LayoutBuilder(
-          builder: (_, box) => OverflowBox(
-            alignment: Alignment.topCenter,
-            minHeight: math.max(box.maxHeight, 480),
-            maxHeight: math.max(box.maxHeight, 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const MacTitleRow(child: SizedBox.shrink()),
-                const SizedBox(height: _panelFaceTop + _panelFace + 4 - MacWindow.titleBarHeight),
-                // Reserved while idle, so the list below never jumps.
-                ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(18) + 18),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: ProgressCapsule(status, centered: true)),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) => ColoredBox(
+    key: const ValueKey('profile-panel'),
+    color: context.palette.background,
+    // A low window puts the panel away; on its way out it is cut, not squeezed.
+    child: ClipRect(
+      child: LayoutBuilder(
+        builder: (_, box) => OverflowBox(
+          alignment: Alignment.topCenter,
+          minHeight: math.max(box.maxHeight, 480),
+          maxHeight: math.max(box.maxHeight, 480),
+          child: Padding(
+            padding: const EdgeInsets.only(top: _panelFaceTop + _panelFace + 10),
+            child: context.assistant.tasks
+                ? const TasksPanel(underFace: true)
+                : ListView(
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+                    children: const [AssistantNow(centered: true), TodaySections()],
+                  ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

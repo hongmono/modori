@@ -128,7 +128,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         _toggleSidebar();
       case 'toggleProfilePanel':
         if (!_panelAvailable(s, WindowLayout.of(MediaQuery.sizeOf(context)))) return false;
-        s.settings.toggleProfilePanel();
+        s.settings.showProfilePanel(!(s.settings.profilePanel || s.settings.tasksPanel));
       case 'rooms':
         _reveal();
         openDialog<void>(
@@ -262,16 +262,21 @@ class _AppShellState extends ConsumerState<AppShell> {
     final s = readApp(context);
     final layout = WindowLayout.of(MediaQuery.sizeOf(context));
     final available = _panelAvailable(s, layout);
-    final panel = available && s.settings.profilePanel;
+    // Where it fits, the Mac shows the work under the assistant's face, however it was opened.
+    final panel = available && (s.settings.profilePanel || s.settings.tasksPanel);
     final tasksOn = s.assistant.value.tasks && _conversation(s, layout);
     final room = tasksOn && _tasksRoom(s, layout);
-    final dock = room && s.settings.tasksPanel && !panel;
+    final dock = room && s.settings.tasksPanel && !available;
     _tasks = !tasksOn
         ? null
         : TasksEntry(
             docked: room,
-            open: dock,
-            onTap: () => room ? s.settings.showTasksPanel(!dock) : openTasksSheet(context),
+            open: dock || panel,
+            onTap: () => available
+                ? s.settings.showProfilePanel(!panel)
+                : room
+                ? s.settings.showTasksPanel(!dock)
+                : openTasksSheet(context),
           );
     final p = context.palette;
     // Read above the Scaffold: it strips the keyboard inset from what its body sees.
@@ -317,10 +322,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                 available: available,
                 open: panel,
                 home: s.atHome,
-                onToggle: s.settings.toggleProfilePanel,
+                onToggle: () => s.settings.showProfilePanel(!panel),
                 toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: _tasks),
                 child: _MacMotionBody(
-                  child: TasksDock(open: dock, child: FocusTraversalGroup(child: content)),
+                  child: TasksDock(
+                    open: dock,
+                    listed: dock || panel && tasksOn,
+                    child: FocusTraversalGroup(child: content),
+                  ),
                 ),
               ),
             ),

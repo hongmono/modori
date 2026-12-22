@@ -21,6 +21,7 @@ import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
+import 'package:modori/features/today/presentation/today_controller.dart';
 import 'package:modori/core/runtime.dart';
 
 export 'package:modori/features/navigation/presentation/navigation_controller.dart' show AppTab;
@@ -330,6 +331,7 @@ class AppState {
     if (_disposed || api != repository) return;
     updates.reset();
     container.invalidate(serverUpdateProvider);
+    container.invalidate(todayProvider);
     if (serverUrl.isEmpty) return;
     work.syncSessions();
     if (active || Platform.isMacOS) _socket?.connect(serverUrl);

@@ -332,6 +332,121 @@ class _FadeWhenReadyState extends State<FadeWhenReady> with SingleTickerProvider
   Widget build(BuildContext context) => FadeTransition(opacity: _opacity, child: widget.child);
 }
 
+/// Moves to the new height in 260ms when its content is replaced at once, such
+/// as a button that turns into a form. Other changes of height, such as a line
+/// typed into a field, are shown as they are. The top stays where it is.
+class Resize extends StatefulWidget {
+  const Resize({super.key, this.of, required this.child});
+
+  /// What is shown. Another value replaces the content.
+  final Object? of;
+  final Widget child;
+
+  /// Call before the change, from inside the content that is about to change.
+  static void next(BuildContext context) => context.findAncestorStateOfType<_ResizeState>()?._start();
+
+  @override
+  State<Resize> createState() => _ResizeState();
+}
+
+class _ResizeState extends State<Resize> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: Motion.standard, value: 1);
+  late final _height = _c.drive(CurveTween(curve: Motion.move));
+
+  /// What leaves keeps its width, also when the new content is narrower.
+  double? _width;
+
+  void _start() {
+    final box = context.findRenderObject();
+    if (box is _RenderResize && box.hasSize) _width = box.size.width;
+    if (Motion.of(context, Motion.standard) == Duration.zero || box is! _RenderResize || !box.hasSize) return;
+    box.from = box.size.height;
+    _c.forward(from: 0);
+  }
+
+  @override
+  void didUpdateWidget(Resize old) {
+    super.didUpdateWidget(old);
+    if (widget.of != old.of) _start();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ResizeBox(
+    height: _height,
+    child: AnimatedSwitcher(
+      duration: Motion.of(context, Motion.quick),
+      // What leaves takes no room and cannot be used any more.
+      layoutBuilder: (current, leaving) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (final child in leaving)
+            Positioned(
+              key: child.key,
+              top: 0,
+              left: 0,
+              width: _width,
+              child: ExcludeSemantics(
+                child: IgnorePointer(child: ExcludeFocus(child: child)),
+              ),
+            ),
+          ?current,
+        ],
+      ),
+      child: KeyedSubtree(key: ValueKey(widget.of), child: widget.child),
+    ),
+  );
+}
+
+class _ResizeBox extends SingleChildRenderObjectWidget {
+  const _ResizeBox({required this.height, required super.child});
+  final Animation<double> height;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderResize(height);
+}
+
+class _RenderResize extends RenderProxyBox {
+  _RenderResize(this.height);
+  final Animation<double> height;
+  double from = 0;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    height.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    height.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!..layout(constraints, parentUsesSize: true);
+    size = height.value == 1
+        ? child.size
+        : constraints.constrain(Size(child.size.width, ui.lerpDouble(from, child.size.height, height.value)!));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // At rest nothing is cut off, so shadows stay whole.
+    if (height.value == 1) {
+      layer = null;
+      return super.paint(context, offset);
+    }
+    layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, super.paint, oldLayer: layer as ClipRectLayer?);
+  }
+}
+
 /// A row that opens and closes in place: [Motion.standard] for its height and
 /// [Motion.quick] for what is in it. A null [child] closes it.
 class Unfold extends StatefulWidget {

@@ -295,6 +295,50 @@ fn tasks_and_usage_come_from_files() {
     assert!(st.file_problems()[0].contains("remaining"));
 }
 
+#[test]
+fn the_day_and_missed_notices_come_from_a_file() {
+    let (_tmp, mut st) = fixture();
+    let empty = json!({"events":[],"notices":[]});
+    assert_eq!(st.dashboard(&["today"], &V::Null).unwrap(), empty);
+    let at = |hours: i64| (Utc::now() + chrono::Duration::hours(hours)).to_rfc3339();
+    put(
+        &st,
+        "data/today.json",
+        json!({
+            "events":[
+                {"title":"저녁 약속","at":at(5),"place":"집 앞","link":"javascript:alert(1)"},
+                {"title":"끝난 회의","at":at(-2)},
+                {"title":"긴 회의","at":at(-2),"end":at(1),"link":"https://example.com/meet"},
+                {"title":"오늘 하루","at":at(-3),"allDay":true},
+            ],
+            "notices":[
+                {"title":"예전 메일","source":"메일","at":at(-50)},
+                {"title":"먼저 온 톡","source":"카카오톡","at":at(-3)},
+                {"title":"새 메일","text":"답장이\n필요해요","source":"메일","at":at(-1)},
+            ],
+        })
+        .to_string(),
+    );
+    assert!(st.file_problems().is_empty(), "{:?}", st.file_problems());
+    let today = st.dashboard(&["today"], &V::Null).unwrap();
+    let titles = |key: &str| {
+        items(&today[key])
+            .iter()
+            .map(|v| s(&v["title"]).to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles("events"), ["오늘 하루", "긴 회의", "저녁 약속"]);
+    assert_eq!(titles("notices"), ["새 메일", "먼저 온 톡"]);
+    assert_eq!(today["notices"][0]["text"], "답장이 필요해요");
+    assert_eq!(today["events"][1]["link"], "https://example.com/meet");
+    // Only a web address can be opened from the app.
+    assert!(today["events"][2]["link"].is_null());
+    // A broken file is told to the assistant and never fails the app.
+    put(&st, "data/today.json", r#"{"events":[{"title":"언제?"}]}"#);
+    assert!(st.file_problems()[0].contains("events[0]"));
+    assert_eq!(st.dashboard(&["today"], &V::Null).unwrap(), empty);
+}
+
 #[cfg(unix)]
 mod programs {
     use super::*;

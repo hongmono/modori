@@ -8,6 +8,7 @@ import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:flutter/material.dart' hide Action;
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/dialog.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
@@ -122,7 +123,9 @@ class _ModoriSurfaceState extends State<ModoriSurface> {
     return _ActionsEnabled(
       enabled: widget.send != null && !sending,
       busy: sending,
-      child: Form(child: A2uiSurface(surface: processor.model.allSurfaces.single)),
+      child: Resize(
+        child: Form(child: A2uiSurface(surface: processor.model.allSurfaces.single)),
+      ),
     );
   }
 }
@@ -468,6 +471,7 @@ class _RevealState extends State<_Reveal> {
   }
 
   void show() {
+    Resize.next(context);
     setState(() => open = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) node.traversalDescendants.firstOrNull?.requestFocus();
@@ -483,13 +487,18 @@ class _RevealState extends State<_Reveal> {
       child: Form(
         child: Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: SoftCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 16,
-              children: widget.children,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: Motion.of(context, Motion.standard),
+            builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+            child: SoftCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 16,
+                children: widget.children,
+              ),
             ),
           ),
         ),

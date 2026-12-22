@@ -23,6 +23,7 @@ mod http;
 mod input;
 mod library;
 mod looks;
+mod machine;
 mod models;
 mod peer;
 mod plugin;

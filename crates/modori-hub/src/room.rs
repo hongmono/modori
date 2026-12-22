@@ -449,6 +449,10 @@ impl Room {
         };
         live.spoke = true;
         let steps = live.wire.read(&v);
+        let options = std::mem::take(&mut live.wire.options);
+        if !options.is_empty() {
+            models::offered(&self.h.c, &live.program, &options);
+        }
         if let Some(work) = &mut self.work {
             work.quiet = Duration::ZERO;
         }

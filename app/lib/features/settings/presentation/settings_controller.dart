@@ -124,9 +124,10 @@ class SettingsController extends Notifier<Preferences> {
     app.prefs.setBool('sidebarOpen', sidebarOpen);
   }
 
-  /// The Mac has room for one panel beside the conversation: opening one puts the other away.
-  void toggleProfilePanel() {
-    state = state.change(profilePanel: !profilePanel, tasksPanel: !profilePanel && isMac ? false : null);
+  /// The Mac's panel under the assistant's face. In a window without the room
+  /// for it the work has a panel of its own; either one is the Mac's one panel.
+  void showProfilePanel(bool open) {
+    state = state.change(profilePanel: open, tasksPanel: isMac ? false : null);
     app.prefs.setBool('profilePanel', profilePanel);
     app.prefs.setBool('tasksPanel', tasksPanel);
   }

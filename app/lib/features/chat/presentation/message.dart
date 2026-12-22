@@ -216,7 +216,7 @@ class _MessageTileState extends State<MessageTile> {
       visible: m.delivered && (m.mine ? m.seq > lastReply : m.answer != null && m.seq >= lastReply),
       child: child,
     );
-    Widget answerCard() {
+    Widget answer() {
       if (m.answer == null) return card();
       if (m.input == null) return withBadge(card());
       return Column(
@@ -233,6 +233,9 @@ class _MessageTileState extends State<MessageTile> {
         ],
       );
     }
+
+    // An answered or closed question makes room for its result.
+    Widget answerCard() => Resize(of: (m.closed, m.answer != null, m.input != null), child: answer());
 
     final native = !m.mine && m.blocks.isNotEmpty;
     final caption = native || _visibleText.hasMatch(m.text);

@@ -225,12 +225,12 @@ impl Store {
             })
             .collect())
     }
-    /// Tells the app what changed, and the owner at once when work needs an answer or
-    /// has stopped. Returns whether a message was written.
-    pub(super) fn watch_work(&mut self) -> Result<bool> {
+    /// Tells the app what changed. Work that needs an answer or has stopped shows in
+    /// the list and its dot, never as a message in the conversation.
+    pub(super) fn watch_work(&mut self) -> Result<()> {
         // A file that cannot be read says nothing about the work in it.
         if !self.lists_work() || self.work_unreadable() {
-            return Ok(false);
+            return Ok(());
         }
         let now = ms();
         let mut rows = self.all_work()?;
@@ -247,7 +247,7 @@ impl Store {
         let before = self.state("work")?;
         let first = before.is_null();
         let mut seen = before.as_object().cloned().unwrap_or_default();
-        let (mut changed, mut news) = (false, vec![]);
+        let mut changed = false;
         for row in &rows {
             let own = flag(&row["own"]);
             let look = json!([
@@ -260,14 +260,10 @@ impl Store {
                 row["assigneeName"]
             ]);
             let old = seen.get(s(&row["id"])).cloned().unwrap_or_default();
-            let moved = old["state"] != row["state"];
-            if !moved && old["look"] == look && old["gone"].is_null() {
+            if old["state"] == row["state"] && old["look"] == look && old["gone"].is_null() {
                 continue;
             }
             changed = true;
-            if moved && !first && needs_owner(row, now) {
-                news.push(announcement(row))
-            }
             // Only the start of a turn the hub watched is known. Work that was
             // already busy before the list was read has none.
             let turn =
@@ -311,49 +307,6 @@ impl Store {
         if changed {
             self.change("sessions", "session.changed")?
         }
-        if news.is_empty() {
-            return Ok(false);
-        }
-        self.announce(&news.join("\n\n"))?;
-        Ok(true)
-    }
-    /// A line of the hub itself in the main conversation. Unlike an answer it leaves
-    /// the turn the assistant is in, and what it says it is doing, alone.
-    fn announce(&mut self, text: &str) -> Result<()> {
-        let id = uid();
-        self.transactionally(|| {
-            let seq = self.execute_insert(
-                &id,
-                "chat",
-                &json!({"id":id,"channelId":"chat","author":"engine","timestamp":now(),
-                    "text":text,"attachments":[],"reactions":[]}),
-            )?;
-            self.execute(
-                "UPDATE rooms SET activity=?,version=? WHERE id='chat'",
-                params![seq, uid()],
-            )?;
-            self.emit(
-                "phone",
-                json!({"channelId":"chat","messageId":id,"messageSeq":seq,"question":false}),
-            )?;
-            self.change("chat", "chat.updated")
-        })?;
-        let _ = self.wake_phones(push::Signal::Message, json!({"id":id,"read":false}));
         Ok(())
     }
-}
-fn announcement(row: &V) -> String {
-    let title = short(s(&row["title"]), 80);
-    let mut text = match s(&row["state"]) {
-        "stopped" => format!("맡긴 일이 멈췄어요 · {title}"),
-        _ => format!("답이 필요한 일이 있어요 · {title}"),
-    };
-    if let Some(source) = row["source"].as_str() {
-        text += &format!(" ({source})")
-    }
-    let why = short(s(&row["progress"]), 200);
-    if !why.is_empty() && why != title {
-        text += &format!("\n{why}")
-    }
-    text
 }

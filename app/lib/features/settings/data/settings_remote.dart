@@ -4,11 +4,17 @@ import 'package:modori/core/network/hub_client.dart';
 import 'package:modori/features/settings/domain/settings.dart';
 import 'package:modori/features/settings/domain/settings_api.dart';
 
-mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi {
+mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi, MachineApi {
   HubClient get client;
 
   @override
   Future<Usage> usage() async => Usage.fromJson(await client.fetch(Resource.usage));
+
+  @override
+  Future<HubMachine?> machine() async {
+    final data = await client.fetch(Resource.machine);
+    return data == null ? null : HubMachine.fromJson(data);
+  }
 
   @override
   Future<EngineChoices?> engines() async {

@@ -19,6 +19,8 @@ import 'package:modori/features/navigation/presentation/arrange_list.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/navigation/presentation/sidebar_row.dart';
+import 'package:modori/features/settings/presentation/hub_status.dart';
+import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
@@ -147,6 +149,39 @@ class Sidebar extends ConsumerWidget {
           : nav.push<void>(MaterialPageRoute(builder: (_) => const DrawerDestination(child: ChannelsScreen())));
     }
 
+    final update = ref.watch(serverUpdateProvider.select((v) => v.notify));
+    final buttons = <_FooterButton>[
+      (id: 'settings', tooltip: shortcutHint('설정', ','), icon: Symbols.settings, dot: false, open: showSettings),
+      if (api is MachineApi) (id: 'hub', tooltip: '허브 상태', icon: Symbols.dns, dot: update, open: showHubStatus),
+      if (api is QuotaApi && context.assistant.supports('usage'))
+        (id: 'usage', tooltip: 'AI 남은 사용량', icon: Symbols.bar_chart, dot: false, open: showUsage),
+    ];
+    void open(_FooterButton button) {
+      final nav = Navigator.of(context);
+      onPicked?.call();
+      button.open(nav.context);
+    }
+
+    Widget circles(double size) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 10,
+      children: [
+        for (final button in buttons)
+          _dotted(
+            context,
+            button,
+            inset: size * .2 - 4,
+            child: FloatCircle(
+              key: ValueKey('sidebar-${button.id}'),
+              size: size,
+              tooltip: button.tooltip,
+              onTap: () => open(button),
+              child: Icon(button.icon),
+            ),
+          ),
+      ],
+    );
+
     final navigation = <Widget>[
       hint('chat', isMac ? MacRow(secondary: mainMenu, child: main) : main),
       if (links.isNotEmpty || s.boards.supportsSpaces || context.assistant.unified)
@@ -199,15 +234,22 @@ class Sidebar extends ConsumerWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.all(8),
-                  child: MacRow(
-                    child: ListTile(
-                      leading: const Icon(Symbols.settings, size: 19),
-                      title: const Tooltip(message: '설정  ⌘,', child: Text('설정')),
-                      onTap: () {
-                        onPicked?.call();
-                        showSettings(context);
-                      },
-                    ),
+                  child: Row(
+                    spacing: 2,
+                    children: [
+                      for (final button in buttons)
+                        _dotted(
+                          context,
+                          button,
+                          inset: 5,
+                          child: IconButton(
+                            key: ValueKey('sidebar-${button.id}'),
+                            tooltip: button.tooltip,
+                            onPressed: () => open(button),
+                            icon: Icon(button.icon, size: 19),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -247,12 +289,7 @@ class Sidebar extends ConsumerWidget {
         : compact
         ? Align(
             alignment: Alignment.centerLeft,
-            child: FloatCircle(
-              size: 46,
-              tooltip: shortcutHint('설정', ','),
-              onTap: () => showSettings(context),
-              child: const Icon(Symbols.settings),
-            ),
+            child: circles(46),
           )
         : const SizedBox(height: 46);
 
@@ -286,22 +323,35 @@ class Sidebar extends ConsumerWidget {
           if (!compact)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: FloatCircle(
-                size: 52,
-                tooltip: shortcutHint('설정', ','),
-                onTap: () {
-                  final nav = Navigator.of(context);
-                  onPicked?.call();
-                  showSettings(nav.context);
-                },
-                child: const Icon(Symbols.settings),
-              ),
+              child: circles(52),
             ),
         ],
       ),
     );
   }
 }
+
+/// One of the round buttons at the end of the sidebar.
+typedef _FooterButton = ({String id, String tooltip, IconData icon, bool dot, Future<void> Function(BuildContext) open});
+
+/// A dot at the top right of a button that has something new.
+Widget _dotted(BuildContext context, _FooterButton button, {required double inset, required Widget child}) => !button.dot
+    ? child
+    : Stack(
+        children: [
+          child,
+          Positioned(
+            top: inset,
+            right: inset,
+            child: Semantics(
+              label: '새 버전 있음',
+              child: IgnorePointer(
+                child: CircleAvatar(key: ValueKey('sidebar-${button.id}-dot'), radius: 4, backgroundColor: context.palette.accent),
+              ),
+            ),
+          ),
+        ],
+      );
 
 /// The heading with its rows. The menu's 순서 바꾸기 adds a handle to each row.
 class _Channels extends StatefulWidget {

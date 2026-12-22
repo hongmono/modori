@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -88,6 +89,67 @@ void main() {
     await press(tester, button('보내기'));
     expect(hub.actions.single['text'], '둘 다 좋아요');
     expect(hub.actions.single.containsKey('indices'), isFalse);
+  });
+
+  for (final (platform, size) in [
+    (TargetPlatform.android, phone),
+    (TargetPlatform.android, const Size(880, 900)),
+    (TargetPlatform.iOS, const Size(393, 852)),
+    (TargetPlatform.macOS, mac),
+    (TargetPlatform.windows, mac),
+    (TargetPlatform.linux, mac),
+  ]) {
+    testWidgets('the written answer opens and closes smoothly at $size', (tester) async {
+      final hub = InputHub('single');
+      await pumpApp(tester, size, hub: hub);
+      final card = find.byType(MessageTile).first;
+      double height() => tester.getSize(card).height;
+
+      /// Every height on the way, without a jump and without turning back.
+      Future<List<double>> follow(double from) async {
+        final seen = [from];
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          seen.add(height());
+        }
+        final total = (seen.last - from).abs();
+        for (final (i, h) in seen.indexed.skip(1)) {
+          expect((h - seen[i - 1]).abs(), lessThan(total / 3), reason: 'jumps at frame $i');
+        }
+        expect(tester.takeException(), isNull);
+        return seen;
+      }
+
+      await tester.ensureVisible(button('글로 답하기'));
+      await tester.pumpAndSettle();
+      final closed = height();
+      await tester.tap(button('글로 답하기'));
+      await tester.pump();
+      expect(height(), closeTo(closed, 1));
+      final opened = await follow(closed);
+      expect(opened.last, greaterThan(closed + 80));
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.pumpAndSettle();
+      await type(tester, '답변', '둘 다 좋아요');
+      final open = height();
+      await tester.tap(button('보내기'));
+      final seen = await follow(open);
+      expect(seen.last, lessThan(open - 80));
+      await tester.pumpAndSettle();
+      expect(button('보내기'), findsNothing);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('with reduced motion the written answer opens and closes in one frame', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pumpApp(tester, phone, hub: InputHub('single'));
+    final card = find.byType(MessageTile).first;
+    await tester.tap(button('글로 답하기'));
+    await tester.pump();
+    final open = tester.getSize(card).height;
+    await tester.pumpAndSettle();
+    expect(tester.getSize(card).height, open);
   });
 
   testWidgets('several choices go together', (tester) async {

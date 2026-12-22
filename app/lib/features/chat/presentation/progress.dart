@@ -88,10 +88,10 @@ const progressInsets = EdgeInsets.symmetric(horizontal: 11, vertical: 4);
 TextStyle progressStyle(BuildContext context) =>
     Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 12, height: 18 / 12, color: context.palette.textMuted);
 
-/// A small white capsule, so work in progress never reads as another message.
+/// A small white capsule above the composer, so work in progress never reads as another message.
 class ProgressCapsule extends StatelessWidget {
-  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false, this.centered = false});
-  final bool character, centered;
+  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false});
+  final bool character;
   final GlobalKey? anchor;
   final String? status;
 
@@ -112,10 +112,9 @@ class ProgressCapsule extends StatelessWidget {
       child: status == null
           ? null
           : Padding(
-              padding: EdgeInsets.only(top: 6, bottom: 4, right: centered ? 0 : 16),
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
               child: Row(
-                mainAxisSize: centered ? MainAxisSize.max : MainAxisSize.min,
-                mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (character) ...[const Character(CharacterMood.thinking, size: 30, still: true), const SizedBox(width: 6)],
                   Flexible(
@@ -129,7 +128,7 @@ class ProgressCapsule extends StatelessWidget {
                           liveRegion: true,
                           child: AnimatedSwitcher(
                             duration: Motion.of(context, Motion.quick),
-                            layoutBuilder: (current, previous) => Stack(alignment: centered ? Alignment.center : Alignment.centerLeft, children: [...previous, ?current]),
+                            layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
                             child: Text(
                               status!,
                               key: ValueKey(status),
@@ -146,13 +145,12 @@ class ProgressCapsule extends StatelessWidget {
               ),
             ),
     );
-    final alignment = centered ? Alignment.topCenter : Alignment.centerLeft;
     return Align(
-      alignment: alignment,
-      heightFactor: centered ? 1 : null,
+      alignment: Alignment.centerLeft,
+      heightFactor: 1,
       child: duration == Duration.zero
           ? content
-          : AnimatedSize(duration: duration, curve: Motion.move, alignment: alignment, child: content),
+          : AnimatedSize(duration: duration, curve: Motion.move, alignment: Alignment.centerLeft, child: content),
     );
   }
 }

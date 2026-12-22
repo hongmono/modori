@@ -29,10 +29,11 @@ done"#
 fn use_engine(h: &Hub, name: &str) {
     *h.c.engine.lock().unwrap() = name.into();
 }
-fn lists() {
-    models::remember("agy:", models::parse_agy(fixtures::AGY));
-    models::remember("codex:", models::parse_codex(&fixtures::codex()));
-    models::remember(
+fn lists(h: &Hub) {
+    models::keep(&h.c, "agy:", models::parse_agy(fixtures::AGY));
+    models::keep(&h.c, "codex:", models::parse_codex(&fixtures::codex()));
+    models::keep(
+        &h.c,
         "omo:anthropic",
         models::parse_table(fixtures::TABLE, "anthropic"),
     );
@@ -52,7 +53,7 @@ async fn change(h: &Hub, program: &str, text: &str) -> Result<models::Choice, St
 #[tokio::test]
 async fn the_provider_describes_only_the_assistant_outside_the_hub() {
     let (_tmp, h) = with_provider();
-    lists();
+    lists(&h);
     use_engine(&h, "external");
     let (code, engine) = req(&h, "engine", USER, true, None).await;
     assert_eq!(code, 200);
@@ -106,7 +107,7 @@ async fn the_provider_describes_only_the_assistant_outside_the_hub() {
 async fn a_choice_follows_the_models_of_antigravity_and_is_kept() {
     let (tmp, st) = fixture();
     let h = hub(st);
-    lists();
+    lists(&h);
     use_engine(&h, "agy");
     // A model keeps the effort when it has it.
     change(&h, "agy", "/model Gemini Neon (XHigh)")
@@ -157,7 +158,7 @@ async fn a_choice_follows_the_models_of_antigravity_and_is_kept() {
 async fn each_engine_offers_what_its_cli_takes() {
     let (_tmp, st) = fixture();
     let h = hub(st);
-    lists();
+    lists(&h);
     use_engine(&h, "claude");
     change(&h, "claude", "/model opus").await.unwrap();
     change(&h, "claude", "/thinking xhigh").await.unwrap();
@@ -225,7 +226,7 @@ async fn the_hub_takes_the_chips_message_and_the_engine_never_sees_it() {
     send(&mut st, false, "/thinking ultra");
     send(&mut st, false, "안녕");
     let h = hub(st);
-    lists();
+    lists(&h);
     use_engine(&h, "agy");
     let events = h
         .run(|st| st.deliveries(true, Some(0), false))
@@ -282,7 +283,7 @@ async fn a_commands_file_keeps_its_terminal_commands_for_the_outside_assistant_o
     )
     .unwrap();
     let h = hub(st);
-    lists();
+    lists(&h);
     use_engine(&h, "agy");
     let (_, list) = req(&h, "commands", USER, true, None).await;
     // The file was written for the terminal assistant; Antigravity would take
@@ -295,4 +296,47 @@ async fn a_commands_file_keeps_its_terminal_commands_for_the_outside_assistant_o
             .all(|c| !c.contains("anthropic-subscription")),
         "{list}"
     );
+}
+
+#[tokio::test]
+async fn the_last_list_serves_while_an_engine_cannot_be_asked() {
+    let (tmp, st) = fixture();
+    let h = hub(st);
+    use_engine(&h, "claude");
+    // Never asked: the aliases.
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    assert_eq!(
+        entries(&list, "모델"),
+        ["/model opus", "/model sonnet", "/model fable"]
+    );
+    // A model that came out later shows as soon as Claude Code offers it, by its own name.
+    let options = [json!({"id":"model","category":"model","options":[
+        {"value":"default","name":"Default"},{"value":"opus","name":"Opus 7"},{"value":"story","name":"Story 1"}]})];
+    models::offered(&h.c, "claude", &options);
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    assert_eq!(entries(&list, "모델"), ["/model opus", "/model story"]);
+    assert_eq!(items(&list["commands"])[1]["label"], "Story 1");
+    change(&h, "claude", "/model story").await.unwrap();
+    let (_, engine) = req(&h, "engine", USER, true, None).await;
+    assert_eq!(engine["model"], "Story 1");
+    // Nothing told is not a list of nothing.
+    models::offered(&h.c, "claude", &[]);
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    assert_eq!(entries(&list, "모델").len(), 2);
+
+    // It is kept for the hub's next start: another folder with the same file.
+    let kept = fs::read(tmp.path().join("engine-model-lists.json")).unwrap();
+    let (tmp, st) = fixture();
+    fs::write(tmp.path().join("engine-model-lists.json"), kept).unwrap();
+    let h = hub(st);
+    use_engine(&h, "claude");
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    assert_eq!(entries(&list, "모델"), ["/model opus", "/model story"]);
+    // A broken file is no reason to fail.
+    let (tmp, st) = fixture();
+    fs::write(tmp.path().join("engine-model-lists.json"), "{").unwrap();
+    let h = hub(st);
+    use_engine(&h, "claude");
+    let (_, list) = req(&h, "commands", USER, true, None).await;
+    assert_eq!(entries(&list, "모델").len(), 3);
 }

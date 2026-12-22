@@ -13,12 +13,14 @@ import 'package:modori/features/settings/domain/settings_api.dart';
 import 'package:modori/features/spaces/data/spaces_remote.dart';
 import 'package:modori/features/tasks/data/tasks_remote.dart';
 import 'package:modori/features/tasks/domain/tasks_api.dart';
+import 'package:modori/features/today/data/today_remote.dart';
 
 import 'hub_client.dart';
 
 export 'package:modori/features/library/domain/library_api.dart';
 export 'package:modori/features/settings/domain/settings_api.dart';
 export 'package:modori/features/tasks/domain/tasks_api.dart';
+export 'package:modori/features/today/domain/today.dart';
 
 export 'hub_client.dart' show HubUnreachable;
 
@@ -73,7 +75,7 @@ abstract interface class OwnerManagement {
 }
 
 class HttpHubRepository
-    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, WidgetsRemote
+    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, WidgetsRemote, TodayRemote
     implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;

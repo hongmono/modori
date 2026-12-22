@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/features/chat/presentation/character.dart';
+import 'package:modori/features/chat/presentation/chat.dart' show Composer;
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
@@ -66,10 +67,62 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  for (final (platform, size) in [
-    (TargetPlatform.android, const Size(344, 796)),
-    (TargetPlatform.macOS, const Size(800, 810)),
+  for (final (platform, size, keyboard) in [
+    (TargetPlatform.android, const Size(410, 920), 0.0),
+    (TargetPlatform.android, const Size(410, 920), 320.0),
+    (TargetPlatform.android, const Size(796, 344), 0.0),
+    (TargetPlatform.android, const Size(796, 344), 170.0),
+    (TargetPlatform.iOS, const Size(393, 852), 0.0),
+    (TargetPlatform.android, const Size(880, 900), 0.0),
+    (TargetPlatform.macOS, const Size(720, 480), 0.0),
+    (TargetPlatform.macOS, const Size(1400, 800), 0.0),
+    (TargetPlatform.windows, const Size(1200, 760), 0.0),
+    (TargetPlatform.linux, const Size(1200, 760), 0.0),
   ]) {
+    testWidgets('the capsule stands right above the composer at $size, keyboard $keyboard', (t) async {
+      final hub = ChatHub()..fillChat(32);
+      final room = hub.contract['rooms'].firstWhere((r) => r['id'] == 'chat')..addAll({'typing': true, 'status': '공개 상태 확인'});
+      final app = await pumpApp(t, size, hub: hub);
+      t.view.viewInsets = FakeViewPadding(bottom: keyboard * t.view.devicePixelRatio);
+      addTearDown(t.view.resetViewInsets);
+      await t.pumpAndSettle();
+      final pill = find.byKey(const ValueKey('progress-pill'));
+      void above() {
+        expect(t.takeException(), isNull);
+        final (a, b) = (t.getRect(pill), t.getRect(find.byType(Composer)));
+        expect(b.top - a.bottom, inInclusiveRange(0, 16));
+        expect(a.left, greaterThanOrEqualTo(b.left));
+        expect(a.top, greaterThan(0));
+      }
+
+      above();
+      final list = t.widget<ListView>(find.byKey(const PageStorageKey('chat'))).controller!;
+      list.jumpTo(300);
+      await t.pumpAndSettle();
+      above();
+      // The lines being read stay in place when the pill goes.
+      final view = t.getRect(find.byKey(const PageStorageKey('chat')));
+      final read = find
+          .byType(MessageTile)
+          .evaluate()
+          .map((e) => e.widget as MessageTile)
+          .firstWhere((m) {
+            final y = t.getTopLeft(find.byWidget(m)).dy;
+            return y > view.top + 90 && y < view.bottom - 60;
+          })
+          .message
+          .id;
+      Finder tile() => find.byWidgetPredicate((w) => w is MessageTile && w.message.id == read);
+      final y = t.getTopLeft(tile()).dy;
+      room['typing'] = false;
+      app.chat.directory = await hub.directory();
+      await t.pumpAndSettle();
+      expect(pill, findsNothing);
+      expect(t.getTopLeft(tile()).dy, closeTo(y, .5));
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  for (final (platform, size) in [(TargetPlatform.android, const Size(344, 796)), (TargetPlatform.macOS, const Size(800, 810))]) {
     testWidgets('progress is a small white capsule beside the face at $size', (t) async {
       final long = '앱 파일과 예약된 일을 하나씩 확인하고 있어요. ' * 6;
       final hub = ChatHub()..fillChat(1);

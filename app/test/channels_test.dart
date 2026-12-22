@@ -285,7 +285,7 @@ void main() {
     await t.tap(row('channel-english'), warnIfMissed: false);
     await t.pumpAndSettle();
     expect(s.chat.roomId, 'chat', reason: 'a tap while arranging opens nothing');
-    await tap(t, find.text('완료'));
+    await tap(t, find.descendant(of: find.byKey(const ValueKey('sidebar')), matching: find.text('완료')));
     expect(handles, findsNothing);
     expect(find.byTooltip('채널 관리'), findsOneWidget);
   }, variant: both);

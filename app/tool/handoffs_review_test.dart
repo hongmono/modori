@@ -1,4 +1,5 @@
-// Renders the handed-over work on a phone, an unfolded Fold and a Mac window, light and dark.
+// Renders the handed-over work with the day beside it, the sidebar's buttons and what they open,
+// on every kind of device, light and dark.
 // Nothing opens on the desktop and no hub is contacted. Not part of `flutter test`. Run:
 // flutter test tool/handoffs_review_test.dart --dart-define=OUT_DIR=<output> [--dart-define=ONLY=<part of a name>]
 import 'dart:async';
@@ -11,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/features/settings/domain/settings.dart';
+import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/tasks/domain/tasks.dart';
 
 import '../test/support/fake_hub.dart';
@@ -21,12 +24,58 @@ const only = String.fromEnvironment('ONLY');
 
 const devices = {
   '폰': (Size(410, 920), TargetPlatform.android),
+  '아이폰': (Size(390, 844), TargetPlatform.iOS),
+  '가로폰': (Size(920, 410), TargetPlatform.android),
   '펼친폴드': (Size(880, 900), TargetPlatform.android),
   '맥': (Size(1280, 800), TargetPlatform.macOS),
+  '좁은맥': (Size(860, 640), TargetPlatform.macOS),
+  '윈도': (Size(1280, 800), TargetPlatform.windows),
+  '리눅스': (Size(1280, 800), TargetPlatform.linux),
 };
-const screens = ['접힘', '펼침', '펼침-많음', '펼침-키보드', '펼침-비서일하는중', '옆패널', '작업', '상세'];
+const screens = ['패널', '패널-많음', '펼침', '비서일하는중', '사이드바', '허브상태', '사용량', '상세'];
 
-class _Hub extends SampleHub {
+class _Hub extends SampleHub implements TodayApi, MachineApi, QuotaApi, ServerUpdates {
+  @override
+  Future<Today> today() async => Today(
+    events: [
+      TodayEvent(title: '치과 예약', at: fixedNow.add(const Duration(hours: 2)), place: '시청역 2번 출구'),
+      TodayEvent(title: '저녁 약속', at: fixedNow.add(const Duration(hours: 6)), link: Uri.parse('https://cal.example/1')),
+      TodayEvent(title: '분기 회고', at: fixedNow.add(const Duration(hours: 23))),
+    ],
+    notices: [
+      MissedNotice(title: '계약서 검토를 부탁받았어요', text: '금요일까지 답장이 필요해요', source: '메일', at: fixedNow.subtract(const Duration(minutes: 40)), link: Uri.parse('https://mail.example/1')),
+      MissedNotice(title: '하늘 님이 약속 시간을 물었어요', source: '카카오톡', at: fixedNow.subtract(const Duration(hours: 3))),
+    ],
+  );
+  @override
+  Future<HubMachine?> machine() async => HubMachine(
+    name: 'mini.local',
+    os: 'macOS 27.2',
+    chip: 'Apple M6',
+    cores: 12,
+    cpu: 38,
+    memory: (used: 21 << 30, total: 32 << 30),
+    disk: (used: 463000000000, total: 494000000000),
+    temperature: 61,
+    startedAt: fixedNow.subtract(const Duration(days: 7, hours: 16)),
+  );
+  @override
+  Future<Usage> usage() async => Usage.fromJson({
+    'stale': false,
+    'five': {'pct': 0},
+    'week': {'pct': 0},
+    'providers': [
+      for (final (id, five, week) in [('claude', null, 62), ('codex', 80, 41), ('agy', 98, 8)])
+        {
+          'id': id,
+          'at': fixedNow.toIso8601String(),
+          'five': {'remaining': five, 'resetsAt': '2026-12-11T06:00:00.000Z'},
+          'week': {'remaining': week, 'resetsAt': '2026-12-14T06:00:00.000Z'},
+        },
+    ],
+  });
+  @override
+  Future<Map<String, dynamic>?> serverUpdate({String? version}) async => {'managed': true, 'version': '0.2.22', 'latest': '0.2.23', 'phase': 'idle'};
   bool many = false;
 
   @override
@@ -70,22 +119,23 @@ void main() {
       for (final (index, screen) in screens.indexed) {
         final name = '$device-${index + 1}-$screen-${theme == ThemeMode.light ? '밝게' : '어둡게'}';
         if (!name.contains(only)) continue;
-        if (screen == '옆패널' && device == '폰' || screen == '펼침-키보드' && device == '맥') continue;
+        // A phone on its side has no way to the work.
+        if (device == '가로폰' && (screen.startsWith('패널') || screen == '펼침')) continue;
         testWidgets(name, (t) async {
-          final hub = _Hub()..many = screen == '펼침-많음';
-          if (screen == '펼침-비서일하는중') {
+          final hub = _Hub()..many = screen == '패널-많음';
+          if (screen == '비서일하는중') {
             hub.contract['rooms'].firstWhere((r) => r['id'] == 'chat').addAll({'typing': true, 'status': '장보기 알림 준비 중'});
           }
-          await runZoned(() => _capture(t, hub, device, size, theme, screen, name), zoneValues: {AttachmentReader: sampleFile});
+          await runZoned(() => _capture(t, hub, platform, size, theme, screen, name), zoneValues: {AttachmentReader: sampleFile});
         }, variant: TargetPlatformVariant.only(platform));
       }
     }
   }
 }
 
-Future<void> _capture(WidgetTester t, _Hub hub, String device, Size size, ThemeMode theme, String screen, String name) async {
-  final mac = device == '맥';
-  if (!mac) t.view.padding = t.view.viewPadding = const FakeViewPadding(top: 28, bottom: 16);
+Future<void> _capture(WidgetTester t, _Hub hub, TargetPlatform platform, Size size, ThemeMode theme, String screen, String name) async {
+  final phone = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+  if (phone) t.view.padding = t.view.viewPadding = const FakeViewPadding(top: 28, bottom: 16);
   Future<void> load([int times = 6]) async {
     for (var i = 0; i < times; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
@@ -98,20 +148,27 @@ Future<void> _capture(WidgetTester t, _Hub hub, String device, Size size, ThemeM
   s.assistant.value = sampleAssistant(alerts: true);
   await s.boards.syncSpaces();
   await s.work.syncSessions();
-  if (screen == '옆패널') {
-    if (!mac) s.settings.toggleSidebar();
-  } else if (mac && s.settings.profilePanel) {
-    s.settings.toggleProfilePanel();
-  }
   await load();
-  if (screen == '펼침-키보드') {
-    t.view.viewInsets = FakeViewPadding(bottom: size.height * .36);
+  Future<void> tap(Finder f) async {
+    await t.tap(f.hitTestable().first);
     await load();
   }
-  if (screen.startsWith('펼침')) await t.tap(find.byKey(const ValueKey('handoff-line')));
-  if (screen == '작업' || screen == '상세') {
+
+  if (screen.startsWith('패널') || screen == '펼침') {
+    if (find.byKey(const ValueKey('tasks-panel-body')).evaluate().isEmpty) {
+      final badge = find.byKey(const ValueKey('tasks-badge'));
+      await tap(badge.evaluate().isEmpty ? find.byKey(const ValueKey('tasks-button')) : badge);
+    }
+    if (screen == '펼침') await tap(find.byKey(const ValueKey('tasks-row-s2')));
+  }
+  if (const {'사이드바', '허브상태', '사용량'}.contains(screen)) {
+    final settings = find.byKey(const ValueKey('sidebar-settings'));
+    if (settings.hitTestable().evaluate().isEmpty) await tap(find.byTooltip('메뉴'));
+    if (screen != '사이드바') await tap(find.byKey(ValueKey(screen == '허브상태' ? 'sidebar-hub' : 'sidebar-usage')));
+  }
+  if (screen == '상세') {
     s.selectTab(AppTab.tasks);
-    if (screen == '상세') s.work.selectSession('s1');
+    s.work.selectSession('s1');
   }
   await load(8);
   final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
@@ -122,6 +179,7 @@ Future<void> _capture(WidgetTester t, _Hub hub, String device, Size size, ThemeM
     File('$output/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
   });
   await t.pumpWidget(const SizedBox());
+  s.container.invalidate(serverUpdateProvider);
   await t.pump(const Duration(seconds: 3));
   debugDisableShadows = true;
 }

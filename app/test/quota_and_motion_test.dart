@@ -8,7 +8,7 @@ import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
-import 'package:modori/features/settings/presentation/settings.dart';
+import 'package:modori/features/settings/presentation/hub_status.dart';
 
 import 'conversations_test.dart' show MotionHub, messageTile;
 import 'support/fake_hub.dart';
@@ -62,12 +62,10 @@ class _QuotaHub extends MotionHub implements QuotaApi {
 }
 
 void main() {
-  testWidgets('settings show remaining, not spent, and preserve timestamps when unavailable', (tester) async {
+  testWidgets('the usage sheet shows remaining, not spent, and preserve timestamps when unavailable', (tester) async {
     final hub = _QuotaHub()..fillChat(2);
     await pumpApp(tester, const Size(410, 920), hub: hub, now: fixedNow);
-    showSettings(tester.element(find.byType(Composer)));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), 'codex');
+    showUsage(tester.element(find.byType(Composer)));
     await tester.pumpAndSettle();
     for (final size in const [Size(410, 920), Size(880, 900), Size(920, 410), Size(1200, 850)]) {
       setSize(tester, size);
@@ -105,21 +103,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('45분 전 기준'), findsNothing);
     expect(find.text('12/11 12:00 갱신'), findsNWidgets(3));
-    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.tap(find.byKey(const ValueKey('status-close')));
     await tester.pumpAndSettle();
   });
-  testWidgets('settings leave out a service that the usage file does not name', (tester) async {
+  testWidgets('the usage sheet leaves out a service that the usage file does not name', (tester) async {
     final hub = _QuotaHub()
       ..agy = false
       ..fillChat(2);
     await pumpApp(tester, const Size(410, 920), hub: hub, now: fixedNow);
-    showSettings(tester.element(find.byType(Composer)));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), 'codex');
+    showUsage(tester.element(find.byType(Composer)));
     await tester.pumpAndSettle();
     expect(find.text('Codex'), findsOneWidget);
     expect(find.text('agy · Gemini'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.tap(find.byKey(const ValueKey('status-close')));
     await tester.pumpAndSettle();
   });
   for (final size in const [Size(410, 920), Size(880, 900), Size(920, 410), Size(1200, 850)]) {

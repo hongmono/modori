@@ -25,7 +25,12 @@ use super::models::Choice;
 use super::update::VERSION;
 use super::*;
 use std::collections::{HashMap, HashSet, VecDeque};
-use tokio::process::Command;
+use std::process::Stdio;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    time::timeout,
+};
 
 /// One AI CLI and how it speaks ACP.
 pub struct Agent {
@@ -198,6 +203,71 @@ fn omo_command(c: &Config, omo: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// What the CLI lets one choose, such as its models. It is started for this
+/// question only and ended again: it gets no prompt, and none of the user's
+/// hooks and MCP servers run. Nothing when it cannot tell.
+pub async fn options(c: &Config, program: &str) -> Option<Vec<V>> {
+    let agent = agent(program)?;
+    let folder = env::temp_dir();
+    let mut command = agent.command(c, &folder).ok()?;
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
+        .env("PATH", engine::search_path())
+        .current_dir(&folder)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let (mut input, out) = (child.stdin.take()?, child.stdout.take()?);
+    let mut lines = BufReader::new(out).lines();
+    let mut meta = agent.meta();
+    if program == "claude" {
+        let options = &mut meta["claudeCode"]["options"];
+        options["settings"] = json!({"disableAllHooks":true});
+        options["strictMcpConfig"] = json!(true);
+    }
+    let asked = async {
+        let hello = json!({"protocolVersion":1,"clientCapabilities":{},
+            "clientInfo":{"name":SLUG,"title":PRODUCT,"version":VERSION}});
+        let open = json!({"cwd":folder,"mcpServers":[],"_meta":meta});
+        let mut answer = V::Null;
+        for (id, method, params) in [(1, "initialize", hello), (2, "session/new", open)] {
+            let call = rpc(json!({"id":id,"method":method,"params":params}));
+            input.write_all(format!("{call}\n").as_bytes()).await.ok()?;
+            input.flush().await.ok()?;
+            loop {
+                let line = lines.next_line().await.ok()??;
+                if let Ok(v) = serde_json::from_str::<V>(&line)
+                    && v["id"] == id
+                    && v.get("method").is_none()
+                {
+                    answer = v;
+                    break;
+                }
+            }
+        }
+        Some(items(&answer["result"]["configOptions"]).to_vec())
+    };
+    // The first time `npx` fetches the adapter.
+    let options = timeout(Duration::from_secs(60), asked).await.ok().flatten();
+    drop(input);
+    #[cfg(unix)]
+    let pid = child.id();
+    if timeout(Duration::from_secs(3), child.wait()).await.is_err() {
+        #[cfg(unix)]
+        if let Some(pid) = pid {
+            unsafe {
+                libc::kill(-(pid as i32), libc::SIGKILL);
+            }
+        }
+        let _ = child.kill().await;
+    }
+    options
+}
+
 /// A permission the CLI waits for. `id` is the key for `Client::permit`.
 #[derive(Debug)]
 pub struct Ask {
@@ -259,6 +329,8 @@ pub struct Client {
     queue: VecDeque<String>,
     turn: Option<Turn>,
     asks: HashMap<String, Waiting>,
+    /// What can be chosen in the conversation that opened, until it is taken.
+    pub options: Vec<V>,
 }
 const REFUSED: &str = "reject_once";
 const ALLOWED: &str = "allow_once";
@@ -285,6 +357,7 @@ impl Client {
             queue: VecDeque::new(),
             turn: None,
             asks: HashMap::new(),
+            options: vec![],
         }
     }
     fn call(&mut self, call: Call, method: &str, params: V) -> V {
@@ -458,7 +531,7 @@ impl Client {
     /// The mode and the owner's model and effort, as the CLI names them.
     fn settings(&mut self, r: &V) -> Vec<V> {
         let options = items(&r["configOptions"]).to_vec();
-        crate::models::offered(self.agent.program, &options);
+        self.options.clone_from(&options);
         let same = |o: &V, want: &str| {
             [&o["value"], &o["name"]]
                 .iter()
