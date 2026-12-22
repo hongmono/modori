@@ -7,9 +7,10 @@ name: Release
 # A tag vMAJOR.MINOR.PATCH starts it. It can also be started by hand from main for an
 # existing tag; with publish off it stops at the draft, which nobody else sees.
 #
-# Signing keys are secrets of the protected environment "release". Only the jobs "sign"
-# and "publish" read them, only for tags v* and main, and only after the owner approves.
-# Pull requests and forks never reach them.
+# Signing keys are secrets of the environment "release". Only the jobs "sign" and "publish"
+# read them, and only for tags v* and main. Pull requests and forks never reach them.
+# The owner approves once, in the environment "publish", when the signed draft has passed
+# every test. It holds no secrets, and nothing goes to TestFlight or the public before it.
 on:
   push:
     tags: ['v*']
@@ -359,8 +360,19 @@ jobs:
           fi
           "$python" -B scripts/test-installed-update.py "newer/modori-${{ matrix.target }}" newer/hub-update.json
 
-  publish:
+  approve:
     needs: [source, sign, update-test]
+    if: needs.source.outputs.publish == 'true'
+    name: approve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: publish
+    permissions: {}
+    steps:
+      - run: echo "$TAG may be published."
+
+  publish:
+    needs: [source, sign, update-test, approve]
     if: needs.source.outputs.publish == 'true'
     name: publish
     runs-on: macos-26
