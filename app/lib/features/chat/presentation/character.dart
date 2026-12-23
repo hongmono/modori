@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rive/rive.dart' as rive;
 
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/quiet.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 
 import 'package:modori/features/character/character_session.dart';
@@ -156,7 +157,13 @@ class CharacterPlayer extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
     child: IgnorePointer(
-      child: RepaintBoundary(child: CharacterGesture(mood, _LiveCharacter(file, mood, key: ObjectKey(file)))),
+      child: RepaintBoundary(
+        child: ValueListenableBuilder(
+          valueListenable: Quiet.value,
+          builder: (_, quiet, child) => TickerMode(enabled: !quiet, child: child!),
+          child: CharacterGesture(mood, _LiveCharacter(file, mood, key: ObjectKey(file))),
+        ),
+      ),
     ),
   );
 }
@@ -170,6 +177,10 @@ class _LiveCharacter extends StatefulWidget {
 }
 
 class _LiveCharacterState extends State<_LiveCharacter> {
+  // How long this track has been playing.
+  final _played = Stopwatch()..start();
+  Timer? _stop;
+
   late final controller = characterController(widget.file);
   // The supplied state machine is authored with a legacy Number input.
   // ignore: deprecated_member_use
@@ -179,16 +190,44 @@ class _LiveCharacterState extends State<_LiveCharacter> {
   void initState() {
     super.initState();
     input.value = widget.mood.track.toDouble();
+    Quiet.value.addListener(_rest);
+    _rest();
+  }
+
+  /// Stands still once nothing happens, in the pose its round begins with and
+  /// not in the middle of a blink. What it does for an answer goes on.
+  void _rest() {
+    _stop?.cancel();
+    final busy = const {CharacterMood.thinking, CharacterMood.answering, CharacterMood.listening}.contains(widget.mood);
+    if (busy || !Quiet.value.value) {
+      _played.start();
+      if (!controller.active) controller.active = true;
+      return;
+    }
+    if (!controller.active) return;
+    final animation = controller.artboard.animationNamed(widget.mood == CharacterMood.sleeping ? 'sleep' : 'idle');
+    final round = ((animation?.duration ?? 0) * 1000).round();
+    animation?.dispose();
+    final left = round == 0 ? 0 : round - _played.elapsedMilliseconds % round;
+    _stop = Timer(Duration(milliseconds: left), () {
+      _played.stop();
+      controller.active = false;
+    });
   }
 
   @override
   void didUpdateWidget(_LiveCharacter oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.mood != widget.mood) input.value = widget.mood.track.toDouble();
+    if (oldWidget.mood == widget.mood) return;
+    input.value = widget.mood.track.toDouble();
+    if (oldWidget.mood.track != widget.mood.track) _played.reset();
+    _rest();
   }
 
   @override
   void dispose() {
+    _stop?.cancel();
+    Quiet.value.removeListener(_rest);
     input.dispose();
     controller.dispose();
     super.dispose();

@@ -57,7 +57,7 @@ void main() {
     }
 
     await pump();
-    expectGlass(defaultTargetPlatform != TargetPlatform.android);
+    expectGlass(defaultTargetPlatform == TargetPlatform.iOS);
     await pump(highContrast: true);
     expectGlass(false);
     await pump();

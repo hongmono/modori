@@ -7,9 +7,11 @@ import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:modori/core/free_memory.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/runtime.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/surface.dart';
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/settings/data/updater.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
@@ -146,6 +148,19 @@ Future<Object?> _run(Map<String, dynamic> c) async {
       await _tap(_center(_byKey('send')));
     case 'settings':
       unawaited(showSettings(_find((w) => w is Scaffold)!));
+    case 'character':
+      _state.settings.setCharacterMotion(c['on'] as bool);
+    case 'flush':
+      for (var i = 0; i < (c['frames'] as int); i++) {
+        WidgetsBinding.instance.scheduleForcedFrame();
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      releaseUnusedMemory();
+    case 'clear':
+      imageCache.clear();
+      imageCache.clearLiveImages();
+    case 'opaque':
+      reduceTransparency.value = c['on'] as bool;
     case 'sidebar':
       _state.settings.toggleSidebar();
     case 'pop':

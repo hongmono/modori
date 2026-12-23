@@ -10,6 +10,7 @@ import 'package:rive/rive.dart' as rive;
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/quiet.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
@@ -215,7 +216,11 @@ class _MotionState extends ConsumerState<_Motion> {
         onscreen && ref.watch(foregroundProvider) && !Motion.still(context) && ModalRoute.isCurrentOf(context) != false;
     return ValueListenableBuilder(
       valueListenable: CharacterRuntime.powerSaving,
-      builder: (_, saving, child) => TickerMode(enabled: moving && !saving, child: child!),
+      builder: (_, saving, child) => ValueListenableBuilder(
+        valueListenable: Quiet.value,
+        builder: (_, quiet, child) => TickerMode(enabled: moving && !saving && !quiet, child: child!),
+        child: child,
+      ),
       child: RepaintBoundary(child: widget.child),
     );
   }

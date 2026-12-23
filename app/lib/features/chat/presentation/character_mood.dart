@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/core/ui/quiet.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 
@@ -112,6 +113,8 @@ class MoodTracker extends ChangeNotifier implements ValueListenable<CharacterMoo
         : pulse ?? CharacterMood.idle;
     if (mood == _mood) return;
     _mood = mood;
+    // The first mood comes while the face is built.
+    scheduleMicrotask(Quiet.wake);
     notifyListeners();
   }
 

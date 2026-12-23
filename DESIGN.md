@@ -181,7 +181,7 @@ There are three levels, all in app/lib/core/ui/surface.dart. None of them has an
 
 Dialogs and menus use a dim backdrop and one soft shadow in light mode, and only the brighter surface in dark mode.
 
-**Glass.** On iPhone and Mac a float shows 72% of its fill (80% in dark mode) over a 20px blur. It is opaque with high contrast or reduced transparency turned on. On Android it is always opaque: the backdrop would be blurred again in every scrolled frame, and that cost has not been measured on the owner's phone. Use the shared widgets and never add a blur to a single screen.
+**Glass.** On iPhone a float shows 72% of its fill (80% in dark mode) over a 20px blur. It is opaque with high contrast or reduced transparency turned on. On the Mac it is always opaque: the blur held up to 39 MB for a window of 1280 by 800. On Android too: the backdrop would be blurred again in every scrolled frame, and that cost has not been measured on the owner's phone. Use the shared widgets and never add a blur to a single screen.
 
 **Edges.** Content that scrolls under floating buttons fades out before it reaches them (ScrollEdge, FloatBar), so two texts are never read on top of each other.
 
@@ -193,7 +193,7 @@ Buttons are full pills on the phone and 8px rounded on the Mac. Code blocks and 
 
 ## Motion
 
-Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fade in place, 260ms for something that opens or grows, 320ms for a change of page. Use the shared widgets there and never write a duration in a screen. With reduced motion everything changes in one frame.
+Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fade in place, 260ms for something that opens or grows, 320ms for a change of page. Use the shared widgets there and never write a duration in a screen. With reduced motion everything changes in one frame. On the Mac what moves only to look alive, the face and moving channel icons, stands still ten seconds after the last key, pointer move or change of mood (Quiet), because motion that never ends keeps three pictures of the window in memory. It goes on at once when something happens.
 
 - **Places.** Another channel crossfades in 150ms. A list and one of its items share a horizontal axis for 320ms, the same for tasks, posts and pages on Android and the Mac. Folding never replays it.
 - **Rows** above the composer open in 260ms (Unfold), and what is in them fades in the last 150ms. The lines being read stay where they are. Sending clears them at once, because the flying bubble aims at the final layout.

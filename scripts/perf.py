@@ -230,7 +230,8 @@ def memory(app, hub, runs, parts):
 
     for run in range(runs):
         app.open()
-        note("유휴(첫 화면, 캐릭터 움직임)", 8)
+        note("첫 화면, 캐릭터 움직임", 5)
+        note("첫 화면을 가만히 두면", 14)
         app.hide(True)
         note("첫 화면에서 뒤로 보냄", 6)
         app.hide(False)
@@ -244,6 +245,7 @@ def memory(app, hub, runs, parts):
         note("사진 대화")
         scroll(app, 12, 500)
         note("사진을 넘겨 본 뒤")
+        note("사진 대화를 가만히 두면", 14)
         app("room", id=space)
         note("HTML 공간")
         app("room", id="chat")

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:modori/features/settings/presentation/connect_hub.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +16,7 @@ import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/quiet.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/navigation/presentation/shell.dart';
@@ -82,6 +84,18 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
     }
   }
 
+  bool _key(KeyEvent event) {
+    Quiet.wake();
+    return false;
+  }
+
+  // Pictures that were scrolled away come from the disk again when they are needed.
+  void _quiet() {
+    if (Quiet.value.value) imageCache.clear();
+  }
+
+  void _pointer(PointerEvent event) => Quiet.wake();
+
   // The renderer keeps an unused buffer for four more frames.
   static const _bufferLife = 6;
 
@@ -105,6 +119,9 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    Quiet.value.addListener(_quiet);
+    HardwareKeyboard.instance.addHandler(_key);
+    Quiet.wake();
     imageCache
       ..maximumSizeBytes = 16 << 20
       ..maximumSize = 64;
@@ -142,6 +159,9 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
       MacTitleRow.channel.setMethodCallHandler(null);
       MacWindow.fullScreen.value = false;
     }
+    Quiet.value.removeListener(_quiet);
+    HardwareKeyboard.instance.removeHandler(_key);
+    Quiet.stop();
     widget.state.character.detach();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -186,7 +206,17 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
                   child: wrapped!,
                 );
               },
-              child: TickerMode(enabled: !_resting, child: TapFeedback(child: child!)),
+              child: TickerMode(
+                enabled: !_resting,
+                child: Listener(
+                  onPointerDown: _pointer,
+                  onPointerMove: _pointer,
+                  onPointerHover: _pointer,
+                  onPointerSignal: _pointer,
+                  onPointerPanZoomUpdate: _pointer,
+                  child: TapFeedback(child: child!),
+                ),
+              ),
               ),
             ),
             home: ValueListenableBuilder(

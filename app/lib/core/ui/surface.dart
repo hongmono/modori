@@ -48,8 +48,11 @@ class SurfaceSettings extends StatelessWidget {
 /// Whether a floating surface has to be opaque here. High contrast and reduced
 /// transparency ask for it. Android always gets it: blurring the backdrop again
 /// for every scrolled frame is a cost no phone of ours has been measured for.
+/// So does the Mac, where the blur holds more memory than the whole window.
 bool opaqueSurfaces(BuildContext context) =>
-    defaultTargetPlatform == TargetPlatform.android || (MediaQuery.maybeHighContrastOf(context) ?? false);
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.macOS ||
+    (MediaQuery.maybeHighContrastOf(context) ?? false);
 
 /// Shadow drawn only outside [shape], so a translucent fill does not show it.
 void paintOuterShadow(Canvas canvas, Path shape, List<BoxShadow> shadows) {
