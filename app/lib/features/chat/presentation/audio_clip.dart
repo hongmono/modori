@@ -7,7 +7,6 @@ import 'package:video_player/video_player.dart';
 
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/chat/presentation/speech.dart';
 
 bool audioAttachment(String type, String name) =>
     type.startsWith('audio/') || RegExp(r'\.(m4a|mp3|wav|ogg|oga|opus|aac|flac)$', caseSensitive: false).hasMatch(name);
@@ -22,9 +21,6 @@ class AudioClip extends StatefulWidget {
   /// Shown instead of [name], which still decides the format.
   final String? label;
   final VideoPlayerController Function(Uri) player;
-
-  /// Only one thing is heard at a time.
-  static void silence() => unawaited(_AudioClipState._active?._release());
 
   @override
   State<AudioClip> createState() => _AudioClipState();
@@ -94,7 +90,6 @@ class _AudioClipState extends State<AudioClip> with WidgetsBindingObserver {
         await _player!.pause();
         return;
       }
-      speech.stop();
       final previous = _active;
       _active = this;
       setState(() {

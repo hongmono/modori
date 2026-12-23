@@ -138,7 +138,6 @@ class HttpHubRepository
       waiting: caps?['knowledge']?['waiting'],
       today: caps?['commitments']?['today'],
       settings: caps?['settings']?['revision'],
-      speech: caps?['speech'] == true,
     );
   }
 

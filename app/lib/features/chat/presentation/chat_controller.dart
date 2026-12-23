@@ -11,7 +11,6 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/command_list.dart';
-import 'package:modori/features/chat/presentation/speech.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 
 part 'chat_controller.freezed.dart';
@@ -303,7 +302,6 @@ class ChatController extends Notifier<ChatState> {
     app.boards.showSpaceChat(conversation);
     app.showConversation();
     if (roomId != id) {
-      speech.stop();
       state = state.copyWith(roomId: id);
       draft = _prefs.getString(_draftKey(id)) ?? '';
       final api = conversations;
