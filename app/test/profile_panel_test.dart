@@ -47,6 +47,7 @@ void main() {
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
   final tasksPanel = find.byKey(const ValueKey('tasks-panel'));
   final tasksButton = find.byKey(const ValueKey('tasks-button'));
+  final dot = find.byKey(const ValueKey('panel-toggle-dot'));
 
   for (final size in [const Size(390, 844), const Size(880, 920)]) {
     testWidgets('face follows the reader without moving the text at $size', (t) async {
@@ -177,7 +178,9 @@ void main() {
     expect(work, findsNWidgets(7));
     expect(t.getRect(work.first).top, greaterThan(t.getRect(header).bottom));
     expect(tasksPanel, findsNothing);
-    expect(tasksButton, findsOneWidget);
+    // The panel's own button is the only one; while the work is in sight it needs no dot.
+    expect(tasksButton, findsNothing);
+    expect(dot, findsNothing);
 
     hub.work(null);
     app.chat.directory = await hub.directory();
@@ -209,6 +212,8 @@ void main() {
     await t.pumpAndSettle();
     expect(panel, findsNothing);
     expect(app.prefs.getBool('profilePanel'), isFalse);
+    // Closed, it says that an answer is due.
+    expect(dot, findsOneWidget);
     expect(t.getSize(header).width, 76);
     expect(t.getRect(header).center.dx, closeTo(t.getRect(find.byKey(const ValueKey('mac-workspace'))).center.dx, .5));
     expect(inChat, findsNothing);
@@ -233,16 +238,6 @@ void main() {
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);
     expect(app.settings.sidebarOpen, isTrue);
-
-    // There is one panel: the work's button and the panel's own do the same.
-    await t.tap(tasksButton);
-    await t.pumpAndSettle();
-    expect(panel, findsNothing);
-    expect(tasksPanel, findsNothing);
-    expect(app.prefs.getBool('profilePanel'), isFalse);
-    await t.tap(tasksButton);
-    await t.pumpAndSettle();
-    expect(panel, findsOneWidget);
 
     // Without the room for the face the work has the panel, and it stays open as the window grows.
     setSize(t, const Size(1200, 800));

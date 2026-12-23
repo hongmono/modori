@@ -30,6 +30,7 @@ class MacProfileDock extends StatefulWidget {
     required this.open,
     required this.home,
     this.away = false,
+    this.tasks = false,
     required this.onToggle,
     required this.toolbar,
     required this.child,
@@ -41,6 +42,9 @@ class MacProfileDock extends StatefulWidget {
 
   /// The assistant is out on the desktop, so no face travels here.
   final bool away;
+
+  /// The panel lists handed-over work, so its button says when some waits or runs.
+  final bool tasks;
   final VoidCallback onToggle;
 
   /// Builds the toolbar from the space to leave for the toggle.
@@ -149,7 +153,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
                     key: const ValueKey('profile-panel-toggle'),
                     tooltip: widget.open ? '오른쪽 칸 숨기기  ⌥⌘B' : '오른쪽 칸 보기  ⌥⌘B',
                     onPressed: widget.onToggle,
-                    icon: const Icon(Symbols.dock_to_left, size: 18),
+                    icon: TasksMark(visible: widget.tasks && !widget.open, child: const Icon(Symbols.dock_to_left, size: 18)),
                   ))),
                 ),
             ],

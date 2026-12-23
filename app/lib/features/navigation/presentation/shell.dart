@@ -326,8 +326,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 open: panel,
                 home: s.atHome,
                 away: petOut,
+                tasks: tasksOn,
                 onToggle: () => s.settings.showProfilePanel(!panel),
-                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: _tasks, away: petOut),
+                // The panel's own button opens the same work.
+                toolbar: (reserve) => _MacToolbar(state: s, reserve: reserve, tasks: available ? null : _tasks, away: petOut),
                 child: _MacMotionBody(
                   child: TasksDock(
                     open: dock,

@@ -532,6 +532,47 @@ class _Details extends StatelessWidget {
 
 String taskCountsLabel(int asks, int running) => ['맡긴 일', if (asks > 0) '확인 필요 $asks', if (running > 0) '진행 중 $running'].join(' · ');
 
+/// The colour for what needs the owner or, without that, for what runs.
+Color? _tasksColor(BuildContext context, (int asks, int running) counts) => switch (counts) {
+  (> 0, _) => context.palette.needsInput,
+  (_, > 0) => context.palette.progress,
+  _ => null,
+};
+
+/// Puts that dot on the button of the Mac's panel while the panel is closed.
+class TasksMark extends ConsumerWidget {
+  const TasksMark({super.key, required this.visible, required this.child});
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!visible) return child;
+    final counts = taskCounts(ref.watch(taskProvider), readApp(context).now());
+    final color = _tasksColor(context, counts);
+    if (color == null) return child;
+    return Semantics(
+      label: taskCountsLabel(counts.$1, counts.$2),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          Positioned(
+            top: -2,
+            right: -3,
+            child: Container(
+              key: const ValueKey('panel-toggle-dot'),
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The phone's way in: a glass capsule at the top right with what needs the owner and what runs.
 class TasksBadge extends ConsumerWidget {
   const TasksBadge({super.key, required this.onTap});
@@ -594,6 +635,7 @@ class TasksBadge extends ConsumerWidget {
 
 /// The wide screen's way in: "맡긴 일" in the header, with a dot for what needs
 /// the owner or, without that, for what runs. It opens and closes the panel.
+/// The Mac leaves it out where the assistant's panel has a button of its own.
 class TasksButton extends ConsumerWidget {
   const TasksButton({super.key, required this.open, required this.onTap});
   final bool open;
@@ -603,11 +645,7 @@ class TasksButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final (asks, running) = taskCounts(ref.watch(taskProvider), readApp(context).now());
-    final dot = asks > 0
-        ? p.needsInput
-        : running > 0
-        ? p.progress
-        : null;
+    final dot = _tasksColor(context, (asks, running));
     final height = isMac ? 34.0 : 44.0;
     return Semantics(
       container: true,
