@@ -254,10 +254,10 @@ impl Store {
                             params![v.to_string(), id],
                         )?;
                         set("done")?;
-                        if tool == "schedule_save" {
-                            "저장했어요"
-                        } else {
-                            "맡겼어요"
+                        match tool {
+                            "schedule_save" => "저장했어요",
+                            "setting_change" => "바꿨어요",
+                            _ => "맡겼어요",
                         }
                         .into()
                     }

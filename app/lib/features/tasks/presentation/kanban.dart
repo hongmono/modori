@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:modori/core/assistant.dart';
@@ -254,7 +254,7 @@ class _Card extends StatelessWidget {
           child: InkWell(
             onTap: () => onOpen(context, item),
             onLongPress: () {
-              unawaited(HapticFeedback.mediumImpact());
+              Haptics.play(Touch.hold, Impact.medium);
               final box = context.findRenderObject()! as RenderBox;
               menu(context, box.localToGlobal(box.size.center(Offset.zero)));
             },

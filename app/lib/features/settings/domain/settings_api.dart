@@ -73,3 +73,10 @@ abstract interface class EnginesApi {
   Future<EngineChoices?> engines();
   Future<void> chooseEngine(String id);
 }
+
+/// [values] holds what was chosen for this device, there or anywhere else.
+typedef SettingsAnswer = ({int revision, Map<String, dynamic> values});
+
+abstract interface class SettingsApi {
+  Future<SettingsAnswer> settings(Map<String, dynamic> change);
+}

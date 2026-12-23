@@ -131,6 +131,7 @@ class MainActivity : FlutterActivity() {
         shares = IncomingShares(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         shares.offer(intent, restored)
         composer = ComposerBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        Haptics(this, flutterEngine.dartExecutor.binaryMessenger)
         // A receiving app can open the URI after the chooser closes.
         Thread {
             val cutoff = System.currentTimeMillis() - 86_400_000L

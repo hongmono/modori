@@ -69,7 +69,7 @@ Tailscale에 물을 수 없으면 거절합니다. 오류 응답의 `error`는 �
 | 시작한 것 | 비서가 할 수 있는 것 |
 |---|---|
 | 사용자의 말과 답 | 모두 |
-| 예약된 일 | 읽기, 화면, 확장의 도구, 일 맡기기. 기억은 확인을 기다리는 짐작으로 저장 |
+| 예약된 일 | 읽기, 화면, 앱 설정, 확장의 도구, 일 맡기기. 기억은 확인을 기다리는 짐작으로 저장 |
 | 화면 버튼, 이모지 | 위와 같고 일은 맡기지 못함 |
 | 맡긴 일의 보고, 실패한 실행 | 읽기, 확인 버튼이나 `anytime`이 있는 도구 |
 | 프로그램 소식, 다른 사람의 글 | 확인 버튼이나 `anytime`이 있는 도구만 |
@@ -101,9 +101,12 @@ modori send '확인했어요'
 modori ask '진행할까요?' '진행' '보류'
 modori react MESSAGE_ID '👍'
 modori event '{"channelId":"chat","name":"sample"}'
+modori settings
+modori settings hapticTap false
+modori settings fontPercent 120 Mac
 ```
 
-기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `{"action":"none"}`은 예약, 화면 버튼, 프로그램 소식에 답할 것이 없을 때 씁니다. `modori schedules`는 예약 파일을, `modori extensions`는 확장, 화면, 글과 자료 파일을 검사합니다. 도구와 로그인은 CLI 설정을 그대로 따릅니다.
+기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `{"action":"none"}`은 예약, 화면 버튼, 프로그램 소식에 답할 것이 없을 때 씁니다. `modori schedules`는 예약 파일을, `modori extensions`는 확장, 화면, 글과 자료 파일을 검사합니다. `modori settings`는 [앱 설정](#앱-설정)을 보여 주고, `ID VALUE [this|all|기기 이름]`을 붙이면 바꿉니다. 도구와 로그인은 CLI 설정을 그대로 따릅니다.
 
 ## 확장 등록
 
@@ -146,6 +149,19 @@ modori event '{"channelId":"chat","name":"sample"}'
 - 허브가 꺼져 있어 놓친 알림은 다시 켜질 때 "늦은 알림"으로 한 번 옵니다. 한 약속에서 여러 번 놓쳤으면 마지막 것만 옵니다.
 - 끝난 약속은 3시간 뒤 지난 것으로 옮깁니다. 할 일은 끝냈다고 할 때까지 남습니다.
 - 밖에서 온 글을 처리하는 동안에는 비서가 약속을 만들거나 바꿀 수 없습니다.
+
+### 앱 설정
+
+진동, 움직임, 화면 모드 같은 앱 설정의 값은 허브에 있고, 앱은 사본으로 움직입니다. 그래서 허브에 닿지 않을 때도 설정을 쓰고 바꿀 수 있습니다. 사용자가 비서에게 말해도 바뀝니다. `GET /v1/capabilities`에 `"settings":{"revision":3}`이 들어가고, 값이 바뀔 때마다 `revision`이 커지며 `space.updated` 이벤트로 알립니다.
+
+**무엇을 바꿀 수 있는지는 앱이 허브에 알려 줍니다.** 앱에 설정을 더할 때는 `app/lib/features/settings/presentation/app_settings.dart`의 목록에만 적으면 됩니다. 설정 화면, 허브, 비서가 모두 그 목록을 씁니다.
+
+- 앱은 `POST /v1/settings`에 `device`(그 기기의 고정된 UUID), `name`, `list`, `set`을 보냅니다. `list`의 항목은 `id`, `name`, `group`, `about`, `options`(`value`와 `label`), `value`(지금 쓰는 값)입니다. `each`는 기기마다 따로 정하는 설정, `own`은 허브가 보관하기 전에 이 기기에서 직접 고른 값이라는 뜻입니다. `set`은 사용자가 이 기기에서 방금 바꾼 값입니다. 응답은 `revision`과 이 기기에 적용할 `values`입니다.
+- 허브에 처음 알리는 설정에 `own`이 있으면 그 값을 그대로 이어받습니다. 이미 다른 값이 있으면 그 기기만의 값으로 둡니다.
+- 엔진 토큰의 `GET /v1/settings`는 기기와 바꿀 수 있는 설정을, `POST`는 `{"changes":[{"id":"hapticTap","value":false}],"on":"all"}`로 바꿉니다. `on`은 `this`(사용자가 마지막으로 말한 기기), `all`, 기기 이름입니다. 없으면 모든 기기이고, `each`인 설정은 말한 기기입니다.
+- 비서의 이름, 호칭, 말투, 색, 전달 표시도 `assistant.`로 시작하는 `id`로 같은 목록에 있습니다.
+
+말로 바꾸면 대화에 바뀐 내용과 `되돌리기` 버튼이 나타납니다. 버튼은 AI를 부르지 않습니다. 밖에서 온 글을 처리하는 동안에는 비서가 설정을 바꿀 수 없습니다. 허브 주소, 로그인, 알림 권한은 이 목록에 없어서 말로 바꿀 수 없습니다.
 
 ### 채널 목록
 

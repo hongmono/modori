@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS actions(
   id TEXT PRIMARY KEY, room TEXT NOT NULL, message TEXT, title TEXT NOT NULL, what TEXT NOT NULL,
   state TEXT NOT NULL, result TEXT, told INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, updated TEXT NOT NULL
 );
+-- The settings of the app, see prefs.rs. The empty device stands for all of them.
+CREATE TABLE IF NOT EXISTS settings(
+  device TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(device,key)
+);
+-- `list` is what the app there can be set to, `node` its Tailscale device, `spoke` when the owner last wrote there.
+CREATE TABLE IF NOT EXISTS setting_devices(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, node TEXT, list TEXT NOT NULL, added TEXT NOT NULL, seen TEXT NOT NULL, spoke TEXT
+);
 -- What a change replaced, kept for 30 days.
 CREATE TABLE IF NOT EXISTS knowledge_log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, item TEXT NOT NULL, before TEXT NOT NULL);
 -- Memories have their own seq as rowid, messages their negative seq.

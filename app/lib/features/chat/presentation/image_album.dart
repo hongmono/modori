@@ -247,10 +247,10 @@ class _ImageAlbumState extends State<ImageAlbum> with SingleTickerProviderStateM
         style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
         icon: Icon(delta < 0 ? Icons.chevron_left : Icons.chevron_right),
         onPressed: () {
-          if (MediaQuery.disableAnimationsOf(context)) {
+          if (Motion.still(context)) {
             _pages.jumpToPage(target);
           } else {
-            _pages.animateToPage(target, duration: Motion.standard, curve: Motion.move);
+            _pages.animateToPage(target, duration: Motion.paced(Motion.standard), curve: Motion.move);
           }
         },
       ),
@@ -443,10 +443,10 @@ class _GalleryState extends State<_Gallery> {
 
   void _step(int delta) {
     final target = _index + delta;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (Motion.still(context)) {
       _pages.jumpToPage(target);
     } else {
-      _pages.animateToPage(target, duration: Motion.standard, curve: Motion.enter);
+      _pages.animateToPage(target, duration: Motion.paced(Motion.standard), curve: Motion.enter);
     }
   }
 
@@ -653,7 +653,7 @@ class _ZoomPage extends StatefulWidget {
 
 class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixin {
   final _matrix = TransformationController();
-  late final AnimationController _clock = AnimationController(vsync: this, duration: Motion.standard)
+  late final AnimationController _clock = AnimationController(vsync: this, duration: Motion.paced(Motion.standard))
     ..addListener(() => _matrix.value = _tween.transform(Motion.enter.transform(_clock.value)));
   late Matrix4Tween _tween;
   Offset _tap = Offset.zero;
@@ -686,7 +686,7 @@ class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixi
         : (Matrix4.identity()
             ..translateByDouble(-2 * _tap.dx, -2 * _tap.dy, 0, 1)
             ..scaleByDouble(3, 3, 1, 1));
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (Motion.still(context)) {
       _matrix.value = target;
     } else {
       _tween = Matrix4Tween(begin: _matrix.value, end: target);

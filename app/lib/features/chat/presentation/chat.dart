@@ -69,7 +69,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   final _tray = GlobalKey(), _history = GlobalKey(), _composer = GlobalKey();
   final _previews = List.generate(10, (_) => GlobalKey());
   var _pill = GlobalKey();
-  late final AnimationController _clock = AnimationController(vsync: this, duration: Motion.page)
+  late final AnimationController _clock = AnimationController(vsync: this, duration: Motion.paced(Motion.page))
     ..addStatusListener((status) {
       if (status == AnimationStatus.completed && _clock.value == 1 && mounted) setState(() => _flight = null);
     });
@@ -99,7 +99,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   }
 
   void _launch(AppState s) {
-    final motion = s.settings.sendMotion && !MediaQuery.disableAnimationsOf(context);
+    final motion = s.settings.sendMotion && !Motion.still(context);
     final scrolled = _scroll.hasClients && _scroll.offset > 0;
     // Settle the list before the overlay measures its landing position.
     if (scrolled) _scroll.jumpTo(0);
@@ -224,7 +224,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         _discardOutgoing();
       }
     }
-    if (last == null || s.chat.alerts || MediaQuery.disableAnimationsOf(context)) {
+    if (last == null || s.chat.alerts || Motion.still(context)) {
       _flight = null;
       return;
     }
@@ -247,7 +247,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     if (from == null || prior == null) return;
     _flight = BubbleFlight(from: from, label: prior, mine: false, messageId: replies.first.id);
-    _clock.duration = Motion.page;
+    _clock.duration = Motion.paced(Motion.page);
     _clock.forward(from: 0);
   }
 

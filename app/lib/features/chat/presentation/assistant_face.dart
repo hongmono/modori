@@ -36,8 +36,8 @@ class FaceScope extends StatefulWidget {
 class FaceScopeState extends State<FaceScope> with TickerProviderStateMixin {
   bool get _small => widget.compact || widget.panel;
   bool get panel => widget.panel;
-  late final _compact = AnimationController(vsync: this, duration: Motion.standard, value: _small ? 1 : 0);
-  late final _scrolled = AnimationController(vsync: this, duration: Motion.standard);
+  late final _compact = AnimationController(vsync: this, duration: Motion.paced(Motion.standard), value: _small ? 1 : 0);
+  late final _scrolled = AnimationController(vsync: this, duration: Motion.paced(Motion.standard));
   late final Listenable motion = Listenable.merge([_compact, _scrolled]);
 
   /// Without the part that follows the finger, for anything that resizes the list.

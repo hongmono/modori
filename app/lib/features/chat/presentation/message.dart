@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/attachments.dart';
@@ -95,7 +96,7 @@ class _MessageTileState extends State<MessageTile> {
 
   Future<void> menu([Offset? at]) async {
     final s = readApp(context);
-    if (!isMac) HapticFeedback.heavyImpact();
+    if (!isMac) Haptics.play(Touch.hold, Impact.heavy);
     final action = await showMessageMenu(context, m, _hero, MessageTile(m, aboveComposer: true, preview: true), at: at);
     if (!mounted || action == null) return;
     switch (action) {
@@ -331,7 +332,7 @@ class _MessageTileState extends State<MessageTile> {
         ),
       ),
     );
-    if (widget.preview || MediaQuery.disableAnimationsOf(context)) return body;
+    if (widget.preview || Motion.still(context)) return body;
     return Hero(
       tag: _hero,
       createRectTween: (a, b) => RectTween(begin: a, end: b),

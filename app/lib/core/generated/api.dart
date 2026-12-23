@@ -124,6 +124,10 @@ abstract class Hub implements RustOpaqueInterface {
 
   Future<void> setExtension({required String id, required bool enabled});
 
+  /// What this device can be set to and what was changed on it. The hub answers
+  /// with what was chosen for it.
+  Future<String> settings({required String change});
+
   Future<String> space({
     required String id,
     String? command,

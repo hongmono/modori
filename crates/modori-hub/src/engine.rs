@@ -402,6 +402,23 @@ pub async fn cli(c: Config, args: &[String]) -> Result<()> {
         println!("{status}");
         return Ok(());
     }
+    if args[0] == "settings" {
+        let url = format!("{base}/settings");
+        let r = match &args[1..] {
+            [] => client.get(url).send().await?,
+            [id, value, on @ ..] if on.len() < 2 => {
+                let change =
+                    json!({"changes":[{"id":id,"value":value}],"on":on.first(),"room":room});
+                client.post(url).json(&change).send().await?
+            }
+            _ => anyhow::bail!("{SLUG} settings [ID VALUE [DEVICE]]"),
+        };
+        let ok = r.status().is_success();
+        let v: V = r.json().await?;
+        ensure!(ok, "{}", s(&v["error"]));
+        println!("{v}");
+        return Ok(());
+    }
     let [cmd, arg, rest @ ..] = args else {
         anyhow::bail!("{SLUG} send TEXT | ask QUESTION OPTION... | react ID EMOJI")
     };
@@ -1238,14 +1255,20 @@ async fn try_deliver(
 ) -> Result<()> {
     let id = event.get("id").unwrap_or(&event["messageId"]);
     let room = s(&event["channelId"]).to_owned();
-    let plain: String = answer.text.chars().take(100_000).collect();
+    let mut plain: String = answer.text.chars().take(100_000).collect();
     let mut notes = vec![];
     let action = action(&answer.text);
-    let silent = action["action"] == "none"
+    let mut silent = action["action"] == "none"
         && matches!(
             s(&event["kind"]),
             "program" | "schedule" | "screen" | "work" | "action"
         );
+    if action["action"] == "none" && !silent {
+        // The user wrote something. Only what the hub said about a setting can stand for the answer.
+        let (room, id) = (room.clone(), s(id).to_owned());
+        silent = h.run(move |st| st.setting_said(&room, &id)).await?;
+        plain = "네, 알겠어요.".into();
+    }
     let (cmd, body, files) = match s(&action["action"]) {
         "ask" => (
             "ask",

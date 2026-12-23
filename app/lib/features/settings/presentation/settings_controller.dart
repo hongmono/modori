@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/core/product.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/features/settings/data/updater.dart';
 
 @immutable
@@ -22,7 +24,22 @@ class Preferences {
     this.characterMotion,
     required this.enterSends,
     this.accent,
+    this.kept = initial,
   });
+
+  /// Settings that need no more than being kept, with what they start as.
+  static const initial = <String, Object>{
+    'haptics': true,
+    'hapticStrength': 'normal',
+    'hapticTap': true,
+    'hapticHold': true,
+    'hapticSend': true,
+    'hapticMenu': true,
+    'hapticSort': true,
+    'hapticTimer': true,
+    'motionSpeed': 'normal',
+  };
+  final Map<String, Object> kept;
   final ThemeMode themeMode;
   final bool sidebarOpen, profilePanel, tasksPanel, notifications, preview, sendMotion, enterSends;
   final int fontPercent;
@@ -40,6 +57,7 @@ class Preferences {
     bool? characterMotion,
     bool? enterSends,
     int? accent,
+    Map<String, Object>? kept,
   }) => Preferences(
     themeMode: themeMode ?? this.themeMode,
     sidebarOpen: sidebarOpen ?? this.sidebarOpen,
@@ -56,6 +74,7 @@ class Preferences {
         : accent == 0
         ? null
         : Color(accent),
+    kept: kept ?? this.kept,
   );
 }
 
@@ -68,6 +87,8 @@ class SettingsController extends Notifier<Preferences> {
   Preferences build() {
     final prefs = app.prefs;
     final accent = prefs.getInt('accent') ?? 0;
+    final kept = {for (final e in Preferences.initial.entries) e.key: prefs.get(e.key) ?? e.value};
+    _feel(kept);
     return Preferences(
       fontPercent: prefs.getInt('fontPercent') ?? 100,
       accent: accent == 0 ? null : Color(accent),
@@ -81,9 +102,46 @@ class SettingsController extends Notifier<Preferences> {
       tasksPanel: prefs.getBool('tasksPanel') ?? !isMac,
       notifications: false,
       preview: prefs.getBool('preview') ?? true,
+      kept: kept,
     );
   }
 
+  Object value(String id) => state.kept[id]!;
+  void keep(String id, Object value) {
+    state = state.change(kept: {...state.kept, id: value});
+    app.prefs.set(id, value);
+    _feel(state.kept);
+  }
+
+  /// Motion and vibration start in many places that know no settings.
+  static void _feel(Map<String, Object> kept) {
+    Motion.pace = switch (kept['motionSpeed']) {
+      'fast' => .6,
+      'slow' => 1.6,
+      'off' => 0,
+      _ => 1,
+    };
+    Haptics.strength = switch (kept['hapticStrength']) {
+      'weak' => -1,
+      'strong' => 1,
+      _ => 0,
+    };
+    Haptics.off = {
+      for (final (touch, id) in const [
+        (Touch.tap, 'hapticTap'),
+        (Touch.hold, 'hapticHold'),
+        (Touch.send, 'hapticSend'),
+        (Touch.menu, 'hapticMenu'),
+        (Touch.sort, 'hapticSort'),
+        (Touch.timer, 'hapticTimer'),
+      ])
+        if (kept['haptics'] == false || kept[id] == false) touch,
+    };
+  }
+
+  int get fontPercent => state.fontPercent;
+  int get accent => state.accent?.toARGB32() ?? 0;
+  bool? get characterMotion => state.characterMotion;
   ThemeMode get themeMode => state.themeMode;
   bool get sidebarOpen => state.sidebarOpen;
   bool get profilePanel => state.profilePanel;

@@ -12,6 +12,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/settings/presentation/app_settings.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 
 import 'character.dart' show CharacterRuntime;
@@ -76,6 +77,12 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
     _set(supported: true);
     if (app.prefs.getBool('desktopPet') ?? false) await _serial(_show);
   }
+
+  bool get supported => state.supported;
+  int get size => state.size;
+
+  /// Where the owner wants it, also while its window is still opening.
+  bool get wanted => app.prefs.getBool('desktopPet') ?? false;
 
   Future<void> setOut(bool out) async {
     unawaited(app.prefs.setBool('desktopPet', out));
@@ -303,6 +310,7 @@ class PetController extends Notifier<PetState> with WidgetsBindingObserver {
         app.revealRoom?.call();
         app.chat.openRoom(call.arguments == true ? _replyRoom ?? 'chat' : 'chat', conversation: true);
       case 'home':
+        ref.read(settingsSyncProvider).chosen('desktopPet', false);
         await setOut(false);
     }
     return null;

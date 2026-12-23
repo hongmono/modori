@@ -35,6 +35,7 @@ mod models;
 mod peer;
 mod plugin;
 mod posts;
+mod prefs;
 mod profile;
 mod programs;
 mod push;
@@ -385,6 +386,8 @@ struct Store {
     files: files::Files,
     post_problems: Vec<String>,
     programs: std::collections::HashMap<String, programs::Status>,
+    /// A change of the profile that waits for the end of a transaction, see prefs.rs.
+    later: std::cell::RefCell<Option<V>>,
 }
 impl std::ops::Deref for Store {
     type Target = Connection;
@@ -429,6 +432,7 @@ impl Store {
             files: Default::default(),
             post_problems: vec![],
             programs: Default::default(),
+            later: Default::default(),
         };
         st.base = (st.c.channels.clone(), st.c.extensions.clone());
         if !st.c.dev {
@@ -605,12 +609,12 @@ async fn main() -> Result<()> {
             library::cli(&Config::load()?);
             Ok(())
         }
-        Some("send" | "ask" | "react" | "status" | "event") => {
+        Some("send" | "ask" | "react" | "status" | "event" | "settings") => {
             engine::cli(Config::load()?, &args).await
         }
         _ => {
             println!(
-                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | schedules | extensions"
+                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | settings [ID VALUE [DEVICE]] | schedules | extensions"
             );
             Ok(())
         }

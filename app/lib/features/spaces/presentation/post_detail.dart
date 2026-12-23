@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -560,7 +560,7 @@ class _CountdownState extends State<_Countdown> {
         remaining = (until.difference(DateTime.now()).inMilliseconds / 1000).ceil().clamp(0, widget.seconds);
         if (remaining == 0) {
           stop(0);
-          HapticFeedback.mediumImpact();
+          Haptics.play(Touch.timer, Impact.medium);
           _notice(context, '타이머가 끝났어요.');
         }
       });

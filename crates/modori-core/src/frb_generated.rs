@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1647083961;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2129703644;
 
 // Section: executor
 
@@ -1530,6 +1530,63 @@ fn wire__crate__api__Hub_set_extension_impl(
         },
     )
 }
+fn wire__crate__api__Hub_settings_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Hub_settings",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Hub>,
+            >>::sse_decode(&mut deserializer);
+            let api_change = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::Hub::settings(&*api_that_guard, api_change).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__Hub_space_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2964,25 +3021,26 @@ fn pde_ffi_dispatcher_primary_impl(
         24 => wire__crate__api__Hub_screen_action_impl(port, ptr, rust_vec_len, data_len),
         25 => wire__crate__api__Hub_send_request_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__crate__api__Hub_set_extension_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__Hub_space_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__Hub_subscribe_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__Hub_task_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__Hub_update_channel_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__Hub_update_profile_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__Hub_update_watcher_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__Hub_upload_avatar_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__Hub_upload_icon_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__Hub_widget_action_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__Hub_widget_art_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__Hub_widgets_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__Store_open_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__Store_put_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__Store_snapshot_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__attachment_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__check_rive_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__draw_art_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__open_attachment_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__verify_release_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__Hub_settings_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__Hub_space_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__Hub_subscribe_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__Hub_task_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__Hub_update_channel_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__Hub_update_profile_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__Hub_update_watcher_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__Hub_upload_avatar_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__Hub_upload_icon_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__Hub_widget_action_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__Hub_widget_art_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__Hub_widgets_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__Store_open_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__Store_put_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__Store_snapshot_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__attachment_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__check_rive_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__draw_art_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__open_attachment_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__verify_release_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2998,7 +3056,7 @@ fn pde_ffi_dispatcher_sync_impl(
         5 => wire__crate__api__Feed_stop_impl(ptr, rust_vec_len, data_len),
         7 => wire__crate__api__Hub_cached_messages_impl(ptr, rust_vec_len, data_len),
         10 => wire__crate__api__Hub_close_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__Store_connect_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__Store_connect_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

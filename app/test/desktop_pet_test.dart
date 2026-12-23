@@ -257,6 +257,8 @@ void main() {
     final row = find.textContaining('꺼내기');
     final list = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(row, 200, scrollable: list);
+    await t.ensureVisible(row);
+    await t.pumpAndSettle();
     final toggle = find.descendant(
       of: find.ancestor(of: row, matching: find.byType(Row)).first,
       matching: find.byType(Switch),
@@ -268,6 +270,8 @@ void main() {
     expect(app.container.read(petOutProvider), isTrue);
     expect(faces(t), isEmpty);
     await t.scrollUntilVisible(find.text('비서 프로필'), -200, scrollable: list);
+    await t.ensureVisible(find.text('비서 프로필'));
+    await t.pumpAndSettle();
     await t.tap(find.text('비서 프로필'));
     await t.pumpAndSettle();
     expect(faces(t), hasLength(1), reason: 'only the look to choose');
@@ -286,6 +290,8 @@ void main() {
       200,
       scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first,
     );
+    await t.ensureVisible(row);
+    await t.pumpAndSettle();
     await t.tap(row);
     await t.pumpAndSettle();
     await t.tap(find.text('150%').last);

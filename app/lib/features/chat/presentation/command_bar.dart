@@ -54,7 +54,7 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
   @override
   void initState() {
     super.initState();
-    _motion = AnimationController(vsync: this, duration: Motion.standard, reverseDuration: Motion.quick)
+    _motion = AnimationController(vsync: this, duration: Motion.paced(Motion.standard), reverseDuration: Motion.paced(Motion.quick))
       ..addStatusListener((status) {
         if (status == AnimationStatus.dismissed && !_open && _overlay.isShowing) _overlay.hide();
       });

@@ -59,10 +59,12 @@ class PreferencesStore {
   String? getString(String key) => _values[key] as String?;
   int? getInt(String key) => _values[key] as int?;
   bool? getBool(String key) => _values[key] as bool?;
+  Object? get(String key) => _values[key];
   bool containsKey(String key) => _values.containsKey(key);
   Future<void> setInt(String key, int value) => _set(key, value);
   Future<void> setBool(String key, bool value) => _set(key, value);
   Future<void> setString(String key, String value) => _set(key, value);
+  Future<void> set(String key, Object value) => _set(key, value);
   Future<void> _set(String key, Object value) {
     _values[key] = value;
     return _io.run(() {

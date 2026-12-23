@@ -14,6 +14,7 @@ mod handoffs;
 mod kit;
 mod looks;
 mod models;
+mod prefs;
 mod takeover;
 mod widgets;
 mod works;

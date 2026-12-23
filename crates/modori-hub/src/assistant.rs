@@ -45,6 +45,10 @@ Screens and tools of this app
 - Tools whose name starts with the name of an extension were added for this user. What <set-up> says about them holds.
 - A tool that the user has to confirm shows them its values and a button by itself. Call it once with everything filled in, then only say that they can press the button.
 
+Settings of this app
+- How the app looks, moves, vibrates and answers to touch, and your own name, manner and colour, are settings. When the user wants one of them different, look with `setting_list` and change it with `setting_change` at once, without asking. A wish such as "it shakes too much" is one too: take the setting that fits best.
+- Only what is in the list can be set. For anything else say that the app has no setting for it yet. Another AI cannot change the app either, so do not hand that over.
+
 Facts about the user and other people
 - Look them up with `person_get` or `memory_search` before you answer. Never guess. If nothing is found, say that you do not know and offer to remember it.
 - Exact facts about a person (birthday, address, phone, job, family, likes, allergies) go to `person_save`. Everything else worth knowing in three months goes to `memory_save`, one full sentence in the user's language that makes sense on its own. A search in that language finds nothing else.
@@ -253,6 +257,24 @@ fn tools() -> V {
             }),
             &["id", "action"]
         ),
+        tool(
+            "setting_list",
+            "What can be set in the user's app, with the values it can have and the one it has on each device now. Those whose `usually` is this device differ between devices; the others are for all.",
+            json!({}),
+            &[]
+        ),
+        tool(
+            "setting_change",
+            "Changes settings of the user's app. It works at once on every device that is open, on the others when they are opened.",
+            json!({
+                "changes":{"type":"array","items":{"type":"object","properties":{
+                    "id":text("From setting_list"),
+                    "value":{"type":["string","boolean","integer"],"description":"One of the values of its options, or a text where it has none. A colour is #RRGGBB"}
+                },"required":["id","value"],"additionalProperties":false}},
+                "on":text("Only when the user says where: this, all or the name of a device")
+            }),
+            &["changes"]
+        ),
     ])
 }
 
@@ -376,7 +398,7 @@ struct Turn {
 fn limit(tool: &str) -> From {
     match tool {
         "work_send" | "schedule_save" => From::Owner,
-        "work_start" => From::Scheduled,
+        "work_start" | "setting_change" => From::Scheduled,
         "screen_act" => From::Planned,
         // They read, or keep what they get as a proposal.
         _ => From::Report,
@@ -409,11 +431,17 @@ pub async fn tool(h: &Hub, b: &V) -> Result<V> {
         .run(move |st| {
             // What starts other things only goes on without a button when nobody
             // else could have asked for it.
-            if turn.tainted && matches!(tool.as_str(), "work_start" | "work_send" | "schedule_save")
+            if turn.tainted
+                && matches!(
+                    tool.as_str(),
+                    "work_start" | "work_send" | "schedule_save" | "setting_change"
+                )
             {
                 return st.ask_first(&tool, &args, &turn);
             }
-            st.counting(|| st.assistant_tool(&tool, &args, &turn))
+            let done = st.counting(|| st.assistant_tool(&tool, &args, &turn))?;
+            st.apply_later()?;
+            Ok(done)
         })
         .await?;
     h.notify();
@@ -434,7 +462,8 @@ impl Store {
             "schedule_list" => self.schedule_list(args),
             "screen_get" => self.screen_get(args),
             "screen_act" => self.screen_act(args),
-            "work_start" | "work_send" | "schedule_save" => {
+            "setting_list" => self.setting_list(args),
+            "work_start" | "work_send" | "schedule_save" | "setting_change" => {
                 self.transactionally(|| self.set_going(tool, args, &turn.room, message))
             }
             _ => {
@@ -460,6 +489,7 @@ impl Store {
             "work_start" => self.work_start(args, room, message),
             "work_send" => self.work_send(args),
             "schedule_save" => self.schedule_save(args, room),
+            "setting_change" => self.setting_change(args, room),
             _ => Err(knowledge::wrong("unknown tool")),
         }
     }
@@ -473,6 +503,7 @@ impl Store {
                 let lines = format!("{}\n{}\n> {}", text("title"), when.trim(), text("prompt"));
                 ("정해진 때에 할 일", lines, "저장")
             }
+            "setting_change" => ("앱 설정 바꾸기", self.setting_words(args)?, "바꾸기"),
             "work_send" => (
                 "맡긴 일에 이어서 시키기",
                 format!("> {}", text("text")),

@@ -112,7 +112,7 @@ class _Notice extends StatefulWidget {
 
 class _NoticeState extends State<_Notice> with SingleTickerProviderStateMixin {
   static const _stay = Duration(seconds: 4);
-  late final _c = AnimationController(vsync: this, duration: Motion.standard, reverseDuration: Motion.quick)
+  late final _c = AnimationController(vsync: this, duration: Motion.paced(Motion.standard), reverseDuration: Motion.paced(Motion.quick))
     ..addStatusListener((status) {
       if (status == AnimationStatus.completed) _timer = Timer(_stay, _leave);
       if (status == AnimationStatus.dismissed) widget.onDone();
@@ -121,7 +121,7 @@ class _NoticeState extends State<_Notice> with SingleTickerProviderStateMixin {
   Timer? _timer;
   _NoticeAnchorState? _anchor = _anchors.current;
 
-  bool get _still => MediaQuery.disableAnimationsOf(context);
+  bool get _still => Motion.still(context);
 
   void _leave() => _still ? widget.onDone() : _c.reverse();
 

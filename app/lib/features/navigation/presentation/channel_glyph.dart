@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:rive/rive.dart' as rive;
@@ -211,7 +212,7 @@ class _MotionState extends ConsumerState<_Motion> {
     MediaQuery.sizeOf(context); // Resizing moves rows without a scroll event.
     _measure();
     final moving =
-        onscreen && ref.watch(foregroundProvider) && !MediaQuery.disableAnimationsOf(context) && ModalRoute.isCurrentOf(context) != false;
+        onscreen && ref.watch(foregroundProvider) && !Motion.still(context) && ModalRoute.isCurrentOf(context) != false;
     return ValueListenableBuilder(
       valueListenable: CharacterRuntime.powerSaving,
       builder: (_, saving, child) => TickerMode(enabled: moving && !saving, child: child!),

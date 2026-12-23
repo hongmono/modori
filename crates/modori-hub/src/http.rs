@@ -184,6 +184,7 @@ async fn handler(State(ep): State<Endpoint>, Query(q): Query<V>, req: Request) -
             | "/v1/memories"
             | "/v1/knowledge"
             | "/v1/commitments"
+            | "/v1/settings"
     );
     // Wait for accepted writes (including multipart uploads) before restarting.
     let _write = if req.method() == "POST" {
@@ -276,7 +277,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         h.tailnet.admit(c, conn, headers, health).await?;
     }
     // From here on the caller is the owner, the engine or a read-only developer.
-    let node = if !engine && post && path == "/v1/devices" {
+    let node = if !engine
+        && post
+        && (matches!(path, "/v1/devices" | "/v1/settings") || path.starts_with("/v1/rooms/"))
+    {
         h.tailnet.node(headers).await
     } else {
         None
@@ -582,6 +586,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     ["capabilities"] => st.capabilities(),
                     ["knowledge"] if !engine && !st.c.dev => st.about(&q),
                     ["commitments"] if !engine && !st.c.dev => st.commitments(commitments::clock()),
+                    ["settings"] if engine && !st.c.dev => st.setting_list(&json!({})),
                     ["screens", id] if !engine && !st.c.dev => st.screen_page(id, q.get("cursor").and_then(V::as_str).unwrap_or("0")),
                     ["watchers"] if !engine && !st.c.dev => st.watchers(),
                     ["rooms"] => st.directory(engine),
@@ -617,6 +622,21 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     check(files.is_empty(),400)?;
                     st.change_commitment(&body, commitments::clock())
                 }
+                ["settings"] if !engine && !st.c.dev => {
+                    check(files.is_empty(),400)?;
+                    st.settings_device(&body, node)
+                }
+                // The assistant in a terminal, on the owner's word.
+                ["settings"] if engine && !st.c.dev => {
+                    fields(&body, "changes on room")?;
+                    let room = body["room"].as_str().unwrap_or("chat").to_owned();
+                    check(valid_id(&room) && !st.c.transcript(&room), 400)?;
+                    let mut change = body;
+                    remove(&mut change, "room");
+                    let done = st.transactionally(|| st.setting_change(&change, &room))?;
+                    st.apply_later()?;
+                    Ok(done)
+                }
                 ["profile","avatar"] if !engine => st.upload_avatar(files),
                 [target @ ("extensions" | "watchers")] if !engine => {
                     check(files.is_empty(),400)?;
@@ -634,7 +654,15 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 }
                 // Only the hub asks for what a program needs.
                 ["rooms", _, "form" | "login" | "ask"] if engine && programs::reserved(&body) => Err(fail(403, "reserved key")),
-                ["rooms", id, cmd] => st.command(engine, id, cmd, &body, files),
+                ["rooms", id, cmd] => {
+                    let said = matches!(*cmd, "send" | "answer");
+                    if said && !engine {
+                        st.setting_spoke(node.as_deref())?;
+                    }
+                    let done = st.command(engine, id, cmd, &body, files)?;
+                    st.apply_later()?;
+                    Ok(done)
+                }
                 ["deliveries", seq, stage] if engine => st.received(num(seq)?, s(&body["messageId"]), stage),
                 ["messages", seq, "received"] if engine => st.received_chat(num(seq)?),
                 ["navigation"] if !engine => st.navigation(&body),

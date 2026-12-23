@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:modori/core/ui/haptics.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -460,7 +461,7 @@ class ChatController extends Notifier<ChatState> {
     _publishComposer();
     try {
       if (api != null) {
-        unawaited(HapticFeedback.lightImpact());
+        Haptics.play(Touch.send, Impact.light);
         await api.action(id, 'send', {'text': text, if (parent != null) 'replyTo': parent.id}, files: List.of(attachments));
         if (_disposed || hub != repository) return null;
         if (_quotes[id] == parent) _quotes.remove(id);

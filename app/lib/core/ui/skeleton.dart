@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 
 /// The shape a placeholder takes while a screen waits for its first content.
@@ -44,7 +45,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (Motion.still(context)) {
       _sweep.reset();
     } else if (!_sweep.isAnimating) {
       _sweep.repeat();

@@ -295,6 +295,15 @@ impl Hub {
         Ok(h.request(url, change, 200, false).await?.to_string())
     }
 
+    /// What this device can be set to and what was changed on it. The hub answers
+    /// with what was chosen for it.
+    pub async fn settings(&self, change: String) -> Result<String> {
+        let h = &self.0;
+        let url = h.url(&["settings"])?;
+        let change = serde_json::from_str(&change)?;
+        Ok(h.request(url, Some(change), 200, false).await?.to_string())
+    }
+
     pub async fn space(
         &self,
         id: String,

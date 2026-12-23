@@ -1,14 +1,21 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:modori/core/network/hub_client.dart';
 import 'package:modori/features/settings/domain/settings.dart';
 import 'package:modori/features/settings/domain/settings_api.dart';
 
-mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi, MachineApi {
+mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi, MachineApi, SettingsApi {
   HubClient get client;
 
   @override
   Future<Usage> usage() async => Usage.fromJson(await client.fetch(Resource.usage));
+
+  @override
+  Future<SettingsAnswer> settings(Map<String, dynamic> change) async {
+    final data = await client.decode(client.core.settings(change: jsonEncode(change)));
+    return (revision: data['revision'] as int, values: data['values'] as Map<String, dynamic>);
+  }
 
   @override
   Future<HubMachine?> machine() async {

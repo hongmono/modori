@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/notice.dart';
@@ -68,7 +68,7 @@ class _ArrangeListState extends State<ArrangeList> {
         return ReorderableDelayedDragStartListener(key: key, index: i, enabled: saving == null, child: child);
       },
       onReorderStart: (i) {
-        HapticFeedback.selectionClick();
+        Haptics.play(Touch.sort, Impact.selection);
         start = i;
       },
       onReorderEnd: (end) {

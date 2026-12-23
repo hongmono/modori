@@ -9,15 +9,21 @@ import 'package:flutter/rendering.dart';
 /// Shared by the panels that push the Mac conversation from either side.
 final macSpring = SpringDescription.withDampingRatio(mass: 1.0, stiffness: 360.0, ratio: 1.0);
 
-/// Motion tokens. Everything collapses to zero when the system asks for reduced motion.
+/// Motion tokens. Everything collapses to zero when the system or the owner asks for none.
 abstract final class Motion {
+  /// How long everything takes against the usual. Zero is no motion.
+  static double pace = 1;
   static const quick = Duration(milliseconds: 150);
   static const standard = Duration(milliseconds: 260);
   static const page = Duration(milliseconds: 320);
   static const enter = Curves.easeOutCubic;
   static const move = Curves.easeInOutCubic;
 
-  static Duration of(BuildContext context, Duration d) => MediaQuery.maybeDisableAnimationsOf(context) ?? false ? Duration.zero : d;
+  static bool still(BuildContext context) => pace == 0 || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+  static Duration of(BuildContext context, Duration d) => still(context) ? Duration.zero : paced(d);
+
+  /// Where the system's wish is looked at when it starts.
+  static Duration paced(Duration d) => d * pace;
 
   /// For every sheet that rises from the bottom.
   static AnimationStyle sheet(BuildContext context) =>
@@ -83,10 +89,10 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (Motion.still(context)) {
       if (_c.value < 1) _c.value = 1;
     } else if (_c.value < 1 && !_c.isAnimating) {
-      _c.duration = Motion.page + _delay;
+      _c.duration = Motion.paced(Motion.page + _delay);
       _c.forward();
     }
   }
@@ -305,7 +311,7 @@ class FadeWhenReady extends StatefulWidget {
 }
 
 class _FadeWhenReadyState extends State<FadeWhenReady> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: Motion.quick, value: widget.ready ? 1 : 0);
+  late final _c = AnimationController(vsync: this, duration: Motion.paced(Motion.quick), value: widget.ready ? 1 : 0);
   late final _opacity = CurvedAnimation(parent: _c, curve: Motion.enter);
 
   @override
@@ -350,7 +356,7 @@ class Resize extends StatefulWidget {
 }
 
 class _ResizeState extends State<Resize> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: Motion.standard, value: 1);
+  late final _c = AnimationController(vsync: this, duration: Motion.paced(Motion.standard), value: 1);
   late final _height = _c.drive(CurveTween(curve: Motion.move));
 
   /// What leaves keeps its width, also when the new content is narrower.
@@ -475,7 +481,7 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _shown = widget.child;
-    _c = AnimationController(vsync: this, duration: Motion.standard, value: _shown == null ? 0 : 1)
+    _c = AnimationController(vsync: this, duration: Motion.paced(Motion.standard), value: _shown == null ? 0 : 1)
       ..addStatusListener((status) {
         if (!mounted) return;
         if (status == AnimationStatus.dismissed && _shown != null) setState(() => _shown = null);
@@ -612,7 +618,7 @@ class AxisPageTransitionsBuilder extends PageTransitionsBuilder {
   const AxisPageTransitionsBuilder();
 
   @override
-  Duration get transitionDuration => Motion.page;
+  Duration get transitionDuration => Motion.paced(Motion.page);
 
   @override
   Widget buildTransitions<T>(
@@ -636,7 +642,7 @@ class AxisPageTransitionsBuilder extends PageTransitionsBuilder {
         child: child,
       ),
     );
-    final still = MediaQuery.disableAnimationsOf(context);
+    final still = Motion.still(context);
     if (defaultTargetPlatform != TargetPlatform.android) return still ? child : axis(animation, secondaryAnimation);
     // The system's back preview moves the page with the finger. Flutter's own
     // builder listens for it and draws it, and stands still the rest of the time.

@@ -451,6 +451,10 @@ impl Store {
             m["answer"] = json!(said);
             return Ok(());
         }
+        if !m["setting"].is_null() {
+            m["answer"] = json!(self.setting_undo(&m["setting"])?);
+            return Ok(());
+        }
         if let Some(id) = m["action"].as_str() {
             let index = b["indices"][0].as_u64().ok_or(fail(400, "invalid input"))?;
             m["answer"] = json!(self.action_answered(id, index)?);

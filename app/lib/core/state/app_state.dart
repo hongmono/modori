@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:modori/core/assistant.dart';
@@ -17,6 +18,7 @@ import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
 import 'package:modori/features/settings/data/updater.dart';
+import 'package:modori/features/settings/presentation/app_settings.dart';
 import 'package:modori/features/settings/presentation/home_widgets.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
@@ -132,6 +134,7 @@ class AppState {
       final profile = await api.assistant();
       if (_disposed || generation != _identityGeneration || !identical(api, repository)) return;
       assistant.value = profile;
+      unawaited(container.read(settingsSyncProvider).check(profile.settings));
       if (Platform.isAndroid || Platform.isMacOS || Platform.isIOS) {
         unawaited(_alerts.invokeMethod<void>('profile', {'name': profile.name}).catchError((Object _) {}));
       }
@@ -231,7 +234,11 @@ class AppState {
         if (_disposed || !_receiveChat || api != repository) return;
 
         if (!active && event != ScreenChange.chat) {
-          if (Platform.isMacOS && event == ScreenChange.spaces) character.refresh(background: true);
+          if (Platform.isMacOS && event == ScreenChange.spaces) {
+            character.refresh(background: true);
+            // The window can be in sight while a setting is changed from the phone.
+            unawaited(refreshChannels());
+          }
           return;
         }
         switch (event) {
@@ -293,7 +300,7 @@ class AppState {
   Future<void> initNotifications() async {
     _alerts.setMethodCallHandler((call) async {
       if (call.method == 'foregroundMessage') {
-        unawaited(HapticFeedback.lightImpact());
+        Haptics.play(Touch.send, Impact.light);
         await chat.syncChat();
       }
       if (call.method == 'openRoom') {

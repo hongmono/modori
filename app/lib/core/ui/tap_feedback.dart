@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 
 /// Observe without entering the gesture arena. A drag that returns to its start
 /// is still a drag, so discard the pointer as soon as it exceeds touch slop.
@@ -51,7 +51,7 @@ class TapFeedback extends StatelessWidget {
         if (semantics.onTap != null && semantics.enabled != false) tappable = true;
       }
     }
-    if (tappable) afterTap(event, confirm ? HapticFeedback.mediumImpact : HapticFeedback.lightImpact);
+    if (tappable) afterTap(event, () => Haptics.play(Touch.tap, confirm ? Impact.medium : Impact.light));
   }
 
   @override

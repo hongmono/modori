@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart' show RenderEditable;
-import 'package:flutter/services.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/task_attention.dart';
@@ -240,7 +240,7 @@ class RevealDrawerState extends State<RevealDrawer> with SingleTickerProviderSta
         ? speed > 0
         : _progress.value >= .5;
     final velocity = _width > 0 ? speed / _width : 0.0;
-    if (!isMac && show != _startedOpen) HapticFeedback.selectionClick();
+    if (!isMac && show != _startedOpen) Haptics.play(Touch.menu, Impact.selection);
     setState(() => _dragging = false);
     if (!widget.modal && show != widget.docked) {
       _pendingVelocity = velocity;

@@ -12,6 +12,7 @@ import 'package:modori/features/knowledge/presentation/knowledge.dart';
 import 'package:modori/features/library/presentation/library.dart';
 
 import '../data/hub_address.dart';
+import 'app_settings.dart';
 import 'server_update.dart';
 import 'feature_switch.dart';
 import 'home_widgets.dart';
@@ -27,6 +28,7 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/format.dart';
+import 'package:modori/core/ui/haptics.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
@@ -76,6 +78,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   EngineChoices? _engines;
   bool _choosing = false;
+  final _open = <String>{};
   String? _engineProblem;
 
   /// What the phone says about its registration with the relay. See PushRelay.state.
@@ -273,8 +276,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       ValueChanged<T> set, {
       String? sub,
       Widget Function(T)? leading,
+      String words = '',
     }) => (
-      label: label,
+      label: '$label $words',
       row: PopupMenuButton<T>(
         tooltip: label,
         initialValue: value,
@@ -303,6 +307,81 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ),
       ),
     );
+    final settings = appSettings(s);
+    List<AppSetting> of(String group) => [
+      for (final setting in settings)
+        if (setting.group == group) setting,
+    ];
+    void choose(AppSetting setting, Object value) {
+      unawaited(ref.read(settingsSyncProvider).choose(setting, value));
+      // The choice was felt as it was before.
+      if (setting.id == 'hapticStrength') Haptics.play(Touch.tap, Impact.medium);
+    }
+
+    _Item option(AppSetting setting, {String? sub, Object? value, bool enabled = true, Widget Function(Object)? leading}) => setting.toggle && setting.options[true] == '켬'
+        ? (
+            label: '${setting.name} ${setting.words}',
+            row: _Row(
+              key: ValueKey('setting-${setting.id}'),
+              icon: setting.icon,
+              label: setting.name,
+              sub: sub,
+              trailing: setting.id == 'characterMotion'
+                  ? ValueListenableBuilder(
+                      valueListenable: CharacterRuntime.powerSaving,
+                      builder: (context, _, _) {
+                        final reduced = MediaQuery.disableAnimationsOf(context);
+                        return Switch(value: !reduced && setting.read() == true, onChanged: reduced ? null : (v) => choose(setting, v));
+                      },
+                    )
+                  : Switch(value: (value ?? setting.read()) == true, onChanged: enabled ? (v) => choose(setting, v) : null),
+            ),
+          )
+        : choice(setting.name, setting.icon, setting.read(), setting.options, (v) => choose(setting, v), sub: sub, leading: leading, words: setting.words);
+
+    /// The ones that are seldom needed stay behind one row.
+    List<_Item> folded(String group, {bool on = true}) {
+      final all = of(group);
+      final more = [
+        for (final setting in all)
+          if (setting.more) option(setting),
+      ];
+      final open = _open.contains(group) || _query.isNotEmpty;
+      return [
+        for (final setting in all)
+          if (!setting.more && (on || setting == all.first)) option(setting),
+        if (on && more.isNotEmpty && _query.isNotEmpty) ...more,
+        if (on && more.isNotEmpty && _query.isEmpty)
+          (
+            label: '',
+            row: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Row(
+                  key: ValueKey('more-$group'),
+                  icon: Symbols.tune,
+                  label: '고급',
+                  sub: open ? null : [for (final setting in all) if (setting.more) setting.name].take(2).join(', ') + (more.length > 2 ? ' 등 ${more.length}가지' : ''),
+                  trailing: Icon(open ? Symbols.expand_less : Symbols.expand_more, size: 20, color: p.textMuted),
+                  onTap: () => setState(() => open ? _open.remove(group) : _open.add(group)),
+                ),
+                Unfold(
+                  child: open
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final item in more) ...[InsetLine(indent: isMac ? 40 : 54), item.row],
+                          ],
+                        )
+                      : null,
+                ),
+              ],
+            ),
+          ),
+      ];
+    }
+
+    final shared = context.assistant.settings == null ? null : '모든 기기에서 함께 써요. ${context.assistant.name}에게 말해도 바꿀 수 있어요.';
     final groups = <(String, List<_Item>, String?)>[
       if (s.repository is ProfileApi)
         (
@@ -342,39 +421,18 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       (
         '모양',
         [
-          (
-            label: '화면 모드 라이트 다크',
-            row: PopupMenuButton<ThemeMode>(
-              tooltip: '화면 모드',
-              position: PopupMenuPosition.under,
-              initialValue: s.settings.themeMode,
-              onSelected: s.settings.setThemeMode,
-              itemBuilder: (_) => [
-                for (final m in ThemeMode.values)
-                  CheckedPopupMenuItem(value: m, checked: m == s.settings.themeMode, child: Text(_modeName(m))),
-              ],
-              child: _Row(
-                icon: Symbols.contrast,
-                label: '화면 모드',
-                trailing: Text(_modeName(s.settings.themeMode), style: muted),
-                chevron: true,
-              ),
+          for (final setting in of('모양'))
+            option(
+              setting,
+              leading: setting.id == 'accent'
+                  ? (c) => CircleAvatar(radius: 7, backgroundColor: c == 0 ? context.assistant.color ?? p.accent : Color(c as int))
+                  : null,
             ),
-          ),
-          choice(
-            '강조색',
-            Symbols.palette,
-            pref.accent?.toARGB32() ?? 0,
-            {...accents, 0: '비서 색상'},
-            s.settings.setAccent,
-            leading: (c) => CircleAvatar(radius: 7, backgroundColor: c == 0 ? context.assistant.color ?? p.accent : Color(c)),
-          ),
-          choice('글자 크기', Symbols.format_size, pref.fontPercent, {
-            for (final v in [90, 100, 110, 120, 130]) v: '$v%',
-          }, s.settings.setFont),
         ],
         '이 기기에만 적용돼요.',
       ),
+      if (of('진동').isNotEmpty) ('진동', folded('진동', on: s.settings.value('haptics') == true), shared),
+      ('움직임', folded('움직임'), shared),
       (
         '대화',
         [
@@ -388,58 +446,20 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               sub: '모든 기기',
               leading: (v) => receiptGlyph(context, v),
             ),
-          (
-            label: '캐릭터 애니메이션',
-            row: _Row(
-              icon: Symbols.pets,
-              label: '캐릭터 애니메이션',
-              trailing: ValueListenableBuilder(
-                valueListenable: CharacterRuntime.powerSaving,
-                builder: (context, saving, _) {
-                  final reduced = MediaQuery.disableAnimationsOf(context);
-                  return Switch(
-                    value: !reduced && (pref.characterMotion ?? !saving),
-                    onChanged: reduced ? null : s.settings.setCharacterMotion,
-                  );
-                },
-              ),
-            ),
-          ),
-          if (pet.supported)
-            (
-              label: '바탕화면에 모도리 꺼내기 데스크톱 펫 캐릭터',
-              row: _Row(
-                icon: Symbols.desktop_mac,
-                label: '바탕화면에 $product 꺼내기',
+          for (final setting in of('대화'))
+            switch (setting.id) {
+              'desktopPet' => option(
+                setting,
                 sub: pet.failed
                     ? '바탕화면에 띄우지 못했어요. 스위치를 다시 켜 주세요.'
                     : pet.out
                     ? '바탕화면에 나와 있어요. 앱 안에서는 보이지 않아요.'
                     : '창 위를 걷고, 졸고, 답이 오면 알려 줘요.',
-                trailing: Switch(value: pet.out, onChanged: s.pet.setOut),
+                value: pet.out,
               ),
-            ),
-          if (pet.supported)
-            choice('바탕화면 $product 크기', Symbols.aspect_ratio, pet.size, {
-              for (final v in PetController.sizes) v: '$v%',
-            }, s.pet.setSize),
-          (
-            label: '보내기 애니메이션',
-            row: _Row(
-              icon: Symbols.animation,
-              label: '보내기 애니메이션',
-              trailing: Switch(value: pref.sendMotion, onChanged: s.settings.setMotion),
-            ),
-          ),
-          if (isMac)
-            choice(
-              'Enter 동작',
-              Symbols.keyboard_return,
-              pref.enterSends,
-              {true: '전송', false: '줄바꿈'},
-              s.settings.setEnter,
-              sub: pref.enterSends ? '⌘Enter로 줄바꿈' : '⌘Enter로 전송',
-            ),
+              'enterSends' => option(setting, sub: pref.enterSends ? '⌘Enter로 줄바꿈' : '⌘Enter로 전송'),
+              _ => option(setting),
+            },
         ],
         null,
       ),
@@ -487,15 +507,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ),
             ),
           if (!noPush)
-            (
-              label: '알림 미리보기 내용',
-              row: _Row(
-                icon: Symbols.visibility,
-                label: '알림 미리보기',
-                sub: '새 알림에 메시지 내용을 표시해요.',
-                trailing: Switch(value: s.settings.preview, onChanged: s.settings.notifications ? s.settings.setPreview : null),
-              ),
-            ),
+            for (final setting in of('알림')) option(setting, sub: setting.about, enabled: s.settings.notifications),
         ],
         null,
       ),
@@ -667,7 +679,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     ];
 
     // Nothing else works before the address is there.
-    final order = [if (s.serverUrl.isEmpty) '허브 연결', '비서', '모양', '대화', '알림', '기능', '허브 연결', '앱 정보'];
+    final order = [if (s.serverUrl.isEmpty) '허브 연결', '비서', '모양', '진동', '움직임', '대화', '알림', '기능', '허브 연결', '앱 정보'];
     groups.sort((a, b) => order.indexOf(a.$1).compareTo(order.indexOf(b.$1)));
     final q = _query.trim().toLowerCase();
     final shown = [
@@ -767,12 +779,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       ],
     );
   }
-
-  static String _modeName(ThemeMode m) => switch (m) {
-    ThemeMode.system => '시스템',
-    ThemeMode.light => '라이트',
-    ThemeMode.dark => '다크',
-  };
 }
 
 // One white group. A faint line between rows starts where the label starts.
