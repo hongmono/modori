@@ -18,7 +18,7 @@
 | `app` | Flutter 앱. Android, iOS, macOS, Linux, Windows |
 | `skills`, `hub/examples` | 비서가 확장을 만들 때 쓰는 스킬과 예시 |
 
-기본 기능은 대화, 질문 버튼, 파일, 공간, 예약된 일, 기억 보기, 설정입니다. 그 밖의 기능은 [확장](docs/extensions.md)으로 붙입니다.
+기본 기능은 대화, 질문 버튼, 파일, 공간, 예약된 일, 나에 대한 기억, 약속과 할 일, 설정입니다. 그 밖의 기능은 [확장](docs/extensions.md)으로 붙입니다.
 
 ## 허브 켜기
 

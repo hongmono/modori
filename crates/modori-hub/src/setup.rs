@@ -543,7 +543,9 @@ async fn install(marker: &Path) -> Result<V> {
     let route = json!({"dns":dns,"port":port});
     managed(&route, false)?;
     drop(std::net::TcpListener::bind(("127.0.0.1", port)).context(Issue::Conflict)?);
-    let mut prefs = if settings.try_exists()? {
+    // An installation from before the assistant keeps answering as it did.
+    let fresh = !settings.try_exists()?;
+    let mut prefs = if !fresh {
         read_json(&settings).context(Issue::Config)?
     } else {
         json!({})
@@ -572,6 +574,9 @@ async fn install(marker: &Path) -> Result<V> {
         &mut prefs,
         json!({"profile":profile,"owner":owner,"port":port,"engine":choice}),
     );
+    if fresh {
+        prefs["assistant"] = json!(true);
+    }
     let dest = bin()?;
     let image = fs::read(env::current_exe()?)?;
     atomic(&settings, &serde_json::to_vec_pretty(&prefs)?)?;

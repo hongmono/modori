@@ -7,7 +7,9 @@ import 'package:modori/core/generated/api.dart' show Feed, Upload;
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/features/chat/data/chat_remote.dart';
 import 'package:modori/features/chat/data/widget_feed.dart';
+import 'package:modori/features/knowledge/data/knowledge_remote.dart';
 import 'package:modori/features/library/data/library_remote.dart';
+import 'package:modori/features/plans/data/plans_remote.dart';
 import 'package:modori/features/settings/data/settings_remote.dart';
 import 'package:modori/features/settings/domain/settings_api.dart';
 import 'package:modori/features/spaces/data/spaces_remote.dart';
@@ -17,7 +19,9 @@ import 'package:modori/features/today/data/today_remote.dart';
 
 import 'hub_client.dart';
 
+export 'package:modori/features/knowledge/domain/knowledge.dart';
 export 'package:modori/features/library/domain/library_api.dart';
+export 'package:modori/features/plans/domain/plans.dart';
 export 'package:modori/features/settings/domain/settings_api.dart';
 export 'package:modori/features/tasks/domain/tasks_api.dart';
 export 'package:modori/features/today/domain/today.dart';
@@ -75,7 +79,7 @@ abstract interface class OwnerManagement {
 }
 
 class HttpHubRepository
-    with LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, WidgetsRemote, TodayRemote
+    with KnowledgeRemote, PlansRemote, LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, WidgetsRemote, TodayRemote
     implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;
@@ -126,7 +130,14 @@ class HttpHubRepository
     final caps = await client.fetch(Resource.capabilities);
     final profile = caps?['profile'] ?? await client.fetch(Resource.profile);
     if (profile == null) return Assistant.installation;
-    return Assistant.fromHub(baseUrl, profile, caps?['extensions'], deletes: caps?['channelDelete'] == true);
+    return Assistant.fromHub(
+      baseUrl,
+      profile,
+      caps?['extensions'],
+      deletes: caps?['channelDelete'] == true,
+      waiting: caps?['knowledge']?['waiting'],
+      today: caps?['commitments']?['today'],
+    );
   }
 
   @override

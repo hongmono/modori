@@ -14,9 +14,11 @@ import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart' show OwnerReads;
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/knowledge/presentation/knowledge.dart';
 import 'package:modori/features/library/presentation/library.dart';
 import 'package:modori/features/navigation/presentation/arrange_list.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
+import 'package:modori/features/plans/presentation/plans.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/navigation/presentation/sidebar_row.dart';
 import 'package:modori/features/settings/presentation/hub_status.dart';
@@ -42,6 +44,19 @@ void openChannel(BuildContext context, String id, {VoidCallback? dismiss}) {
     app.chat.openRoom(id);
   }
   dismiss?.call();
+}
+
+void openKnowledge(BuildContext context, VoidCallback? dismiss) => _openPages(context, const KnowledgeScreen(), dismiss);
+void openPlans(BuildContext context, VoidCallback? dismiss) => _openPages(context, const PlansScreen(), dismiss);
+
+void _openPages(BuildContext context, Widget page, VoidCallback? dismiss) {
+  final s = readApp(context);
+  final nav = Navigator.of(context);
+  dismiss?.call();
+  if (!isMac) s.goHome();
+  isMac
+      ? macSheet(nav.context, (_) => page, width: 620)
+      : nav.push<void>(MaterialPageRoute(builder: (_) => DrawerDestination(child: page)));
 }
 
 void openLibrary(BuildContext context, bool memories, VoidCallback? dismiss) {
@@ -82,6 +97,21 @@ class Sidebar extends ConsumerWidget {
       leading: Icon(memories ? Symbols.auto_stories : Symbols.calendar_month, size: isMac ? 18 : 22),
       title: Text(memories ? '기억 보기' : automationTitle),
       onTap: () => openLibrary(context, memories, onPicked),
+    );
+
+    final knows = canOpenKnowledge(context.assistant, api), plans = canOpenPlans(context.assistant, api);
+    Widget counted(String id, String title, IconData icon, int count, String what, VoidCallback open) => ListTile(
+      key: ValueKey('sidebar-$id'),
+      contentPadding: EdgeInsets.symmetric(horizontal: isMac ? 10 : 12),
+      leading: Badge(
+        isLabelVisible: count > 0,
+        label: Text('$count', semanticsLabel: '$what $count개'),
+        backgroundColor: isMac ? p.link : p.accent,
+        offset: Offset(isMac ? 4 : 7, -8),
+        child: Icon(icon, size: isMac ? 18 : 22),
+      ),
+      title: Text(title),
+      onTap: open,
     );
 
     void editAssistant() {
@@ -194,7 +224,21 @@ class Sidebar extends ConsumerWidget {
       if (canOpenAutomations(context.assistant, api)) ...[
         const SizedBox(height: 22),
         library(false),
-        if (context.assistant.library) library(true),
+        if (context.assistant.library && !knows) library(true),
+      ],
+      if (plans || knows) ...[
+        if (!canOpenAutomations(context.assistant, api)) const SizedBox(height: 22),
+        if (plans)
+          counted('plans', plansTitle, Symbols.event_available, context.assistant.today!, '오늘 할 일', () => openPlans(context, onPicked)),
+        if (knows)
+          counted(
+            'knowledge',
+            knowledgeTitle,
+            Symbols.person_book,
+            context.assistant.waiting!,
+            '확인할 기억',
+            () => openKnowledge(context, onPicked),
+          ),
       ],
     ];
     if (isMac) {

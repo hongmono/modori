@@ -39,3 +39,52 @@ CREATE TABLE IF NOT EXISTS character_rigs(
   assistant TEXT NOT NULL, slot TEXT NOT NULL, id TEXT UNIQUE NOT NULL,
   riv BLOB NOT NULL, portrait BLOB NOT NULL, PRIMARY KEY(assistant,slot)
 );
+-- What the assistant knows about the owner, see knowledge.rs. Changed facts are closed, not deleted.
+CREATE TABLE IF NOT EXISTS memories(
+  seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL,
+  happened TEXT, until TEXT, state TEXT NOT NULL, source TEXT NOT NULL, message TEXT,
+  created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS people(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, relation TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS person_names(person TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(person,name));
+CREATE TABLE IF NOT EXISTS person_facts(
+  id TEXT PRIMARY KEY, person TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+  since TEXT NOT NULL, until TEXT, state TEXT NOT NULL, source TEXT NOT NULL, message TEXT
+);
+CREATE INDEX IF NOT EXISTS facts_of ON person_facts(person,field);
+CREATE TABLE IF NOT EXISTS person_links(a TEXT NOT NULL, b TEXT NOT NULL, relation TEXT NOT NULL, PRIMARY KEY(a,b));
+-- Appointments and things to do, see commitments.rs. Times are local. `start` is the first of a repeating one,
+-- `remind` minutes from `due`.
+CREATE TABLE IF NOT EXISTS commitments(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, person TEXT, place TEXT,
+  due TEXT, start TEXT, repeat TEXT, remind TEXT NOT NULL, state TEXT NOT NULL, message TEXT,
+  created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reminders(
+  commitment TEXT NOT NULL, at TEXT NOT NULL, due TEXT NOT NULL, sent TEXT, message TEXT, PRIMARY KEY(commitment,at)
+);
+-- Work that the assistant handed to another AI, see works.rs. `id` is also its hidden room.
+CREATE TABLE IF NOT EXISTS works(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, program TEXT NOT NULL, model TEXT, effort TEXT, folder TEXT NOT NULL,
+  room TEXT NOT NULL, message TEXT, state TEXT NOT NULL, result TEXT, begun TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL
+);
+-- What the owner has to press a button for before it is done, see kit.rs.
+CREATE TABLE IF NOT EXISTS actions(
+  id TEXT PRIMARY KEY, room TEXT NOT NULL, message TEXT, title TEXT NOT NULL, what TEXT NOT NULL,
+  state TEXT NOT NULL, result TEXT, told INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, updated TEXT NOT NULL
+);
+-- What a change replaced, kept for 30 days.
+CREATE TABLE IF NOT EXISTS knowledge_log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, item TEXT NOT NULL, before TEXT NOT NULL);
+-- Memories have their own seq as rowid, messages their negative seq.
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_index USING fts5(tokens, kind UNINDEXED);
+-- Messages whose text the index does not have yet.
+CREATE TABLE IF NOT EXISTS knowledge_stale(seq INTEGER PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS knowledge_new AFTER INSERT ON messages BEGIN
+  INSERT OR IGNORE INTO knowledge_stale VALUES(new.seq);
+END;
+CREATE TRIGGER IF NOT EXISTS knowledge_edited AFTER UPDATE OF data ON messages
+WHEN json_extract(old.data,'$.text') IS NOT json_extract(new.data,'$.text') BEGIN
+  INSERT OR IGNORE INTO knowledge_stale VALUES(new.seq);
+END;

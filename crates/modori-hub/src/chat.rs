@@ -250,7 +250,7 @@ impl Store {
         }
         Ok(out)
     }
-    fn save_message(&self, room: &str, m: &V) -> Result<()> {
+    pub(super) fn save_message(&self, room: &str, m: &V) -> Result<()> {
         self.execute(
             "UPDATE messages SET data=? WHERE id=?",
             params![m, s(&m["id"])],
@@ -444,6 +444,18 @@ impl Store {
             m["answer"] = json!(answer);
         }
         m["closed"] = json!(true);
+        if !m["reminder"].is_null() {
+            let index = b["indices"][0].as_u64().ok_or(fail(400, "invalid input"))?;
+            let said =
+                self.reminder_answered(&m["reminder"], index as usize, commitments::clock())?;
+            m["answer"] = json!(said);
+            return Ok(());
+        }
+        if let Some(id) = m["action"].as_str() {
+            let index = b["indices"][0].as_u64().ok_or(fail(400, "invalid input"))?;
+            m["answer"] = json!(self.action_answered(id, index)?);
+            return Ok(());
+        }
         // The program of an extension reads its own values. The engine is not asked.
         if programs::reserved(&m["form"]) {
             return Ok(());

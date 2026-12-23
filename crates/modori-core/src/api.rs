@@ -272,6 +272,29 @@ impl Hub {
         Ok(h.request(url, None, 200, false).await?[field].to_string())
     }
 
+    /// What the assistant knows about the owner, or one change of it.
+    pub async fn knowledge(
+        &self,
+        change: Option<String>,
+        params: std::collections::HashMap<String, String>,
+    ) -> Result<String> {
+        let h = &self.0;
+        let mut url = h.url(&["knowledge"])?;
+        if !params.is_empty() {
+            url.query_pairs_mut().extend_pairs(params);
+        }
+        let change = change.as_deref().map(serde_json::from_str).transpose()?;
+        Ok(h.request(url, change, 200, false).await?.to_string())
+    }
+
+    /// Appointments and things to do, or one change of them.
+    pub async fn commitments(&self, change: Option<String>) -> Result<String> {
+        let h = &self.0;
+        let change = change.as_deref().map(serde_json::from_str).transpose()?;
+        let url = h.url(&["commitments"])?;
+        Ok(h.request(url, change, 200, false).await?.to_string())
+    }
+
     pub async fn space(
         &self,
         id: String,

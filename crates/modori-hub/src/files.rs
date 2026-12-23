@@ -34,6 +34,11 @@ struct Manifest {
     /// More than one program, each with its own `id` and `name`.
     #[serde(default)]
     programs: Vec<Program>,
+    /// Tools it gives the assistant, see `kit.rs`.
+    #[serde(default)]
+    tools: Vec<kit::Tool>,
+    /// What the assistant has to know to use this extension.
+    assistant: Option<String>,
     /// Takes over an extension or a channel that exists already.
     #[serde(default)]
     replaces: bool,
@@ -67,6 +72,8 @@ pub(super) struct Channel {
     pub page: Option<String>,
     /// How the assistant should behave in this channel.
     pub instructions: Option<String>,
+    /// Another AI than the assistant answers here.
+    pub ai: Option<bots::Named>,
     #[serde(default = "on")]
     pub search: bool,
     pub view: Option<String>,
@@ -156,6 +163,8 @@ pub(super) struct Entry {
     pub channels: Vec<Channel>,
     pub commands: Vec<Command>,
     pub programs: Vec<(String, String, Program)>,
+    pub tools: Vec<kit::Tool>,
+    pub assistant: Option<String>,
     pub replaces: bool,
     enabled: bool,
     manifest: V,
@@ -240,6 +249,7 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
             fixed: false,
             page: None,
             instructions: None,
+            ai: None,
             search: false,
             view: None,
             sort: None,
@@ -263,6 +273,12 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
         short("채널 title", &c.title, 100)?;
         if let Some(text) = &c.instructions {
             short("instructions", text, 8000)?;
+        }
+        if let Some(ai) = &c.ai {
+            ai.bot()?;
+            if c.kind != Kind::Chat || c.transcript {
+                return Err("ai는 chat 채널에만 쓸 수 있음".into());
+            }
         }
         if c.kind == Kind::Page && c.page.as_deref().is_none_or(|p| !p.ends_with(".html"))
             || c.kind != Kind::Page && c.page.is_some()
@@ -349,6 +365,32 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
             return Err("deliver가 talk이면 transcript 채널이 필요".into());
         }
     }
+    kit::validate(id, &m.tools)?;
+    if let Some(text) = &m.assistant {
+        short("assistant", text, 4000)?;
+    }
+    // One private form and one file serve all of an extension.
+    let mut secrets: Vec<Secret> = vec![];
+    let main = programs.iter().find(|p| p.0 == id).map(|p| &p.2.secrets);
+    for x in main
+        .into_iter()
+        .chain(m.tools.iter().map(|t| &t.secrets))
+        .flatten()
+    {
+        if !secrets.iter().any(|y| y.name == x.name) {
+            secrets.push(x.clone());
+        }
+    }
+    programs::secrets_ok(&secrets)?;
+    for t in m.tools.iter_mut().filter(|t| !t.secrets.is_empty()) {
+        t.secrets.clone_from(&secrets);
+    }
+    for p in programs
+        .iter_mut()
+        .filter(|p| p.0 == id && !p.2.secrets.is_empty())
+    {
+        p.2.secrets.clone_from(&secrets);
+    }
     let channels: Vec<_> = m
         .channels
         .iter()
@@ -388,6 +430,8 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
         channels: m.channels,
         commands,
         programs,
+        tools: m.tools,
+        assistant: m.assistant,
         replaces: m.replaces,
         enabled: m.enabled.unwrap_or(true),
         manifest,
@@ -592,6 +636,12 @@ impl Store {
         self.c.channels = channels;
         self.c.extensions = extensions;
         self.c.apply_profile(self.c.profile.clone());
+        self.c.name_bots(
+            used.iter()
+                .flat_map(|e| &e.channels)
+                .filter_map(|c| Some((c.id.clone(), c.ai.as_ref()?.bot().ok()?)))
+                .collect(),
+        );
         self.files.entries = used.clone();
         self.files.problems = problems;
         self.remember(&used, &broken)?;
@@ -678,6 +728,9 @@ impl Store {
                             if kind == "switch" {
                                 forget(&format!("program:{id}"));
                                 // Another program with the same id must not receive them.
+                                self.drop_secrets(id);
+                            }
+                            if kind == "asked" {
                                 self.drop_secrets(id);
                             }
                             self.set_state(key, V::Null)?
@@ -864,7 +917,8 @@ pub(super) fn cli(c: &Config) {
         .map(|e| {
             json!({"id":e.id,"name":e.name,"channels":e.channels.iter().map(|c| &c.id).collect::<Vec<_>>(),
                 "commands":e.commands.iter().map(|c| format!("/{}",c.name)).collect::<Vec<_>>(),
-                "programs":e.programs.iter().map(|(_, _, p)| p.run.join(" ")).collect::<Vec<_>>()})
+                "programs":e.programs.iter().map(|(_, _, p)| p.run.join(" ")).collect::<Vec<_>>(),
+                "tools":e.tools.iter().map(|t| kit::full_name(&e.id, &t.name)).collect::<Vec<_>>()})
         })
         .collect();
     println!("{}", json!({"extensions":list,"problems":problems}));

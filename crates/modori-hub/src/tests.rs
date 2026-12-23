@@ -5,13 +5,18 @@ use axum::{
 };
 use modori_protocol::{APP_HEADER, DeliveryBatch, Directory, LOGIN_HEADER, MessagePage};
 use tower::ServiceExt;
+mod about;
+mod assistant;
 mod capsule;
+mod commitments;
 mod extension;
 mod handoffs;
+mod kit;
 mod looks;
 mod models;
 mod takeover;
 mod widgets;
+mod works;
 pub(crate) const USER: &str = "owner@example.invalid";
 
 pub(crate) fn fixture() -> (tempfile::TempDir, Store) {
@@ -22,6 +27,7 @@ pub(crate) fn fixture() -> (tempfile::TempDir, Store) {
         socket: dir.join("engine.sock"),
         file: dir.join("settings.json"),
         engine: Default::default(),
+        bots: Default::default(),
         dir,
         owner: USER.into(),
         dev: false,
@@ -41,6 +47,7 @@ pub(crate) fn hub(st: Store) -> Hub {
         writes: Default::default(),
         running: Default::default(),
         tailnet: tailnet::tests::fake(),
+        turns: Default::default(),
     }
 }
 fn send(st: &mut Store, engine: bool, t: &str) -> String {
@@ -121,6 +128,11 @@ async fn antigravity_is_one_of_the_engines_the_owner_can_choose() {
         .map(|e| s(&e["id"]).to_owned())
         .collect();
     assert_eq!(ids, ["claude", "codex", "omo", "pi", "agy"]);
+    assert!(
+        items(&list["engines"])
+            .iter()
+            .all(|e| e.get("memory").is_none())
+    );
     let agy = engine::named(&h.c, "agy").unwrap().unwrap();
     assert_eq!((agy.program(), agy.name()), ("agy", "Antigravity"));
 }
@@ -234,7 +246,9 @@ async fn the_engine_sees_the_message_being_replied_to() {
     assert!(excerpt.starts_with("가가") && excerpt.ends_with('…') && !excerpt.contains('끝'));
     assert_eq!(events[1]["replyingTo"]["text"], "내일 7시 알람");
     let h = hub(st);
-    let p = engine::prompt(&h, false, "", &events[1]).await.unwrap();
+    let p = engine::prompt(&h, "codex", false, "", &events[1])
+        .await
+        .unwrap();
     assert!(p.contains("`replyingTo.text` is the start of the message being replied to"));
     assert!(p.contains("내일 7시 알람"));
 }

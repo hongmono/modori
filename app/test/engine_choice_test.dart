@@ -6,8 +6,12 @@ import 'package:modori/features/settings/presentation/settings.dart';
 import 'support/fake_hub.dart';
 
 class EngineHub extends FixtureHub implements EnginesApi {
-  EngineHub({this.fixed = false, this.fails = false});
+  EngineHub({this.fixed = false, this.fails = false, this.memory});
   final bool fixed, fails;
+
+  /// What the hub says of the AIs that can have the memory. Pi and omo cannot.
+  final bool? memory;
+  bool? get no => memory == null ? null : false;
   String current = 'claude';
   final chosen = <String>[];
 
@@ -17,10 +21,11 @@ class EngineHub extends FixtureHub implements EnginesApi {
       : (
           current: current,
           engines: [
-            (id: 'claude', name: 'Claude Code', installed: true, signedIn: true),
-            (id: 'codex', name: 'Codex', installed: true, signedIn: false),
-            (id: 'omo', name: 'omo', installed: false, signedIn: null),
-            (id: 'agy', name: 'Antigravity', installed: true, signedIn: true),
+            (id: 'claude', name: 'Claude Code', installed: true, signedIn: true, memory: memory),
+            (id: 'codex', name: 'Codex', installed: true, signedIn: false, memory: memory),
+            (id: 'omo', name: 'omo', installed: false, signedIn: null, memory: no),
+            (id: 'pi', name: 'pi', installed: true, signedIn: null, memory: no),
+            (id: 'agy', name: 'Antigravity', installed: true, signedIn: true, memory: memory),
           ],
         );
   @override
@@ -82,6 +87,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(hub.chosen, ['agy']);
     expect(find.descendant(of: row, matching: find.text('Antigravity')), findsOneWidget);
+  });
+
+  testWidgets('an AI without the memory says so before and after it is chosen', (tester) async {
+    final hub = EngineHub(memory: true);
+    await open(tester, hub);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('Antigravity'), findsOneWidget);
+    await tester.tap(find.text('pi · 기억 없음'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pi에는 아직 기억을 연결할 수 없어요'), findsOneWidget);
+    await tester.tap(find.text('바꾸기'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: row, matching: find.text('저장한 기억을 모르고 답해요.')), findsOneWidget);
+  });
+
+  testWidgets('a hub without the memory says nothing of it', (tester) async {
+    await open(tester, EngineHub());
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('pi'), findsOneWidget);
+    expect(find.textContaining('기억 없음'), findsNothing);
+    expect(find.text('저장한 기억을 모르고 답해요.'), findsNothing);
   });
 
   testWidgets('a failed change keeps the AI in use and says so', (tester) async {

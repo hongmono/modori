@@ -64,7 +64,8 @@ abstract interface class UpdatesApi {
 }
 
 /// An AI program on the hub's computer. [signedIn] is null when it cannot be told.
-typedef EngineChoice = ({String id, String name, bool installed, bool? signedIn});
+/// `memory` is null on a hub whose assistant has no memory with any AI.
+typedef EngineChoice = ({String id, String name, bool installed, bool? signedIn, bool? memory});
 typedef EngineChoices = ({String? current, List<EngineChoice> engines});
 
 abstract interface class EnginesApi {

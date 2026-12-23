@@ -159,9 +159,9 @@ def check(engine):
         assert port not in (17861,17862)
         env=dict(HOME=name,PATH=str(tools)+":/usr/bin:/bin",MODORI_NAME="Aster",MODORI_PORT=str(port))
         data=home/".local/share"/slug
-        if engine=="custom":
-            data.mkdir(parents=True)
-            (data/"settings.json").write_text(json.dumps({"engine":"custom","executable":str(tools/engine)}))
+        # An installation from before the assistant: its AI keeps working as it did.
+        data.mkdir(parents=True)
+        (data/"settings.json").write_text(json.dumps({"engine":"custom","executable":str(tools/engine)} if engine=="custom" else {}))
         (home/"download").write_bytes(binary.read_bytes())
         script=(repo/"scripts/install-kit.sh").read_text().replace("@BASE@","https://test.invalid")
         script=script.replace("@SLUG@",slug).replace("@PRODUCT@",brand["nameEn"])
@@ -371,9 +371,12 @@ command=os.environ.get("PI_ACP_PI_COMMAND","")
 engine={"claude-agent-acp":"claude","codex-acp":"codex","agy":"agy"}.get(name) or ("omo" if command.endswith("omo-acp") else "pi" if name=="pi-acp" else None)
 if engine is None or engine=="agy" and args[:1]!=["acp"]: sys.exit(1)
 session=engine+"1"
-state={"loaded":None,"n":0}
+state={"loaded":None,"n":0,"mode":None}
+# Codex as the assistant only answers in its read-only mode.
+modes={"currentModeId":"agent","availableModes":[{"id":x} for x in ("read-only","agent","agent-full-access")]} if engine=="codex" else None
+def log_mode(mode): state["mode"]=mode
 def log(**v):
-    with (root/"runs").open("a") as f: f.write(json.dumps({"name":engine,"pid":os.getpid(),"args":args,"loaded":state["loaded"],**v})+"\n")
+    with (root/"runs").open("a") as f: f.write(json.dumps({"name":engine,"pid":os.getpid(),"args":args,"loaded":state["loaded"],"mode":state["mode"],**v})+"\n")
 def out(v):
     v["jsonrpc"]="2.0"
     print(json.dumps(v),flush=True)
@@ -387,7 +390,8 @@ def prompt():
         v=read()
         m=v.get("method")
         if m=="initialize": out({"id":v["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":True}}})
-        elif m=="session/new": out({"id":v["id"],"result":{"sessionId":session}})
+        elif m=="session/new": out({"id":v["id"],"result":{"sessionId":session,"modes":modes}})
+        elif m=="session/set_mode": log_mode(v["params"]["modeId"]); out({"id":v["id"],"result":{}})
         elif m=="session/load":
             if (root/"forgot").exists():
                 (root/"forgot").unlink()
@@ -395,7 +399,7 @@ def prompt():
             else:
                 assert v["params"]["sessionId"]==session
                 state["loaded"]=session
-                out({"id":v["id"],"result":{}})
+                out({"id":v["id"],"result":{"modes":modes}})
         elif m=="session/prompt": return v["id"],v["params"]["prompt"][0]["text"]
         else: raise AssertionError(v)
 def permit(command):
@@ -462,6 +466,8 @@ def switching():
         record="continuing a conversation"
         try:
             subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
+            # A new installation has the assistant.
+            assert json.loads((home/".local/share"/slug/"settings.json").read_text())["assistant"] is True
             state=call("engines")[1]
             assert state["current"]=="claude" and state["changeable"]
             assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None),("agy",False,None)]
@@ -474,6 +480,7 @@ def switching():
             assert json.loads((home/".local/share"/slug/"settings.json").read_text())["engine"]=="codex"
             assert call("engine")[1]["provider"]=="codex"
             second=send("beta","codex")
+            assert second["mode"]=="read-only"
             before=second["prompt"].split("Now: ")[0]
             assert record in before and '"text":"alpha"' in before and "claude answer" in before and "beta" not in before
             assert record not in send("gamma","codex")["prompt"]
@@ -514,6 +521,9 @@ def living(engine):
             port=probe.getsockname()[1]
         assert port not in (17861,17862)
         env=dict(HOME=name,PATH=str(tools)+":/usr/bin:/bin",MODORI_PORT=str(port))
+        # Without the assistant the AI has its own permissions.
+        data.mkdir(parents=True)
+        (data/"settings.json").write_text("{}")
         def call(path,body=None):
             conn=HTTPConnection("127.0.0.1",port,timeout=15)
             try:

@@ -9,18 +9,25 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+mod about;
 mod acp;
+mod assistant;
+mod bots;
 mod capsule;
 mod character;
 mod chat;
+mod commitments;
 mod content;
 mod data;
+mod day;
 mod engine;
 mod extensions;
 mod files;
 mod handoffs;
 mod http;
 mod input;
+mod kit;
+mod knowledge;
 mod library;
 mod looks;
 mod machine;
@@ -41,6 +48,7 @@ mod tailnet;
 mod update;
 mod widget_art;
 mod widgets;
+mod works;
 
 const SLUG: &str = env!("BRAND_SLUG");
 const PRODUCT: &str = env!("BRAND_NAME_EN");
@@ -182,6 +190,8 @@ struct Config {
     settings: V,
     file: PathBuf,
     engine: Arc<Mutex<String>>,
+    /// The channels in which another AI than the assistant answers.
+    bots: bots::Bots,
     channels: Vec<V>,
     extensions: Vec<V>,
 }
@@ -232,6 +242,7 @@ impl Config {
             db,
             dir,
             socket,
+            bots: Default::default(),
             owner,
             dev,
             port,
@@ -428,6 +439,7 @@ impl Store {
         if st.plugin.is_some() {
             st.refresh()?;
         }
+        st.load_works()?;
         // Neither may a file the assistant wrote.
         if st.poll_files().is_err() {
             eprintln!("extension files unavailable");
@@ -514,6 +526,8 @@ struct Hub {
     /// Channels with work in progress.
     running: Arc<std::sync::atomic::AtomicUsize>,
     tailnet: Arc<tailnet::Tailnet>,
+    /// What the assistant's channels are answering, see `assistant.rs`.
+    turns: assistant::Turns,
 }
 impl Hub {
     async fn run<T: Send + 'static>(
@@ -576,6 +590,7 @@ async fn main() -> Result<()> {
                 writes: Default::default(),
                 running: Default::default(),
                 tailnet: Arc::new(tailnet::Tailnet::new(setup::tailscale)),
+                turns: Default::default(),
             };
             engine::link_command(&hub.c);
             http::serve(hub).await
@@ -585,6 +600,7 @@ async fn main() -> Result<()> {
             files::cli(&Config::load()?);
             Ok(())
         }
+        Some("assistant-tools") => assistant::serve().await,
         Some("schedules") => {
             library::cli(&Config::load()?);
             Ok(())

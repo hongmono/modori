@@ -77,6 +77,7 @@ pub async fn serve(hub: Hub) -> Result<()> {
         local(hub.clone()).await?;
         engine::start(hub.clone())?;
         programs::start(hub.clone());
+        kit::start(hub.clone());
         let h = hub.clone();
         tokio::spawn(async move {
             if push::run(h).await.is_err() {
@@ -98,6 +99,16 @@ pub async fn serve(hub: Hub) -> Result<()> {
                 Ok(true) => h.notify(),
                 Ok(false) => (),
                 Err(_) => eprintln!("schedule check failed"),
+            }
+            match h.run(|st| st.ring(commitments::clock())).await {
+                Ok(true) => h.notify(),
+                Ok(false) => (),
+                Err(e) => eprintln!("reminder check failed: {e}"),
+            }
+            match h.run(Store::offer).await {
+                Ok(true) => h.notify(),
+                Ok(false) => (),
+                Err(e) => eprintln!("offer failed: {e}"),
             }
             if h.run(|st| {
                 if !st.c.dev {
@@ -171,6 +182,8 @@ async fn handler(State(ep): State<Endpoint>, Query(q): Query<V>, req: Request) -
             | "/v1/schedules"
             | "/v1/memory"
             | "/v1/memories"
+            | "/v1/knowledge"
+            | "/v1/commitments"
     );
     // Wait for accepted writes (including multipart uploads) before restarting.
     let _write = if req.method() == "POST" {
@@ -549,6 +562,12 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         let icon = tokio::task::spawn_blocking(move || looks::prepare(data)).await??;
         return Ok(Json(h.run(move |st| st.save_icon(icon)).await?).into_response());
     }
+    if post && engine && route == ["assistant", "tools"] {
+        check(files.is_empty() && !c.dev, 400)?;
+        let result = assistant::tool(&h, &body).await?;
+        return Ok(Json(result).into_response());
+    }
+    let edited = post && !engine && route == ["knowledge"];
     let created = post && route == ["requests"];
     let drawn = post && !c.dev && matches!(route[0], "widgets" | "spaces");
     let tapped =
@@ -561,6 +580,8 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 return match path {
                     ["profile"] if !st.c.dev => Ok(json!(st.c.profile)),
                     ["capabilities"] => st.capabilities(),
+                    ["knowledge"] if !engine && !st.c.dev => st.about(&q),
+                    ["commitments"] if !engine && !st.c.dev => st.commitments(commitments::clock()),
                     ["screens", id] if !engine && !st.c.dev => st.screen_page(id, q.get("cursor").and_then(V::as_str).unwrap_or("0")),
                     ["watchers"] if !engine && !st.c.dev => st.watchers(),
                     ["rooms"] => st.directory(engine),
@@ -587,6 +608,14 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 ["profile"] if !engine => {
                     check(files.is_empty(),400)?;
                     st.save_profile(body)
+                }
+                ["knowledge"] if !engine && !st.c.dev => {
+                    check(files.is_empty(),400)?;
+                    st.counting(|| st.change_about(&body))
+                }
+                ["commitments"] if !engine && !st.c.dev => {
+                    check(files.is_empty(),400)?;
+                    st.change_commitment(&body, commitments::clock())
                 }
                 ["profile","avatar"] if !engine => st.upload_avatar(files),
                 [target @ ("extensions" | "watchers")] if !engine => {
@@ -648,6 +677,9 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
             }
         })
         .await?;
+    if edited {
+        h.turns.changed();
+    }
     if post {
         h.notify()
     }

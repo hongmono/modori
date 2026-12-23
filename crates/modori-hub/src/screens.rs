@@ -360,6 +360,130 @@ fn value(input: &V, kind: &Kind) -> Result<V> {
         }
     }
 }
+impl Kind {
+    fn word(&self) -> &'static str {
+        match self {
+            Kind::Integer => "a whole number above zero",
+            Kind::Number => "a number",
+            Kind::Boolean => "true or false",
+            Kind::Text => "text up to 500 characters",
+        }
+    }
+}
+impl Rule {
+    /// What the assistant has to give. Nothing for a button that only asks the assistant.
+    fn needs(&self) -> Option<V> {
+        let cells: Vec<&Cell> = match self {
+            Rule::Append {
+                row: Row::List(row),
+            } => row.iter().collect(),
+            Rule::Append {
+                row: Row::Object(row),
+            }
+            | Rule::Update { set: row } => row.values().collect(),
+            Rule::Delete {} => vec![],
+            Rule::Ask { .. } => return None,
+        };
+        let mut out = json!({});
+        for c in cells {
+            if let Cell::Input { field, kind } = c {
+                out[field] = json!(kind.word());
+            }
+        }
+        if matches!(self, Rule::Update { .. } | Rule::Delete {}) {
+            out["id"] = json!("the `id` of the row");
+        }
+        Some(out)
+    }
+    fn does(&self) -> &'static str {
+        match self {
+            Rule::Append { .. } => "adds a row",
+            Rule::Update { .. } => "changes a row",
+            Rule::Delete {} => "removes a row",
+            Rule::Ask { .. } => "",
+        }
+    }
+}
+/// The assistant's tools for the screens.
+impl Store {
+    pub(super) fn screen_get(&self, b: &V) -> Result<V> {
+        const ROWS: usize = 60;
+        fields(b, "id")?;
+        let Some(id) = b["id"].as_str() else {
+            return Ok(json!({"screens":self.screen_list()}));
+        };
+        let (doc, hub) = self
+            .definition(id)
+            .map_err(|_| knowledge::wrong("no such screen; without `id` you get the list"))?;
+        let mut data = doc.data;
+        let own = if hub { None } else { kept(&self.c, id) };
+        let own = own.transpose().map_err(|e| knowledge::wrong(&e))?;
+        let whole = own.as_ref().is_some_and(|f| f.contains_key("rows"));
+        data.extend(own.unwrap_or_default());
+        let mut rows = match data.remove("rows") {
+            Some(V::Array(rows)) => rows,
+            _ => vec![],
+        };
+        if !whole {
+            rows.extend(self.added_rows(id, -1, 0)?);
+        }
+        let total = rows.len();
+        let mut last = rows.split_off(total.saturating_sub(ROWS));
+        // A few long rows are worth more than none.
+        while last.len() > 1 && json!(last).to_string().len() > 40_000 {
+            last.remove(0);
+        }
+        let actions: Map<String, V> = doc
+            .actions
+            .iter()
+            .filter_map(|(name, rule)| {
+                Some((
+                    name.clone(),
+                    json!({"does":rule.does(),"needs":rule.needs()?}),
+                ))
+            })
+            .collect();
+        let mut out = json!({"id":id,"title":doc.title,"description":doc.description,"rows":last,"total":total,"actions":actions});
+        if json!(data).to_string().len() <= 20_000 {
+            out["values"] = V::Object(data);
+        }
+        Ok(out)
+    }
+    pub(super) fn screen_act(&self, b: &V) -> Result<V> {
+        fields(b, "id action values")?;
+        let id = s(&b["id"]);
+        let wrong = knowledge::wrong;
+        let (doc, _) = self
+            .definition(id)
+            .map_err(|_| wrong("no such screen; see screen_get"))?;
+        let needs = doc.actions.get(s(&b["action"])).and_then(Rule::needs);
+        let needs = needs.ok_or_else(|| {
+            let names: Vec<_> = doc
+                .actions
+                .iter()
+                .filter(|(_, r)| r.needs().is_some())
+                .map(|(n, _)| n.as_str())
+                .collect();
+            wrong(&format!(
+                "the actions of this screen are: {}",
+                names.join(", ")
+            ))
+        })?;
+        let values = if b["values"].is_null() {
+            json!({})
+        } else {
+            b["values"].clone()
+        };
+        self.screen_action(id, &json!({"action":b["action"],"values":values}))
+            .map_err(|e| match e.downcast_ref::<Failure>() {
+                Some(f) if f.0 == 400 => {
+                    wrong(&format!("not done; `values` has to be exactly {needs}"))
+                }
+                Some(_) => wrong(&format!("not done: {e}")),
+                None => e,
+            })
+    }
+}
 impl Store {
     fn definitions(&self) -> impl Iterator<Item = (Definition, [u8; 32])> {
         let mut seen = HashSet::new();

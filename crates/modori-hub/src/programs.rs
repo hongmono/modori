@@ -64,9 +64,14 @@ pub(super) fn validate(p: &Program) -> Result<(), String> {
     if p.every.is_some() && p.deliver == Deliver::Talk {
         return Err("deliver가 talk이면 every를 쓸 수 없음".into());
     }
-    if !p.secrets.is_empty() {
-        input::form(&secret_form("x", "x", &p.secrets))
-            .map_err(|_| "program.secrets는 name(영문 소문자로 시작, 20자)과 label(45자)을 가진 10개 이하의 목록".to_owned())?;
+    secrets_ok(&p.secrets)
+}
+pub(super) fn secrets_ok(secrets: &[Secret]) -> Result<(), String> {
+    if !secrets.is_empty() {
+        input::form(&secret_form("x", "x", secrets)).map_err(|_| {
+            "secrets는 name(영문 소문자로 시작, 20자)과 label(45자)을 가진 10개 이하의 목록"
+                .to_owned()
+        })?;
     }
     Ok(())
 }
@@ -278,11 +283,26 @@ impl Store {
         )?;
         self.set_state(&state, json!({"names":names,"message":sent["id"]}))
     }
+    /// The file with what a tool needs. Nothing while the owner has yet to fill it in.
+    pub(super) fn tool_secrets(
+        &mut self,
+        id: &str,
+        name: &str,
+        secrets: &[Secret],
+    ) -> Result<Option<PathBuf>> {
+        let file = self.secrets_file(id);
+        let saved = read_json(&file).unwrap_or_default();
+        if secrets.iter().any(|x| s(&saved[&x.name]).is_empty()) {
+            self.ask_secrets(id, name, secrets)?;
+            return Ok(None);
+        }
+        Ok(Some(file))
+    }
     pub(super) fn drop_secrets(&self, id: &str) {
         let _ = fs::remove_file(self.secrets_file(id));
     }
     /// The program says that a saved value no longer works.
-    fn expire_secrets(&mut self, id: &str) -> Result<()> {
+    pub(super) fn expire_secrets(&mut self, id: &str) -> Result<()> {
         self.drop_secrets(id);
         self.set_state(&format!("asked:{id}"), V::Null)
     }
@@ -616,27 +636,29 @@ enum End {
     Again,
     Exited(Option<String>),
 }
+/// The values that may appear nowhere.
+pub(super) fn hidden(file: &Path) -> Vec<String> {
+    read_json(file)
+        .ok()
+        .and_then(|v| {
+            Some(
+                v.as_object()?
+                    .values()
+                    .filter_map(V::as_str)
+                    .filter(|v| v.len() >= 4)
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
 struct Log {
     path: PathBuf,
     hidden: Vec<String>,
 }
 impl Log {
     fn new(c: &Config, plan: &Plan) -> Self {
-        let hidden = plan
-            .secrets
-            .as_ref()
-            .and_then(|f| read_json(f).ok())
-            .and_then(|v| {
-                Some(
-                    v.as_object()?
-                        .values()
-                        .filter_map(V::as_str)
-                        .filter(|v| v.len() >= 4)
-                        .map(str::to_owned)
-                        .collect(),
-                )
-            })
-            .unwrap_or_default();
+        let hidden = plan.secrets.as_deref().map(hidden).unwrap_or_default();
         let dir = c.workspace().join("logs");
         let _ = fs::create_dir_all(&dir);
         Self {
@@ -690,10 +712,23 @@ async fn read_line(r: &mut BufReader<impl AsyncRead + Unpin>, out: &mut Vec<u8>)
     }
 }
 fn command(h: &Hub, plan: &Plan) -> Result<Command> {
+    let mut p = launch(h, &plan.dir, &plan.program.run, plan.secrets.as_deref())?;
+    if plan.once {
+        p.env("MODORI_RUN_ONCE", "1");
+    }
+    Ok(p)
+}
+/// A program of an extension, behind the guard and without anything of the hub.
+pub(super) fn launch(
+    h: &Hub,
+    dir: &Path,
+    run: &[String],
+    secrets: Option<&Path>,
+) -> Result<Command> {
     let guard = envvar("MODORI_PROGRAM_GUARD").map_or_else(env::current_exe, |p| Ok(p.into()))?;
-    let name = &plan.program.run[0];
+    let name = &run[0];
     let program = if name.contains(['/', '\\']) {
-        plan.dir.join(name)
+        dir.join(name)
     } else {
         engine::executable(name)
             .ok_or_else(|| anyhow!("`{name}`이(가) 이 컴퓨터에 설치되어 있지 않아요"))?
@@ -701,8 +736,8 @@ fn command(h: &Hub, plan: &Plan) -> Result<Command> {
     let mut p = Command::new(guard);
     p.arg("program-guard")
         .arg(program)
-        .args(&plan.program.run[1..])
-        .current_dir(&plan.dir)
+        .args(&run[1..])
+        .current_dir(dir)
         .env_clear();
     // Nothing of the hub's own settings, sockets and tokens is passed on.
     for k in [
@@ -735,10 +770,7 @@ fn command(h: &Hub, plan: &Plan) -> Result<Command> {
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("MODORI_WORKSPACE", h.c.workspace())
         .env("MODORI_DATA", h.c.workspace().join("data"));
-    if plan.once {
-        p.env("MODORI_RUN_ONCE", "1");
-    }
-    if let Some(file) = &plan.secrets {
+    if let Some(file) = secrets {
         p.env("MODORI_SECRETS", file);
     }
     p.stdin(Stdio::piped())

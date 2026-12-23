@@ -20,7 +20,7 @@ pub const AT_ONCE: usize = 4;
 /// Idle processes that may stay for the next message.
 const KEPT: usize = 3;
 static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-const PERMISSION: &str = "modori-permission-";
+pub const PERMISSION: &str = "modori-permission-";
 const YES: &str = "허락";
 /// How long a cancelled turn may take to end before its process is ended, at
 /// most. A short stall time in the settings shortens it too.
@@ -41,6 +41,10 @@ struct Live {
     spoke: bool,
     /// The model and effort it was started with.
     choice: models::Choice,
+    /// The owner's changes of the knowledge it was started after.
+    changes: u64,
+    /// The assistant's tools and what is set up in the app, as it was told.
+    kit: String,
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -118,6 +122,12 @@ struct Room {
     /// Already said that a restart cut the work short.
     told: bool,
 }
+/// The work whose permission the owner answered. The question was asked in the
+/// channel that the work belongs to.
+pub fn asker(event: &V) -> Option<&str> {
+    let key = s(&event["key"]).strip_prefix(PERMISSION)?;
+    key.split_once('.').map(|(work, _)| work)
+}
 pub fn start(
     h: Hub,
     name: String,
@@ -183,8 +193,39 @@ fn minutes(c: &Config, key: &str, default: f64) -> Duration {
     Duration::from_secs_f64(value * 60.)
 }
 impl Room {
+    /// The channel this work belongs to. Nothing for a channel of its own.
+    fn home(&self) -> Option<String> {
+        self.h.c.bot(&self.name)?.home
+    }
+    /// Where the owner sees questions.
+    fn face(&self) -> String {
+        self.home().unwrap_or_else(|| self.name.clone())
+    }
+    /// Says that a request was not done. For work this is its end.
+    async fn say(&self, text: String) -> Result<()> {
+        if self.home().is_some() {
+            works::report(&self.h, &self.name, "stopped", text).await;
+            return Ok(());
+        }
+        engine::post(&self.h, &self.name, text).await
+    }
+    /// The assistant stopped this work.
+    async fn halt(&mut self) {
+        if let Some(work) = &mut self.work {
+            work.replied = true;
+            self.close(true).await;
+            self.finish().await;
+        }
+        for event in std::mem::take(&mut self.later) {
+            self.ledger.finish(n(&event["seq"]));
+        }
+    }
     async fn event(&mut self, event: V) {
         let seq = n(&event["seq"]);
+        if event["kind"] == "halt" {
+            self.halt().await;
+            return self.ledger.finish(seq);
+        }
         // Every prompt carries the current profile, so its change needs no turn.
         if event["wake"] == false || event["kind"] == "profile_changed" {
             return self.ledger.finish(seq);
@@ -205,13 +246,17 @@ impl Room {
                 return self.ledger.finish(seq);
             }
             let text = "일하던 중에 허브가 다시 시작됐어요. 같은 일을 두 번 하지 않도록 멈췄어요. 어디까지 됐는지 확인한 뒤 다시 말씀해 주세요.";
-            if engine::post(&self.h, &self.name, text.into())
-                .await
-                .is_err()
-            {
+            if self.say(text.into()).await.is_err() {
                 eprintln!("cannot post the interrupted work");
             }
             return self.ledger.finish(seq);
+        }
+        if event["kind"] == "order" {
+            // It may have been stopped before its turn came.
+            let id = self.name.clone();
+            if !matches!(self.h.run(move |st| st.work_wanted(&id)).await, Ok(true)) {
+                return self.ledger.finish(seq);
+            }
         }
         if self.work.is_none() {
             return self.begin(event).await;
@@ -222,7 +267,7 @@ impl Room {
             .work
             .as_ref()
             .is_some_and(|w| w.events.iter().any(|e| flag(&e["reply"])));
-        let own = !engine::acknowledged(&event) && event["kind"] != "edit";
+        let own = !engine::acknowledged(&event) && !matches!(s(&event["kind"]), "edit" | "order");
         if own || talk || self.live.is_none() {
             return self.later.push_back(event);
         }
@@ -247,6 +292,7 @@ impl Room {
                 old.mark = old.mark.max(new.mark);
             }
             work.capsule.joined(&event);
+            self.h.turns.add(&self.name, &event);
             work.events.push(event);
         }
         if let Some(live) = &mut self.live {
@@ -274,9 +320,15 @@ impl Room {
                 return;
             };
             // The owner may have chosen another engine since the last request.
-            let adapter = engine::adapter(&self.h.c).ok().flatten();
+            let bot = self.h.c.bot(&self.name);
+            let adapter = match &bot {
+                Some(bot) => engine::named(&self.h.c, &bot.program),
+                None => engine::adapter(&self.h.c),
+            }
+            .ok()
+            .flatten();
             // Switched to the assistant outside the hub, which reads it itself.
-            if adapter.is_none() && engine::external(&self.h.c) {
+            if bot.is_none() && adapter.is_none() && engine::external(&self.h.c) {
                 return self.ledger.finish(n(&event["seq"]));
             }
             let result = match &adapter {
@@ -290,6 +342,15 @@ impl Room {
                 Ok(true) => return,
                 Ok(false) => return self.ledger.finish(n(&event["seq"])),
                 Err(_) => (),
+            }
+            // Work does not wait for an AI that may never come.
+            if self.home().is_some() {
+                let name = adapter.as_ref().map_or("AI", |a| a.name());
+                let text = format!(
+                    "{name}을(를) 실행하지 못했어요. 이 컴퓨터에 깔려 있는지 확인해 주세요."
+                );
+                let _ = self.say(text).await;
+                return self.ledger.finish(n(&event["seq"]));
             }
             // Nothing ran yet, so this request is safe to try again.
             if !std::mem::replace(&mut reported, true) {
@@ -317,13 +378,27 @@ impl Room {
     /// Err means that nothing was started.
     async fn open(&mut self, adapter: &dyn engine::Adapter, event: &V, turn: Turn) -> Result<bool> {
         let program = adapter.program();
+        let role = assistant::plays(&self.h.c, program, &self.name);
         // Another engine, or another model or effort since it started. The
         // conversation goes on in the new process.
-        if self
-            .live
-            .as_ref()
-            .is_some_and(|l| l.program != program || l.choice != models::chosen(&self.h.c, program))
+        if self.live.as_ref().is_some_and(|l| {
+            l.program != program || l.choice != models::chosen_in(&self.h.c, program, &self.name)
+        }) || role && assistant::yesterday(&engine::session_file(&self.h.c, program, &self.name))
         {
+            self.close(false).await;
+        }
+        // The assistant's own prompt says what it knows. After a change in the
+        // app the conversation goes on in a new process, which reads it again.
+        let mut news = String::new();
+        if role && let Some(live) = &self.live {
+            if live.changes != self.h.turns.changes() {
+                news += assistant::EDITED;
+            }
+            if live.kit != assistant::kit(&self.h).await? {
+                news += assistant::CHANGED;
+            }
+        }
+        if !news.is_empty() {
             self.close(false).await;
         }
         // A custom program runs once per request.
@@ -336,7 +411,8 @@ impl Room {
         let handover = Handover::new(&self.h, program, &self.name, event).await?;
         let session = adapter.session(&self.h.c, &self.name)?;
         let files = engine::file_problems(&self.h).await;
-        self.ask_engine(adapter, event, &handover, session).await?;
+        self.ask_engine(adapter, event, &handover, session, &news)
+            .await?;
         engine::received(&self.h, event).await;
         let mut capsule = Capsule::new(&self.h, &self.name, Some(event));
         capsule.show(capsule::THINKING).await;
@@ -355,17 +431,34 @@ impl Room {
         event: &V,
         handover: &Handover,
         session: Option<String>,
+        news: &str,
     ) -> Result<()> {
         let program = adapter.program();
         let fresh = self.live.is_none() && session.is_none();
-        let mut before = engine::standing(&self.h.c, program, &self.name, fresh);
+        // A new process of the assistant gets its prompt and tools anew.
+        let plays = assistant::plays(&self.h.c, program, &self.name);
+        let role = if plays && self.live.is_none() {
+            Some(assistant::role(&self.h, program, &self.name).await?)
+        } else {
+            None
+        };
+        // The assistant is given no standing files. What it has to know is in its own prompt.
+        let mut before = if plays {
+            let mut text = String::new();
+            if let Some(role) = role.as_ref().filter(|_| assistant::told(program)) {
+                text = format!("<instructions>\n{}\n</instructions>\n", role.prompt);
+            }
+            text + news
+        } else {
+            engine::standing(&self.h.c, program, &self.name, fresh)
+        };
         before += &handover.text(&self.h, program, &self.name, fresh).await?;
-        let prompt = engine::prompt(&self.h, true, &before, event).await?;
+        let prompt = engine::prompt(&self.h, program, true, &before, event).await?;
         let seq = n(&event["seq"]);
         self.ledger.begin(seq)?;
         let mut lines = vec![];
         if self.live.is_none() {
-            match self.launch(adapter, session) {
+            match self.launch(adapter, session, role) {
                 Ok(open) => lines = open,
                 Err(err) => {
                     self.ledger.undo(seq);
@@ -373,20 +466,43 @@ impl Room {
                 }
             }
         }
+        self.h.turns.add(&self.name, event);
         if let Some(live) = &mut self.live {
             lines.extend(live.wire.say(prompt));
         }
         self.write(lines).await;
         Ok(())
     }
-    fn launch(&mut self, adapter: &dyn engine::Adapter, session: Option<String>) -> Result<Vec<V>> {
+    fn launch(
+        &mut self,
+        adapter: &dyn engine::Adapter,
+        session: Option<String>,
+        role: Option<assistant::Role>,
+    ) -> Result<Vec<V>> {
         let program = adapter.program();
         let agent = adapter.acp().ok_or_else(|| anyhow!("unknown engine"))?;
-        let choice = models::chosen(&self.h.c, program);
+        let kit = role.as_ref().map(|r| r.kit.clone()).unwrap_or_default();
+        let choice = models::chosen_in(&self.h.c, program, &self.name);
         let files = self.h.c.dir.join("attachments");
-        let command = agent.command(&self.h.c, &files)?;
-        let mut wire = acp::Client::new(agent, self.h.c.workspace(), files, choice.clone());
-        let mut child = engine::spawn(&self.h, &self.name, command)?;
+        // In an empty folder no project's files are around.
+        let (command, folder) = if let Some(role) = &role {
+            let folder = assistant::folder(&self.h.c).join("work");
+            let mut command = agent.assistant(&self.h.c, &files, role, &choice)?;
+            command.current_dir(&folder);
+            (command, folder)
+        } else {
+            let folder = self
+                .h
+                .c
+                .bot(&self.name)
+                .and_then(|b| b.folder)
+                .unwrap_or(self.h.c.workspace());
+            let mut command = agent.command(&self.h.c, &files)?;
+            command.current_dir(&folder);
+            (command, folder)
+        };
+        let mut wire = acp::Client::new(agent, folder, files, choice.clone(), role);
+        let mut child = engine::spawn(&self.h, &self.face(), command)?;
         let (Some(input), Some(out), Some(err)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -427,6 +543,8 @@ impl Room {
             errors,
             session,
             spoke: false,
+            changes: self.h.turns.changes(),
+            kit,
             choice,
         });
         Ok(open)
@@ -514,7 +632,14 @@ impl Room {
             .or(work.events.last())
             .cloned()
             .unwrap_or(own);
-        engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
+        if works::is(&self.name) {
+            // An answer to an earlier message, while a later one is still to come.
+            if !live.wire.busy() || failed {
+                works::answered(&self.h, &self.name, answer, failed).await;
+            }
+        } else {
+            engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
+        }
         work.capsule.replied();
         // A message that came during the work still has its own turn to go.
         if live.wire.busy() {
@@ -525,6 +650,7 @@ impl Room {
         for id in self.waiting() {
             self.withdraw(&id, "더 이상 필요하지 않아요").await;
         }
+        self.h.turns.end(&self.name);
         let Some(mut work) = self.work.take() else {
             return;
         };
@@ -538,6 +664,7 @@ impl Room {
         self.idle = Instant::now();
         // One that could not open a conversation would leave the next message waiting.
         if RUNNING.load(std::sync::atomic::Ordering::Relaxed) > KEPT
+            || works::is(&self.name)
             || self.live.as_ref().is_some_and(|l| !l.wire.opened())
             || minutes(&self.h.c, "idleMinutes", 30.).is_zero()
         {
@@ -602,7 +729,7 @@ impl Room {
         };
         let result = match &work.handover {
             Some(handover) => {
-                self.ask_engine(adapter.as_ref(), &event, handover, None)
+                self.ask_engine(adapter.as_ref(), &event, handover, None, "")
                     .await
             }
             None => Err(anyhow!("no handover")),
@@ -626,15 +753,33 @@ impl Room {
             .flatten()
             .map_or("AI".to_owned(), |a| a.name().to_owned());
         let (answer, _) = engine::explain(&name, Err(anyhow!("")));
-        let _ = engine::post(&self.h, &self.name, answer.text).await;
+        let _ = self.say(answer.text).await;
         if let Some(work) = &mut self.work {
             work.replied = true;
         }
         self.finish().await;
     }
     async fn permission(&mut self, ask: Ask) {
-        let room = self.name.clone();
-        let body = json!({"key":format!("{PERMISSION}{}", uid()),"question":ask.text,"options":[YES,NO],"multi":false,"other":false});
+        let room = self.face();
+        let (key, text) = if self.home().is_some() {
+            let id = self.name.clone();
+            let title = self
+                .h
+                .run(move |st| {
+                    Ok(s(&st.one("SELECT title FROM works WHERE id=?", [id])?["title"]).to_owned())
+                })
+                .await
+                .unwrap_or_default();
+            (
+                format!("{PERMISSION}{}.{}", self.name, uid()),
+                format!("맡긴 일 **{title}**\n{}", ask.text),
+            )
+        } else {
+            (format!("{PERMISSION}{}", uid()), ask.text)
+        };
+        let ask = Ask { id: ask.id, text };
+        let body =
+            json!({"key":key,"question":ask.text,"options":[YES,NO],"multi":false,"other":false});
         let posted = self
             .h
             .run(move |st| st.command(true, &room, "ask", &body, vec![]))
@@ -676,7 +821,7 @@ impl Room {
             }
             engine::received(&self.h, &event).await;
             let text = "이 요청은 이미 끝났어요. 아직 필요한 일이면 다시 말씀해 주세요.";
-            let _ = engine::post(&self.h, &self.name, text.into()).await;
+            let _ = engine::post(&self.h, &self.face(), text.into()).await;
             self.ledger.finish(seq);
             return None;
         };
@@ -703,7 +848,12 @@ impl Room {
             return;
         };
         let old = work.asks.remove(at);
-        let room = self.name.clone();
+        let room = self
+            .h
+            .c
+            .bot(&self.name)
+            .and_then(|b| b.home)
+            .unwrap_or_else(|| self.name.clone());
         let body =
             json!({"messageId":old.message,"text":format!("{}\n\n_{why}_", old.text),"clear":true});
         let _ = self
@@ -769,7 +919,7 @@ impl Room {
             );
             // The notice is the reply. What it wrote so far still comes.
             work.replied = true;
-            let _ = engine::post(&self.h, &self.name, text).await;
+            let _ = self.say(text).await;
             let lines = self
                 .live
                 .as_mut()
@@ -777,7 +927,11 @@ impl Room {
                 .unwrap_or_default();
             return self.write(lines).await;
         }
-        let limit = engine::minutes(&self.h.c);
+        let limit = if works::is(&self.name) {
+            minutes(&self.h.c, "workMinutes", 240.).as_secs() / 60
+        } else {
+            engine::minutes(&self.h.c)
+        };
         if work.spent >= Duration::from_secs(limit * 60) {
             self.reply(Err(anyhow!("{limit}분이 지나 멈췄어요"))).await;
             self.close(true).await;

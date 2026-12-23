@@ -1,0 +1,28 @@
+{
+  "name": "팀 게시판",
+  "description": "비서가 팀 게시판을 읽고, 확인을 받아 글을 올려요",
+  "icon": "campaign",
+  "assistant": "사용자가 팀 게시판이나 공지라고 하면 이것이다. 글을 올릴 때는 존댓말로 쓴다.",
+  "tools": [
+    {
+      "name": "recent",
+      "description": "The newest posts of the team board, newest first.",
+      "input": {"count": {"type": "integer", "description": "How many, 10 when left out"}},
+      "run": ["python3", "tool.py", "recent"],
+      "secrets": [{"name": "token", "label": "게시판 토큰"}]
+    },
+    {
+      "name": "write",
+      "title": "팀 게시판에 글 올리기",
+      "description": "Writes a post on the team board, where the whole team sees it.",
+      "input": {
+        "title": {"type": "string", "title": "제목", "description": "One line"},
+        "text": {"type": "string", "title": "내용", "description": "The whole post"}
+      },
+      "required": ["title", "text"],
+      "confirm": "올리기",
+      "run": ["python3", "tool.py", "write"],
+      "secrets": [{"name": "token", "label": "게시판 토큰"}]
+    }
+  ]
+}

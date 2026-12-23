@@ -21,6 +21,8 @@ class Assistant {
     this.channels = const {},
     this.spaces = const {},
     this.deletes = false,
+    this.waiting,
+    this.today,
   });
 
   // Bundled settings are only used before discovery or by legacy hubs.
@@ -34,6 +36,12 @@ class Assistant {
 
   /// The hub can delete any channel and bring it back, and its order holds every channel.
   final bool deletes;
+
+  /// Guesses about the owner that wait for a yes. Null where the hub keeps no knowledge.
+  final int? waiting;
+
+  /// Appointments and things to do for today, or late. Null where the hub keeps none.
+  final int? today;
   final Set<String> hiddenSpaces, hiddenCommands;
   bool hasSpace(String? id) => id != null && !hiddenSpaces.contains(id) && (supports('spaces') || spaces.contains(id));
   final Set<String> channels, spaces;
@@ -118,7 +126,7 @@ class Assistant {
     return HubImage(value);
   }
 
-  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false}) {
+  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today}) {
     Set<String> ids(Object? values) => {
       if (values is List)
         for (final item in values)
@@ -186,6 +194,8 @@ class Assistant {
       channels: channels,
       spaces: spaces,
       deletes: deletes,
+      waiting: waiting,
+      today: today,
     );
   }
 }

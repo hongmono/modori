@@ -82,6 +82,8 @@ impl Store {
         )?;
         Ok(rows
             .iter()
+            // Work has a row of its own.
+            .filter(|r| !works::is(s(&r["room"])))
             .map(|r| {
                 let event: V = serde_json::from_str(s(&r["data"])).unwrap_or_default();
                 let title = ["text", "label"]
@@ -132,6 +134,7 @@ impl Store {
         let mut rows = read;
         rows.iter_mut()
             .for_each(|r| age(r, minutes.unwrap_or(READ_MINUTES), now));
+        rows.extend(self.own_works()?);
         for mut note in self.noted_sessions() {
             note["noted"] = json!(true);
             if let Some(row) = rows.iter_mut().find(|r| r["id"] == note["id"]) {

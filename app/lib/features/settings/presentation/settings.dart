@@ -8,6 +8,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
+import 'package:modori/features/knowledge/presentation/knowledge.dart';
 import 'package:modori/features/library/presentation/library.dart';
 
 import '../data/hub_address.dart';
@@ -169,6 +170,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         content: Text(
           [
             if (choice.signedIn == false) '허브 컴퓨터에서 ${choice.name}에 로그인되어 있지 않은 것 같아요. 먼저 로그인해 주세요.',
+            if (choice.memory == false) '${choice.name}에는 아직 기억을 연결할 수 없어요. 나와 사람들에 대해 저장한 것을 모르고 답해요.',
             '최근 대화를 전해 주고 이어서 답해요. 연결한 도구와 권한은 AI마다 따로 설정되어 있어서, 되던 일이 안 될 수 있어요.',
           ].join('\n\n'),
         ),
@@ -215,6 +217,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                   ? '${e.name} · 설치 안 됨'
                   : e.signedIn == false
                   ? '${e.name} · 로그인 필요'
+                  : e.memory == false
+                  ? '${e.name} · 기억 없음'
                   : e.name,
             ),
           ),
@@ -222,7 +226,13 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       child: _Row(
         icon: Symbols.smart_toy,
         label: '대화에 쓰는 AI',
-        sub: _engineProblem ?? (current?.signedIn == false ? '허브 컴퓨터에서 로그인해 주세요.' : null),
+        sub:
+            _engineProblem ??
+            (current?.signedIn == false
+                ? '허브 컴퓨터에서 로그인해 주세요.'
+                : current?.memory == false
+                ? '저장한 기억을 모르고 답해요.'
+                : null),
         trailing: Text(current?.name ?? '', style: muted),
         chevron: true,
       ),
@@ -309,6 +319,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 onTap: () => page(const ProfileEditor()),
               ),
             ),
+            if (canOpenKnowledge(context.assistant, s.repository))
+              (
+                label: '$knowledgeTitle 기억 개인 정보 사람들 확인할 기억 생일 주소',
+                row: _Row(
+                  icon: Symbols.person_book,
+                  label: knowledgeTitle,
+                  sub: context.assistant.waiting == 0 ? null : '확인할 기억 ${context.assistant.waiting}개',
+                  chevron: true,
+                  onTap: () => page(const KnowledgeScreen()),
+                ),
+              ),
           ],
           '모든 기기에서 함께 사용해요.',
         ),

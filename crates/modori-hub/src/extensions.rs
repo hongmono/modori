@@ -141,7 +141,8 @@ impl Store {
         // Tells the app that it can delete a channel here and bring it back.
         Ok(
             json!({"assistantId":self.c.profile.assistant_id,"profile":profile,"extensions":extensions,
-                "channelDelete":!self.c.dev}),
+                "channelDelete":!self.c.dev,"knowledge":self.offers_about()?,
+                "commitments":self.offers_commitments()?}),
         )
     }
 

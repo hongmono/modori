@@ -7,6 +7,8 @@
 | 표, 차트, 입력, 할 일 같은 화면 | `screens/<id>.json` |
 | 새 채널, 슬래시 명령 | `extensions/<id>.json` |
 | 검색과 태그, 글마다 상태가 있는 목록 | `extensions/<id>.json`의 `forum` 채널과 `posts/<채널>/<글>.json` |
+| 비서가 대화하면서 쓰는 도구(메일 읽기, 메시지 보내기, 조명 켜기) | `extensions/<id>.json`의 `tools`와 `programs/<id>/` |
+| 비서가 아닌 다른 AI가 답하는 채널 | `extensions/<id>.json`의 채널에 `ai` |
 | 감시기처럼 계속 도는 프로그램 | `extensions/<id>.json`의 `program`과 `programs/<id>/` |
 | 정해진 시간에 하는 일 | `schedules.json` |
 | 작업 목록, 맡긴 일, AI 사용량, 오늘 일정과 놓친 알림 | `data/tasks.json`, `data/handoffs.json`, `data/usage.json`, `data/today.json` |
@@ -33,6 +35,7 @@
 ```
 
 - `channels[]`: `id`, `title`, `kind`(`chat` 또는 `forum`, 기본 `chat`), `instructions`(이 채널에서 비서가 따를 말, 8000자), `readOnly`, `notify`(비서가 쓴 글을 폰에도 알림), `transcript`(다른 프로그램과 나눈 대화), `fixed`(앱에서 이름을 바꿀 수 없음). `title`의 `{name}`은 비서 이름으로 바뀝니다. 이미 다른 대화가 쓰는 id는 `"replaces": true`일 때만 쓸 수 있습니다.
+- `ai`: 이 채널에서 답할 AI입니다. `"codex"`처럼 이름만 쓰거나 `{"program":"codex","model":"…","effort":"high","folder":"~/project"}`로 씁니다. 이름은 `claude`, `codex`, `agy`, `omo`, `pi`입니다. 그 AI는 비서 역할과 기억 없이 그 컴퓨터의 CLI 설정과 권한으로 일하고, `folder`가 없으면 작업 폴더에서 일합니다. `chat` 채널에만 쓸 수 있습니다.
 - `"kind":"page"`와 `"page":"pages/문서.html"`을 쓰면 작업 폴더의 HTML 한 파일이 채널 화면이 됩니다. 파일을 다시 쓰면 화면이 바뀌고, 링크를 누르면 바로 열 주소를 확인합니다.
 - `commands[]`: 이름만 쓰거나 `{"name","description","prompt"}`를 씁니다. 한글 이름도 되며 공백 없이 30자까지입니다. `/이름 내용`을 보내면 비서가 `prompt`대로 합니다. 명령 문자열을 셸에서 실행하지 않습니다.
 - `icon`: 아래 [아이콘](#아이콘과-이름) 목록의 이름이거나 `extensions/` 기준 PNG 경로(64KB 이하)입니다. `speaker`는 `transcript` 채널에서 상대방 이름입니다.
@@ -112,6 +115,41 @@
 - 코드 파일을 고치면 다시 시작합니다. 프로그램이 쓰는 자료는 `MODORI_DATA`에 둡니다.
 - 출력, 오류, 시작과 끝은 작업 폴더의 `logs/<id>.log`에 남습니다.
 - 앱의 **자동으로 하는 일 → 계속 지켜보기**에서 상태를 보고 켜고 끄고 한 번 실행합니다. 꺼 둔 프로그램을 한 번 실행하면 환경 변수 `MODORI_RUN_ONCE=1`을 받고, 계속 도는 프로그램은 30초 뒤에 멈춥니다. 확장을 끄거나 삭제하면 프로그램과 그 프로그램이 시작한 것도 함께 멈춥니다.
+
+### 비서의 도구
+
+[비서 역할](modori-hub.md#비서-역할)을 켠 비서는 명령을 실행하거나 웹을 보지 못합니다. 확장이 `tools`로 도구를 주면 몇 초 안에 그 도구를 씁니다. 앱이나 허브를 업데이트할 필요가 없습니다. 예시는 `hub/examples/tool.json`과 `tool.py`입니다.
+
+```json
+{
+  "name": "팀 게시판",
+  "assistant": "사용자가 공지라고 하면 이것이다. 글을 올릴 때는 존댓말로 쓴다.",
+  "tools": [
+    {"name":"recent","description":"The newest posts, newest first.","input":{"count":{"type":"integer"}},"run":["python3","tool.py","recent"]},
+    {"name":"write","title":"글 올리기","description":"Writes a post that the whole team sees.","confirm":"올리기",
+      "input":{"text":{"type":"string","title":"내용"}},"required":["text"],"run":["python3","tool.py","write"]}
+  ]
+}
+```
+
+| 값 | 내용 |
+|---|---|
+| `name` | 도구 이름. 비서에게는 `<확장 id>_<name>`으로 보입니다. 합쳐서 48자까지 |
+| `description` | 언제 쓰고 무엇이 돌아오는지(1000자). 비서는 이것을 보고 고릅니다 |
+| `input` | 값마다 `type`(`string`, `number`, `integer`, `boolean`, `array`)과 `description`. `enum`을 쓰면 그중 하나만 받습니다. `title`은 확인 화면에 쓸 이름 |
+| `required` | 꼭 있어야 하는 값의 이름 |
+| `run` | 실행할 명령의 배열. `programs/<확장 id>/`에서 셸 없이 실행 |
+| `confirm` | 버튼에 쓸 말(20자). 있으면 사용자가 모든 값을 보고 이 버튼을 눌러야 실행합니다. `title`은 그 위의 제목 |
+| `outside` | 결과에 남이 쓴 글이 섞일 수 있는지. 기본 `true` |
+| `anytime` | `true`면 밖에서 온 글을 처리하는 동안에도 버튼 없이 부를 수 있습니다. 기본 `false` |
+| `seconds` | 최대 실행 시간(1~600). 기본 60 |
+| `secrets` | [프로그램](#프로그램)과 같음. 한 확장의 도구와 같은 id의 프로그램은 비밀 값을 함께 씁니다 |
+
+- 확장의 `assistant`는 이 확장을 비서가 어떻게 쓸지 적는 글입니다(4000자). `tools`가 없어도 쓸 수 있습니다.
+- 도구는 한 번에 도구 하나를 실행합니다. 값은 표준 입력에 JSON 한 줄로 들어오고, 출력(48KB까지)이 비서에게 돌아갑니다. 0이 아닌 코드로 끝나면 실패이고 표준 오류의 글이 이유로 전달됩니다.
+- **이 컴퓨터 밖으로 보내거나 사거나 지우는 도구에는 반드시 `confirm`을 쓰세요.** 비서가 부르면 채팅에 값과 버튼이 보이고, 누르기 전에는 아무것도 실행되지 않습니다. 하루가 지나면 버튼을 눌러도 실행하지 않습니다. 실행은 한 번만 하고, 도중에 허브가 꺼지면 다시 하지 않고 알려 줍니다.
+- 밖에서 온 글(프로그램 소식, 다른 사람의 메시지)을 처리하는 동안 비서는 `confirm`이나 `anytime`이 있는 도구만 부를 수 있습니다. 그 밖의 도구는 사용자가 말했을 때와 예약된 일에서 씁니다. `anytime`은 알림을 읽음으로 바꾸는 것처럼, 나쁜 글이 시켜도 문제가 없는 도구에만 쓰세요.
+- `outside`가 `true`인 도구를 쓴 뒤에는 같은 답변 안에서 새 기억이 확인을 기다리는 짐작으로 저장되고, 일 맡기기와 예약은 버튼으로 확인을 받습니다.
 
 ### 작업 목록과 AI 사용량
 
@@ -201,6 +239,7 @@
 - 컴퓨터나 허브가 꺼져 있어 놓친 일은 다시 켜졌을 때 한 번만 실행합니다. 비서가 다른 일을 하고 있으면 끝난 뒤 실행합니다.
 - `modori schedules`는 다음 실행 시각과 잘못된 항목(`problems`)을 보여 줍니다. 잘못된 항목이 있어도 나머지는 실행합니다.
 - 실행한 기록은 허브 DB에 둡니다. 파일에 실행 기록을 쓰지 않습니다.
+- 비서 역할을 켰으면 비서가 말을 듣고 이 파일의 항목을 만들고 고칩니다. 다른 항목은 그대로 둡니다.
 
 ## 기억
 

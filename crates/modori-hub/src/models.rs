@@ -73,18 +73,37 @@ fn saved(c: &Config) -> V {
 }
 /// What the owner chose for this engine.
 pub fn chosen(c: &Config, program: &str) -> Choice {
-    let v = &saved(c)[program];
+    chosen_in(c, program, "chat")
+}
+/// The model a channel names comes before what the owner chose for its AI.
+pub fn chosen_in(c: &Config, program: &str, room: &str) -> Choice {
+    if let Some(bot) = c.bot(room).filter(|b| b.choice != Choice::default()) {
+        return bot.choice;
+    }
+    let all = saved(c);
+    let v = &all[key(c, program, room)];
+    if v.is_null() && assistant::plays(c, program, room) {
+        return assistant::default_model(program);
+    }
     let text = |key: &str| v[key].as_str().filter(|x| usable(x)).map(String::from);
     Choice {
         model: text("model"),
         effort: text("effort"),
     }
 }
+/// The assistant has a model of its own, apart from the same AI at work.
+fn key(c: &Config, program: &str, room: &str) -> String {
+    if assistant::plays(c, program, room) {
+        format!("assistant-{program}")
+    } else {
+        program.into()
+    }
+}
 static SAVING: Mutex<()> = Mutex::new(());
 fn save(c: &Config, program: &str, choice: &Choice) -> Result<()> {
     let _lock = SAVING.lock().map_err(|_| anyhow!("models unavailable"))?;
     let mut all = saved(c);
-    all[program] = json!({"model":choice.model,"effort":choice.effort});
+    all[key(c, program, "chat")] = json!({"model":choice.model,"effort":choice.effort});
     atomic(&c.dir.join(FILE), &serde_json::to_vec_pretty(&all)?)
 }
 /// A value that can be a command of its own line.
@@ -463,7 +482,12 @@ fn find<'a>(program: &str, list: &'a [Model], model: &str) -> Option<&'a Model> 
     } else {
         model.to_owned()
     };
-    list.iter().find(|m| m.value == model)
+    // Claude Code lists its newest model as `opus`, named "Opus 5.6". That is
+    // `claude-opus-5-6` too.
+    let id = |m: &Model| format!("claude-{}", m.label.to_lowercase().replace([' ', '.'], "-"));
+    list.iter()
+        .find(|m| m.value == model)
+        .or_else(|| list.iter().find(|m| program == "claude" && id(m) == model))
 }
 fn level(program: &str, choice: &Choice) -> Option<String> {
     if program == "agy" {
@@ -647,7 +671,11 @@ pub async fn answer(h: &Hub, program: &str, event: &V) -> bool {
     let Some((kind, value)) = request(s(&event["text"])) else {
         return false;
     };
-    let result = change(&h.c, program, kind, value).await;
+    let result = if h.c.bot(s(&event["channelId"])).is_some() {
+        Err("이 채널은 따로 정한 AI가 답해요. 비서에게 이 채널의 AI나 모델을 바꿔 달라고 말씀해 주세요.".into())
+    } else {
+        change(&h.c, program, kind, value).await.map(|_| ())
+    };
     // Delivered, not read: a read message shows that an answer is coming.
     let (seq, id) = (n(&event["seq"]), s(&event["id"]).to_owned());
     let _ = h.run(move |st| st.received(seq, &id, "delivered")).await;
@@ -754,6 +782,11 @@ openai  gpt-6  1M  128K  yes  yes
                 ("claude-sonnet-5-5", "Sonnet 5.5")
             ]
         );
+        // A model has the name that the list gives it, also under its full ID.
+        let found = |id: &str| find("claude", &list, id).map(|m| m.value.as_str());
+        assert_eq!(found("claude-opus-5-6"), Some("opus"));
+        assert_eq!(found("claude-opus-5-5"), Some("claude-opus-5-5"));
+        assert_eq!(found("claude-opus-5-7"), None);
         // The levels are its own too.
         assert!(
             list.iter()

@@ -82,6 +82,9 @@ abstract class Hub implements RustOpaqueInterface {
 
   void close();
 
+  /// Appointments and things to do, or one change of them.
+  Future<String> commitments({String? change});
+
   Future<void> deleteExtension({required String id, required bool deleted});
 
   /// `version` is the one [Resource::Latest] told. A hub has only one package and ignores it.
@@ -92,6 +95,12 @@ abstract class Hub implements RustOpaqueInterface {
   Future<String> html({required String id, required int version});
 
   Future<String> hubUpdate({String? version});
+
+  /// What the assistant knows about the owner, or one change of it.
+  Future<String> knowledge({
+    String? change,
+    required Map<String, String> params,
+  });
 
   Future<String> library_({required String query, required bool document});
 

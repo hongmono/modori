@@ -8,7 +8,7 @@ use serde::Deserialize;
 const LIMIT: u64 = 1048576;
 const HOUR: i64 = 3_600_000;
 const SKILL: &str = "assistant-extension";
-const SKILL_FILES: [(&str, &str); 10] = [
+const SKILL_FILES: [(&str, &str); 12] = [
     (
         "SKILL.md",
         include_str!("../../../skills/assistant-extension/SKILL.md"),
@@ -48,6 +48,14 @@ const SKILL_FILES: [(&str, &str); 10] = [
     (
         "examples/watcher.py",
         include_str!("../../../hub/examples/watcher.py"),
+    ),
+    (
+        "examples/tool.json",
+        include_str!("../../../hub/examples/tool.json"),
+    ),
+    (
+        "examples/tool.py",
+        include_str!("../../../hub/examples/tool.py"),
     ),
 ];
 
@@ -249,6 +257,7 @@ pub(super) fn prepare(c: &Config) -> Result<()> {
         "posts",
         "programs",
         "data",
+        "files",
     ] {
         fs::create_dir_all(root.join(dir))?;
     }
@@ -287,24 +296,31 @@ fn memory_rule(c: &Config) -> String {
         )
     }
 }
-pub(super) fn guide(c: &Config) -> String {
+/// How the app is extended with files, for whoever writes them.
+pub(super) fn workshop(c: &Config) -> String {
     let root = c.workspace();
     let path = |name: &str| root.join(name).display().to_string();
     format!(
-        "{}
-Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
-Extensions: new channels, slash commands, screens, boards of posts, watchers and other programs are files in this folder. The hub applies them without a restart. Follow {}.
-Handed-over work: when you give work to another agent, tool or person and wait for it, note it in {} as {{\"handoffs\":[{{\"id\":\"the id the tool gave it\",\"title\":\"...\",\"source\":\"where it is\",\"state\":\"working\",\"waitingOn\":\"who or what you wait for\",\"origin\":\"id of the message that asked for it\",\"updatedAt\":\"...\"}}]}}. `state` is working, needs_input (the user has to answer), waiting (on someone else), stopped or done. Update it when you learn more and remove it when the user has the result. The user sees it when `extensions/tasks.json` exists.
+        "Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
+Extensions: new channels, slash commands, screens, boards of posts, watchers, tools for the assistant and other programs are files in this folder. The hub applies them without a restart. Follow {}.
 Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in PATH can be an older version.",
-        memory_rule(c),
         path("schedules.json"),
         root.join(".agents/skills")
             .join(SKILL)
             .join("SKILL.md")
             .display(),
-        path("data/handoffs.json"),
         super::engine::command(c).display(),
         slug = super::SLUG,
+    )
+}
+pub(super) fn guide(c: &Config) -> String {
+    format!(
+        "{}
+{}
+Handed-over work: when you give work to another agent, tool or person and wait for it, note it in {} as {{\"handoffs\":[{{\"id\":\"the id the tool gave it\",\"title\":\"...\",\"source\":\"where it is\",\"state\":\"working\",\"waitingOn\":\"who or what you wait for\",\"origin\":\"id of the message that asked for it\",\"updatedAt\":\"...\"}}]}}. `state` is working, needs_input (the user has to answer), waiting (on someone else), stopped or done. Update it when you learn more and remove it when the user has the result. The user sees it when `extensions/tasks.json` exists.",
+        memory_rule(c),
+        workshop(c),
+        c.workspace().join("data/handoffs.json").display(),
     )
 }
 
@@ -314,6 +330,124 @@ fn memory_name(name: &str) -> bool {
         && !name.starts_with('.')
         && !name.contains(['/', '\\'])
         && !name.chars().any(char::is_control)
+}
+/// The assistant's tools for them.
+impl Store {
+    fn schedule_told(e: &Schedule) -> V {
+        let mut out = json!({"id":e.entry.id,"title":e.entry.title,"prompt":e.entry.prompt,"at":e.entry.at,
+            "when":e.source(),"enabled":e.entry.enabled});
+        if let Some(room) = &e.entry.room {
+            out["channel"] = json!(room);
+        }
+        if let Some(next) = e.next_after(ms()).filter(|_| e.entry.enabled) {
+            let next = Local.timestamp_millis_opt(next).single();
+            out["next"] = json!(next.map(|t| t.format("%Y-%m-%dT%H:%M (%a)").to_string()));
+        }
+        out
+    }
+    fn own_schedules(&self) -> Result<()> {
+        if self.builtin_library() {
+            return Ok(());
+        }
+        Err(knowledge::wrong(
+            "another program of the user keeps the schedules of this installation; hand the change over with work_start",
+        ))
+    }
+    pub(super) fn schedule_list(&self, b: &V) -> Result<V> {
+        fields(b, "")?;
+        self.own_schedules()?;
+        let (list, problems) = load(&self.c);
+        let rows: Vec<_> = list.iter().map(Self::schedule_told).collect();
+        let mut out = json!({"schedules":rows});
+        if !problems.is_empty() {
+            out["problems"] = json!(problems);
+        }
+        Ok(out)
+    }
+    /// Other entries stay as they were written, also ones the hub cannot use.
+    pub(super) fn schedule_save(&self, b: &V, room: &str) -> Result<V> {
+        let wrong = knowledge::wrong;
+        fields(b, "id title prompt at repeat everyMinutes enabled delete")?;
+        self.own_schedules()?;
+        let path = self.c.workspace().join("schedules.json");
+        let text = read_text(&path)
+            .map_err(|_| wrong("schedules.json cannot be read"))?
+            .unwrap_or_else(|| "[]".into());
+        let mut rows = match serde_json::from_str(&text) {
+            Ok(V::Array(rows)) => rows,
+            _ => {
+                return Err(wrong(
+                    "schedules.json is not a JSON array now; hand its repair over with work_start",
+                ));
+            }
+        };
+        let at = match b["id"].as_str() {
+            Some(id) => Some(
+                rows.iter()
+                    .position(|r| r["id"] == id)
+                    .ok_or_else(|| wrong("no schedule has this id; see schedule_list"))?,
+            ),
+            None => None,
+        };
+        let write = |rows: &[V]| -> Result<()> {
+            atomic(&path, &serde_json::to_vec_pretty(rows)?)?;
+            self.change("schedules", "library.changed")
+        };
+        if flag(&b["delete"]) {
+            let gone = rows.remove(at.ok_or_else(|| wrong("give the id from schedule_list"))?);
+            write(&rows)?;
+            return Ok(json!({"deleted":true,"title":gone["title"]}));
+        }
+        let mut row = match at {
+            Some(at) => rows[at].clone(),
+            None => {
+                if let Some(same) = rows
+                    .iter()
+                    .find(|r| r["title"] == b["title"] && r["enabled"] != false)
+                {
+                    return Err(wrong(&format!(
+                        "there is one with this title already; change it with id {}",
+                        same["id"]
+                    )));
+                }
+                let mut new = json!({"id":format!("s_{}", &uid()[..8])});
+                if room != "chat" {
+                    new["room"] = json!(room);
+                }
+                new
+            }
+        };
+        let map = row
+            .as_object_mut()
+            .ok_or_else(|| wrong("this entry is broken"))?;
+        for key in ["title", "prompt", "at", "repeat", "everyMinutes", "enabled"] {
+            match &b[key] {
+                V::Null => continue,
+                v if key == "repeat" && s(v).is_empty() => {
+                    map.remove("repeat");
+                }
+                v => {
+                    map.insert(key.into(), v.clone());
+                }
+            }
+            // One takes the place of the other.
+            match key {
+                "repeat" => map.remove("everyMinutes"),
+                "everyMinutes" => map.remove("repeat"),
+                _ => None,
+            };
+        }
+        let entry = Schedule::parse(&row).map_err(|why| wrong(&format!("not saved: {why}")))?;
+        if entry.entry.enabled && entry.next_after(ms()).is_none() {
+            return Err(wrong("not saved: that time is over; `at` is a coming time"));
+        }
+        match at {
+            Some(at) => rows[at] = row,
+            None => rows.push(row),
+        }
+        write(&rows)?;
+        Ok(json!({"saved":true,"schedule":Self::schedule_told(&entry)}))
+    }
 }
 impl Store {
     pub(super) fn builtin_library(&self) -> bool {

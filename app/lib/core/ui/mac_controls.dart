@@ -250,7 +250,9 @@ class MacPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final page = route.isFirst ? child : MacWindowPage(child: child);
+    // Pages inside a sheet have their own navigator and no window buttons above them.
+    final sheet = route.navigator != Navigator.of(context, rootNavigator: true);
+    final page = route.isFirst || sheet ? child : MacWindowPage(child: child);
     return _axis.buildTransitions(route, context, animation, secondaryAnimation, page);
   }
 }

@@ -24,7 +24,13 @@ mixin SettingsRemote implements QuotaApi, UpdatesApi, EnginesApi, MachineApi {
       current: data['current'] as String?,
       engines: [
         for (final e in data['engines'])
-          (id: e['id'] as String, name: e['name'] as String, installed: e['installed'] == true, signedIn: e['signedIn'] as bool?),
+          (
+            id: e['id'] as String,
+            name: e['name'] as String,
+            installed: e['installed'] == true,
+            signedIn: e['signedIn'] as bool?,
+            memory: e['memory'] as bool?,
+          ),
       ],
     );
   }

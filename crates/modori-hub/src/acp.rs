@@ -19,6 +19,7 @@
 //! omo. Each answered, continued a conversation in a new process with
 //! `session/load`, and took a model and effort as config options. Antigravity
 //! ended a turn stuck on a command at once with `session/cancel`.
+use super::assistant::Role;
 use super::capsule;
 use super::engine::{self, Answer};
 use super::models::Choice;
@@ -136,6 +137,46 @@ impl Agent {
     pub fn command(&self, c: &Config, files: &Path) -> Result<Command> {
         self.command_on(c, files, &engine::search_path())
     }
+    /// The command for the assistant, which may change nothing here.
+    pub fn assistant(
+        &self,
+        c: &Config,
+        files: &Path,
+        role: &Role,
+        choice: &Choice,
+    ) -> Result<Command> {
+        let mut p = self.command(c, files)?;
+        if let (true, Launcher::Adapter { cli: var, .. }) =
+            (assistant::extended(self.program), &self.launcher)
+        {
+            let cli =
+                engine::executable(self.program).ok_or_else(|| anyhow!("engine unavailable"))?;
+            let (flags, more) = assistant::extension(c, self.program, role, choice)?;
+            p.env(
+                var,
+                script(c, &format!("{}-assistant", self.program), &cli, &flags)?,
+            );
+            p.envs(more);
+        }
+        if self.program == "agy" {
+            // Without its switch for "always proceed".
+            p = Command::new(p.as_std().get_program());
+            p.arg("acp");
+        }
+        // The hub keeps what is known, not Claude Code.
+        p.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+        p.env("ENABLE_TOOL_SEARCH", "false");
+        Ok(p)
+    }
+    /// The mode in which the assistant can change nothing. Claude Code needs
+    /// none: it is started without tools.
+    fn safe_mode(&self) -> Option<&'static str> {
+        match self.program {
+            "codex" => Some("read-only"),
+            "agy" => Some("default"),
+            _ => None,
+        }
+    }
     fn command_on(&self, c: &Config, files: &Path, path: &std::ffi::OsStr) -> Result<Command> {
         let cli = engine::executable_on(self.program, path)
             .ok_or_else(|| anyhow!("engine unavailable"))?;
@@ -151,7 +192,10 @@ impl Agent {
                 p.arg(dir);
             }
             Launcher::Adapter { cli: var, .. } if self.program == "omo" => {
-                p.env(var, omo_command(c, &cli)?);
+                p.env(
+                    var,
+                    script(c, "omo-acp", &cli, "--permission-preset full-access")?,
+                );
             }
             Launcher::Adapter { cli: var, .. } => {
                 p.env(var, cli);
@@ -174,22 +218,19 @@ impl Agent {
 }
 /// pi-acp starts the command it is given with its own arguments only, so omo
 /// gets its full-access preset from a script in the hub's folder.
-fn omo_command(c: &Config, omo: &Path) -> Result<PathBuf> {
+fn script(c: &Config, name: &str, cli: &Path, flags: &str) -> Result<PathBuf> {
     let dir = c.dir.join("engines");
     fs::create_dir_all(&dir)?;
     let (path, text) = if cfg!(windows) {
         (
-            dir.join("omo-acp.cmd"),
-            format!(
-                "@\"{}\" --permission-preset full-access %*\r\n",
-                omo.display()
-            ),
+            dir.join(format!("{name}.cmd")),
+            format!("@\"{}\" {flags} %*\r\n", cli.display()),
         )
     } else {
-        let quoted = omo.to_string_lossy().replace('\'', r"'\''");
+        let quoted = cli.to_string_lossy().replace('\'', r"'\''");
         (
-            dir.join("omo-acp"),
-            format!("#!/bin/sh\nexec '{quoted}' --permission-preset full-access \"$@\"\n"),
+            dir.join(name),
+            format!("#!/bin/sh\nexec '{quoted}' {flags} \"$@\"\n"),
         )
     };
     if fs::read_to_string(&path).ok().as_deref() != Some(&text) {
@@ -290,8 +331,12 @@ pub enum Step {
 #[derive(Debug)]
 enum Call {
     Hello,
-    Open { loaded: bool },
+    Open {
+        loaded: bool,
+    },
     Setting,
+    /// The mode without which the assistant is not started.
+    Safe,
     Prompt,
 }
 struct Turn {
@@ -304,8 +349,12 @@ struct Turn {
     blocked: Vec<String>,
     /// Tools that are still running.
     tools: HashSet<String>,
+    /// How each tool was announced. Codex asks about one by its id alone.
+    announced: HashMap<String, V>,
     /// Tools the owner decided on. A refusal there is not a missing permission.
     decided: HashSet<String>,
+    /// The assistant wanted something it may not do.
+    refused: bool,
 }
 struct Waiting {
     request: V,
@@ -317,12 +366,15 @@ pub struct Client {
     folder: PathBuf,
     files: PathBuf,
     choice: Choice,
+    role: Option<Role>,
     next: u64,
     calls: HashMap<u64, Call>,
     resume: Option<String>,
     can_load: bool,
     can_add: bool,
     session: Option<String>,
+    /// What pi's adapter says about itself at the start, as if it were the answer.
+    notice: Option<String>,
     /// Settings still to be answered before the first prompt.
     settings: usize,
     /// Messages that wait for the turn before them. ACP runs one at a time.
@@ -341,15 +393,23 @@ fn rpc(v: V) -> V {
 }
 impl Client {
     /// `choice` is the owner's model and effort, see `models.rs`.
-    pub fn new(agent: &'static Agent, folder: PathBuf, files: PathBuf, choice: Choice) -> Self {
+    pub fn new(
+        agent: &'static Agent,
+        folder: PathBuf,
+        files: PathBuf,
+        choice: Choice,
+        role: Option<Role>,
+    ) -> Self {
         Self {
             agent,
             folder,
             files,
             choice,
+            role,
             next: 0,
             calls: HashMap::new(),
             resume: None,
+            notice: None,
             can_load: false,
             can_add: false,
             session: None,
@@ -399,8 +459,10 @@ impl Client {
             message: V::Null,
             last: String::new(),
             blocked: vec![],
+            announced: HashMap::new(),
             tools: HashSet::new(),
             decided: HashSet::new(),
+            refused: false,
         });
         vec![line]
     }
@@ -459,7 +521,17 @@ impl Client {
                 if self.can_add {
                     params["additionalDirectories"] = json!([self.files]);
                 }
-                let meta = self.agent.meta();
+                let meta = match &self.role {
+                    Some(role) => {
+                        params["mcpServers"] = json!([role.server]);
+                        if self.agent.program == "codex" {
+                            params["systemPrompt"] = json!({"mode":"append",
+                                "content":[{"type":"text","text":role.prompt}]});
+                        }
+                        self.role_meta(role)
+                    }
+                    None => self.agent.meta(),
+                };
                 if !meta.is_null() {
                     params["_meta"] = meta;
                 }
@@ -485,7 +557,21 @@ impl Client {
                 } else {
                     s(&r["sessionId"]).to_owned()
                 };
+                if let (Some(_), Some(mode)) = (&self.role, self.agent.safe_mode())
+                    && !items(&r["modes"]["availableModes"])
+                        .iter()
+                        .any(|m| m["id"] == mode)
+                {
+                    self.queue.clear();
+                    return vec![Step::Reply(Err(anyhow!(
+                        "no {mode} mode for the assistant"
+                    )))];
+                }
                 self.session = Some(id.clone());
+                self.notice = r["_meta"]["piAcp"]["startupInfo"]
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned);
                 let mut steps = vec![Step::Session(id)];
                 let settings = self.settings(r);
                 self.settings = settings.len();
@@ -493,7 +579,14 @@ impl Client {
                 steps.extend(self.start().into_iter().map(Step::Write));
                 steps
             }
-            Call::Setting => {
+            Call::Safe if error.is_some() => {
+                // It could change something here, so it is not used at all.
+                self.session = None;
+                self.queue.clear();
+                let error = error.unwrap_or_else(|| anyhow!("mode refused"));
+                vec![Step::Reply(Err(error))]
+            }
+            Call::Setting | Call::Safe => {
                 if let Some(error) = error {
                     // It keeps its own default, which still works.
                     eprintln!("{} setting refused: {error}", self.agent.program);
@@ -510,7 +603,10 @@ impl Client {
                     .drain()
                     .map(|(id, _)| Step::Withdrawn(id))
                     .collect();
-                let text = if turn.text.trim().is_empty() {
+                let text = if turn.refused && turn.text.trim().is_empty() {
+                    // agy ends without a word when it was refused something.
+                    assistant::REFUSED.to_owned()
+                } else if turn.text.trim().is_empty() {
                     turn.last
                 } else {
                     turn.text
@@ -527,6 +623,25 @@ impl Client {
                 steps
             }
         }
+    }
+    /// Claude Code as the assistant: the hub's prompt instead of its own, of its
+    /// own tools only those that read files, and nothing of the user's coding setup, such as hooks,
+    /// skills, MCP servers and connectors.
+    fn role_meta(&self, role: &Role) -> V {
+        if self.agent.program != "claude" {
+            return V::Null;
+        }
+        let mut allowed = assistant::READING.map(String::from).to_vec();
+        allowed.push(format!("mcp__{}", assistant::SERVER));
+        let mut options = json!({"tools":assistant::READING,"allowedTools":allowed,
+            "settingSources":[],"strictMcpConfig":true});
+        if let Some(model) = &self.choice.model {
+            options["model"] = json!(model);
+        }
+        if let Some(effort) = &self.choice.effort {
+            options["effort"] = json!(effort);
+        }
+        json!({"systemPrompt":role.prompt,"claudeCode":{"options":options}})
     }
     /// The mode and the owner's model and effort, as the CLI names them.
     fn settings(&mut self, r: &V) -> Vec<V> {
@@ -548,17 +663,33 @@ impl Client {
         };
         let session = json!(self.session);
         let mut lines = vec![];
-        if let Some(mode) = self.agent.mode {
+        let mode = match &self.role {
+            Some(_) => self.agent.safe_mode(),
+            None => self.agent.mode,
+        };
+        let call = |role: &Option<Role>| {
+            if role.is_some() {
+                Call::Safe
+            } else {
+                Call::Setting
+            }
+        };
+        if let Some(mode) = mode {
             let modes = items(&r["modes"]["availableModes"]);
             if modes.iter().any(|m| m["id"] == mode) {
                 if r["modes"]["currentModeId"] != mode {
                     let params = json!({"sessionId":session,"modeId":mode});
-                    lines.push(self.call(Call::Setting, "session/set_mode", params));
+                    lines.push(self.call(call(&self.role), "session/set_mode", params));
                 }
             } else if let Some((id, value)) = find("mode", mode) {
                 let params = json!({"sessionId":session,"configId":id,"value":value});
-                lines.push(self.call(Call::Setting, "session/set_config_option", params));
+                lines.push(self.call(call(&self.role), "session/set_config_option", params));
             }
+        }
+        // These were started with both already.
+        let program = self.agent.program;
+        if self.role.is_some() && (program == "claude" || assistant::extended(program)) {
+            return lines;
         }
         if let Some(model) = self.choice.model.clone() {
             // Antigravity names the effort in the model, such as `Gemini Neon (High)`,
@@ -610,8 +741,19 @@ impl Client {
             "agent_message_chunk" if u["content"]["type"] == "text" => {
                 turn.message = u["messageId"].clone();
                 turn.text += s(&u["content"]["text"]);
+                if let Some(rest) = self
+                    .notice
+                    .as_deref()
+                    .and_then(|notice| turn.text.strip_prefix(notice))
+                {
+                    turn.text = rest.to_owned();
+                    self.notice = None;
+                }
             }
             "tool_call" | "tool_call_update" => {
+                if kind == "tool_call" {
+                    turn.announced.insert(id.clone(), u.clone());
+                }
                 if matches!(status, "completed" | "failed") {
                     turn.tools.remove(&id);
                 } else if !status.is_empty() || u["sessionUpdate"] == "tool_call" {
@@ -644,6 +786,32 @@ impl Client {
         let id = uid();
         if let Some(turn) = &mut self.turn {
             turn.decided.insert(s(&tool["toolCallId"]).into());
+        }
+        // What the assistant may do is settled. Nobody is asked.
+        if self.role.is_some() {
+            let mut call = self
+                .turn
+                .as_ref()
+                .and_then(|t| t.announced.get(s(&tool["toolCallId"])))
+                .cloned()
+                .unwrap_or(json!({}));
+            for (key, value) in tool.as_object().into_iter().flatten() {
+                if !value.is_null() {
+                    call[key] = value.clone();
+                }
+            }
+            let names = self.role.as_ref().map(|r| r.tools.as_slice());
+            let may = assistant::may(&call, names.unwrap_or_default());
+            if let (false, Some(turn)) = (may, &mut self.turn) {
+                turn.refused = true;
+            }
+            let outcome = match option(if may { ALLOWED } else { REFUSED }) {
+                Some(option) => json!({"outcome":"selected","optionId":option}),
+                None => json!({"outcome":"cancelled"}),
+            };
+            return vec![Step::Write(rpc(
+                json!({"id":v["id"],"result":{"outcome":outcome}}),
+            ))];
         }
         let text = request(&title(tool), &input(tool));
         self.asks.insert(
@@ -871,6 +1039,7 @@ mod tests {
             "/w".into(),
             "/files".into(),
             choice,
+            None,
         )
     }
     /// Says hello and opens a session the way the real CLIs answered.
@@ -985,6 +1154,157 @@ mod tests {
             }
         }
     }
+    fn as_assistant(program: &str) -> Client {
+        let choice = assistant::default_model(program);
+        let role = Role {
+            prompt: "Be kind.".into(),
+            server: json!({"name":"modori"}),
+            tools: ["person_get", "memory_save"].map(String::from).to_vec(),
+            kit: String::new(),
+        };
+        Client::new(
+            agent(program).unwrap(),
+            "/w".into(),
+            "/files".into(),
+            choice,
+            Some(role),
+        )
+    }
+    fn session_new(c: &mut Client) -> V {
+        let hello = c.open(None).remove(0);
+        written(&c.read(&answer(&hello["id"], json!({"protocolVersion":1})))).remove(0)
+    }
+    #[test]
+    fn the_assistant_has_the_hubs_tools_and_can_change_nothing() {
+        let mut c = as_assistant("claude");
+        let new = session_new(&mut c);
+        assert_eq!(new["params"]["mcpServers"], json!([{"name":"modori"}]));
+        let meta = &new["params"]["_meta"];
+        assert_eq!(meta["systemPrompt"], "Be kind.");
+        assert_eq!(
+            meta["claudeCode"]["options"],
+            json!({"tools":["Read","Glob","Grep"],"allowedTools":["Read","Glob","Grep","mcp__modori"],"settingSources":[],
+                "strictMcpConfig":true,"model":"claude-opus-5-6","effort":"low"})
+        );
+        // Codex is not used when it does not go into its read-only mode.
+        let modes = |ids: &[&str]| {
+            let ids: Vec<_> = ids.iter().map(|id| json!({"id":id})).collect();
+            json!({"sessionId":"s-1","modes":{"currentModeId":"agent","availableModes":ids}})
+        };
+        let mut c = as_assistant("codex");
+        let new = session_new(&mut c);
+        assert_eq!(new["params"]["systemPrompt"]["mode"], "append");
+        assert!(c.say("hi".into()).is_empty());
+        let steps = c.read(&answer(&new["id"], modes(&["agent", "agent-full-access"])));
+        assert!(matches!(steps[..], [Step::Reply(Err(_))]), "{steps:?}");
+        assert!(!c.opened());
+        let mut c = as_assistant("codex");
+        let new = session_new(&mut c);
+        assert!(c.say("hi".into()).is_empty());
+        let mode = written(&c.read(&answer(&new["id"], modes(&["read-only", "agent"])))).remove(0);
+        assert_eq!(mode["params"]["modeId"], "read-only");
+        let refused = json!({"jsonrpc":"2.0","id":mode["id"],"error":{"code":1,"message":"no"}});
+        let steps = c.read(&refused);
+        assert!(matches!(steps[..], [Step::Reply(Err(_))]), "{steps:?}");
+        assert!(!c.opened());
+    }
+    #[test]
+    fn the_assistant_may_read_and_use_the_hubs_tools_without_asking_anybody() {
+        let mut c = as_assistant("agy");
+        let new = session_new(&mut c);
+        c.read(&answer(
+            &new["id"],
+            json!({"sessionId":"s-1",
+            "modes":{"currentModeId":"default","availableModes":[{"id":"default"}]}}),
+        ));
+        let prompt = c.say("hi".into()).remove(0);
+        let mut asked = |tool: V| {
+            let steps = c.read(&json!({"jsonrpc":"2.0","id":"p","method":"session/request_permission","params":{
+                "toolCall":tool,"options":[{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]}}));
+            s(&written(&steps)[0]["result"]["outcome"]["optionId"]).to_owned()
+        };
+        let mcp = |server: &str, tool: &str| {
+            json!({"toolCallId":"t","name":"call_mcp_tool","kind":"execute","title":format!("MCP Tool {tool}"),
+                "rawInput":{"ServerName":server,"ToolName":tool}})
+        };
+        assert_eq!(asked(mcp("modori", "memory_save")), "yes");
+        assert_eq!(asked(mcp("other", "memory_save")), "no");
+        assert_eq!(asked(mcp("modori", "shell")), "no");
+        for title in [
+            "mcp__modori__person_get",
+            "modori/person_get",
+            "modori: person_get",
+        ] {
+            assert_eq!(
+                asked(json!({"toolCallId":"t","title":title,"kind":"other"})),
+                "yes"
+            );
+        }
+        // As agy asks for a file outside its folders.
+        let read = json!({"toolCallId":"t","name":"read_file","kind":"read","title":"File ../a.txt","rawInput":{"Path":"/x/a.txt"}});
+        assert_eq!(asked(read), "yes");
+        // A command can call itself anything.
+        for tool in [
+            json!({"toolCallId":"t","name":"run_command","kind":"execute","title":"cat a.txt","rawInput":{"CommandLine":"cat a.txt"}}),
+            json!({"toolCallId":"t","kind":"read","title":"Read a.txt","rawInput":{"command":["bash","-lc","cat a.txt > b.txt"]}}),
+            json!({"toolCallId":"t","name":"write_file","kind":"edit","title":"File ../a.txt","rawInput":{"Path":"/x/a.txt","Content":""}}),
+            json!({"toolCallId":"t","name":"run_command","kind":"execute","title":"modori: person_get",
+                "rawInput":{"command":"modori: person_get","ServerName":"modori","ToolName":"person_get"}}),
+            json!({"toolCallId":"t","kind":"edit","title":"person_get"}),
+            json!({"toolCallId":"t","kind":"other","title":"mcp__other__person_get"}),
+        ] {
+            assert_eq!(asked(tool), "no");
+        }
+        // agy ends without a word then.
+        let steps = c.read(&answer(&prompt["id"], json!({"stopReason":"end_turn"})));
+        assert!(matches!(&steps[..], [Step::Reply(Ok(a))] if a.text == assistant::REFUSED));
+    }
+    /// As codex-acp 2.16.1 asks.
+    #[test]
+    fn a_permission_without_a_name_is_for_the_tool_announced_before() {
+        let mut c = as_assistant("codex");
+        let new = session_new(&mut c);
+        let modes = json!({"currentModeId":"agent","availableModes":[{"id":"read-only"}]});
+        let mode = written(&c.read(&answer(
+            &new["id"],
+            json!({"sessionId":"s-1","modes":modes}),
+        )))
+        .remove(0);
+        c.read(&answer(&mode["id"], json!({})));
+        c.say("hi".into());
+        let mut asked = |id: &str, call: V| {
+            c.read(&json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":call}}));
+            let steps = c.read(&json!({"jsonrpc":"2.0","id":"p","method":"session/request_permission","params":{
+                "toolCall":{"toolCallId":id,"kind":"execute","status":"pending"},"_meta":{"is_mcp_tool_approval":true},
+                "options":[{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]}}));
+            s(&written(&steps)[0]["result"]["outcome"]["optionId"]).to_owned()
+        };
+        let call = |id: &str, title: &str, input: V| json!({"sessionUpdate":"tool_call","toolCallId":id,"kind":"execute","status":"in_progress","title":title,"rawInput":input});
+        let mcp = |server: &str| json!({"server":server,"tool":"memory_save","arguments":{}});
+        assert_eq!(
+            asked("a", call("a", "modori: memory_save", mcp("modori"))),
+            "yes"
+        );
+        assert_eq!(
+            asked("b", call("b", "other: memory_save", mcp("other"))),
+            "no"
+        );
+        assert_eq!(
+            asked(
+                "c",
+                call(
+                    "c",
+                    "modori: memory_save",
+                    json!({"command":"modori: memory_save"})
+                )
+            ),
+            "no"
+        );
+        assert_eq!(
+            asked("unknown", call("d", "modori: memory_save", mcp("modori"))),
+            "no"
+        );
+    }
     #[test]
     fn a_conversation_opens_takes_the_owners_choice_and_answers_in_turns() {
         let mut c = client(
@@ -1063,6 +1383,21 @@ mod tests {
             "usage limit, try again at 3:08 PM"
         );
         assert!(!c.busy());
+    }
+    /// As pi-acp 0.0.36 does.
+    #[test]
+    fn what_the_adapter_says_about_itself_is_no_answer() {
+        let notice = "pi v1.10.0\n---\n\nNew version available: v1.11.0\n";
+        let mut c = as_assistant("pi");
+        let new = session_new(&mut c);
+        c.say("안녕".into());
+        let opened = json!({"sessionId":"s-1","_meta":{"piAcp":{"startupInfo":notice}}});
+        let prompt = written(&c.read(&answer(&new["id"], opened))).remove(0);
+        for text in [notice, "안녕하", "세요"] {
+            c.read(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}})));
+        }
+        let steps = c.read(&answer(&prompt["id"], json!({"stopReason":"end_turn"})));
+        assert_eq!(reply(steps).unwrap().text, "안녕하세요");
     }
     #[test]
     fn a_conversation_continues_or_is_reported_lost() {

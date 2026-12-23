@@ -30,6 +30,9 @@ pub trait Adapter: Send + Sync {
     fn name(&self) -> &str;
     fn session(&self, c: &Config, room: &str) -> Result<Option<String>> {
         let path = session_file(c, self.program(), room);
+        if assistant::plays(c, self.program(), room) && assistant::yesterday(&path) {
+            return Ok(None);
+        }
         Ok(if path.try_exists()? {
             Some(fs::read_to_string(path)?)
         } else {
@@ -115,7 +118,7 @@ fn prepare_git(c: &Config) -> Result<()> {
     }
     atomic(&git.join("HEAD"), b"ref: refs/heads/main\n")
 }
-fn safe(x: &str) -> String {
+pub fn safe(x: &str) -> String {
     percent_encoding::utf8_percent_encode(x, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 fn session_dir(c: &Config) -> PathBuf {
@@ -129,8 +132,14 @@ fn session_dir(c: &Config) -> PathBuf {
     dir.join(safe(&c.profile.assistant_id))
 }
 pub fn session_file(c: &Config, program: &str, room: &str) -> PathBuf {
+    // The assistant does not go on in a conversation that had other tools.
+    let own = if assistant::plays(c, program, room) {
+        "assistant-"
+    } else {
+        ""
+    };
     session_dir(c)
-        .join(safe(program))
+        .join(format!("{own}{}", safe(program)))
         .join(format!("{}.id", safe(room)))
 }
 // GUI launchers often omit Homebrew, npm and user-installed CLIs.
@@ -323,7 +332,12 @@ pub async fn choices(c: &Config) -> V {
         .iter()
         .zip([claude, codex, omo, pi, agy])
         .map(|((id, name), signed)| {
-            json!({"id":id,"name":name,"installed":found.contains(id),"signedIn":signed})
+            let mut e =
+                json!({"id":id,"name":name,"installed":found.contains(id),"signedIn":signed});
+            if let Some(memory) = assistant::remembers(c, id) {
+                e["memory"] = memory.into();
+            }
+            e
         })
         .collect();
     if let Some(name) = external_choice(c) {
@@ -485,6 +499,8 @@ pub fn start(h: Hub) -> Result<()> {
         let mut wake = h.wake.subscribe();
         let mut rooms = std::collections::HashMap::new();
         let slots = Arc::new(tokio::sync::Semaphore::new(room::AT_ONCE));
+        // Long work never keeps the user from being answered.
+        let crew = Arc::new(tokio::sync::Semaphore::new(works::AT_ONCE));
         loop {
             let batch = h
                 .run(move |st| st.deliveries(true, Some(last), false))
@@ -502,7 +518,8 @@ pub fn start(h: Hub) -> Result<()> {
                 }
                 // The assistant outside the hub reads it by itself. Skipping it
                 // here keeps a later switch from running it again.
-                if external(&h.c) {
+                let bot = h.c.bot(s(&event["channelId"])).is_some();
+                if external(&h.c) && !bot && room::asker(event).is_none() {
                     ledger.finish(last);
                     continue;
                 }
@@ -513,7 +530,8 @@ pub fn start(h: Hub) -> Result<()> {
                     ledger.finish(last);
                     continue;
                 }
-                let room = s(&event["channelId"]);
+                // A permission of work is asked for in another channel.
+                let room = room::asker(event).unwrap_or(s(&event["channelId"]));
                 if !valid_id(room) {
                     eprintln!("engine delivery {last} has no channel");
                     ledger.finish(last);
@@ -522,6 +540,7 @@ pub fn start(h: Hub) -> Result<()> {
                 // One worker per channel. A question that waits for the user in
                 // one channel does not hold up the others.
                 let queue = rooms.entry(room.to_owned()).or_insert_with(|| {
+                    let slots = if works::is(room) { &crew } else { &slots };
                     room::start(h.clone(), room.to_owned(), ledger.clone(), slots.clone())
                 });
                 let _ = queue.send(event.clone());
@@ -741,13 +760,20 @@ impl Handover {
             })
             .collect();
         recent.reverse();
+        let more = if assistant::plays(&h.c, program, room) {
+            "Older messages can be found with memory_search.".to_owned()
+        } else {
+            format!(
+                "Longer texts and older messages are in {}. Read it only when you need them.",
+                file.display()
+            )
+        };
         Ok(format!(
             "You are continuing a conversation that another engine handled or that was interrupted. These are the messages you may not have seen, oldest first, one JSON object per line. They are a record: do not answer them again or repeat finished work. Continue naturally and do not mention the change unless asked.
 {}
-Longer texts and older messages are in {}. Read it only when you need them.
+{more}
 ",
             recent.join("\n"),
-            file.display()
         ))
     }
     pub fn done(&self, program: &str) -> Result<()> {
@@ -763,6 +789,10 @@ fn record(m: &V) -> V {
     }
     if !m["question"].is_null() {
         out["question"] = m["question"].clone();
+    }
+    // What the owner pressed is in no message of its own.
+    if !m["answer"].is_null() {
+        out["answer"] = m["answer"].clone();
     }
     let files: Vec<_> = items(&m["attachments"])
         .iter()
@@ -884,7 +914,14 @@ pub async fn context(h: &Hub, event: &V) -> Result<String> {
     })
 }
 /// `live` engines can ask for a permission while they work.
-pub async fn prompt(h: &Hub, live: bool, before: &str, event: &V) -> Result<String> {
+pub async fn prompt(h: &Hub, program: &str, live: bool, before: &str, event: &V) -> Result<String> {
+    let room = s(&event["channelId"]);
+    if assistant::plays(&h.c, program, room) {
+        return assistant::prompt(h, before, event).await;
+    }
+    if h.c.bot(room).is_some_and(|b| b.home.is_some()) {
+        return works::prompt(h, before, room, event).await;
+    }
     let profile = h
         .run(|st| Ok(serde_json::to_string(&st.c.profile)?))
         .await?;
@@ -924,7 +961,7 @@ pub async fn turn(h: &Hub, ledger: &Ledger, adapter: &dyn Adapter, event: &V) ->
     let mut files = file_problems(h).await;
     let mut capsule = Capsule::new(h, room, Some(event));
     let before = standing(&h.c, program, room, true);
-    let prompt = prompt(h, false, &before, event).await?;
+    let prompt = prompt(h, program, false, &before, event).await?;
     ledger.begin(seq)?;
     let child = match spawn(h, room, Command::new(program)) {
         Ok(child) => child,
@@ -1002,8 +1039,10 @@ pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process
     // A group of its own, so that ending it also ends what it started.
     #[cfg(unix)]
     command.process_group(0);
+    if command.as_std().get_current_dir().is_none() {
+        command.current_dir(h.c.workspace());
+    }
     Ok(command
-        .current_dir(h.c.workspace())
         .env("PATH", tool_path(&h.c))
         .env("MODORI_ROOM", room)
         .env("MODORI_DB", &h.c.db)
@@ -1154,7 +1193,7 @@ fn attachments(c: &Config, paths: &V) -> Result<Vec<(String, Vec<u8>)>> {
         })
         .collect()
 }
-fn action(text: &str) -> V {
+pub fn action(text: &str) -> V {
     let text = text.trim();
     let text = text
         .strip_prefix("```json")
@@ -1203,7 +1242,10 @@ async fn try_deliver(
     let mut notes = vec![];
     let action = action(&answer.text);
     let silent = action["action"] == "none"
-        && matches!(s(&event["kind"]), "program" | "schedule" | "screen");
+        && matches!(
+            s(&event["kind"]),
+            "program" | "schedule" | "screen" | "work" | "action"
+        );
     let (cmd, body, files) = match s(&action["action"]) {
         "ask" => (
             "ask",
@@ -1359,6 +1401,7 @@ pub(crate) mod tests {
             socket: tmp.path().join("s"),
             file: tmp.path().join("settings.json"),
             engine: Default::default(),
+            bots: Default::default(),
             owner: String::new(),
             dev: false,
             port: 0,
@@ -1402,6 +1445,7 @@ pub(crate) mod tests {
             socket: tmp.path().join("s"),
             file: tmp.path().join("settings.json"),
             engine: Default::default(),
+            bots: Default::default(),
             owner: String::new(),
             dev: false,
             port: 0,
@@ -1450,6 +1494,7 @@ pub(crate) mod tests {
             socket: tmp.path().join("s"),
             file: tmp.path().join("settings.json"),
             engine: Default::default(),
+            bots: Default::default(),
             owner: String::new(),
             dev: false,
             port: 0,
@@ -1475,6 +1520,7 @@ pub(crate) mod tests {
             socket: dir.join("s"),
             file: dir.join("settings.json"),
             engine: Arc::new(Mutex::new(s(&settings["engine"]).into())),
+            bots: Default::default(),
             owner: String::new(),
             dev: false,
             port: 0,
