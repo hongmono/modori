@@ -44,6 +44,7 @@ mod room;
 mod screens;
 mod setup;
 mod spaces;
+mod speech;
 #[cfg(unix)]
 mod supervisor;
 mod tailnet;

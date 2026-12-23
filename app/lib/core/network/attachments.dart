@@ -12,6 +12,9 @@ typedef AttachmentReader = Future<Uint8List> Function(Uri url, bool excerpt, int
 
 Uri fileUri(String base, Object id) => Uri.parse(base).replace(pathSegments: ['v1', 'files', id.toString()]);
 
+/// The sound of [text], made by the hub.
+Uri speechUri(String base, String text) => fileUri(base, 'speech').replace(queryParameters: {'text': text});
+
 Future<Uint8List> readAttachment(Uri url, {bool excerpt = false, int limit = 110 * 1024 * 1024}) {
   final override = Zone.current[AttachmentReader] as AttachmentReader?;
   return override?.call(url, excerpt, limit) ?? core.attachment(url: url.toString(), excerpt: excerpt, limit: limit);

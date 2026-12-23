@@ -33,6 +33,7 @@ dependencies:
   a2ui_core: ^0.10.0
   a2ui_flutter: ^0.6.0
   animations: ^3.0.0
+  ffi: ^2.2.0
   file_picker: ^13.6.1
   flutter:
     sdk: flutter

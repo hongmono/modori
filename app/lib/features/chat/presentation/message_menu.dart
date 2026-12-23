@@ -7,10 +7,11 @@ import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/speech.dart';
 
 const _reactions = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
 
-Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Object heroTag, Widget preview, {Offset? at}) {
+Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Object heroTag, Widget preview, {Offset? at, bool listen = false}) {
   final box = context.findRenderObject()! as RenderBox;
   final anchor = box.localToGlobal(Offset.zero);
   final writable = message.room != 'alerts';
@@ -18,6 +19,7 @@ Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Objec
     if (writable) ('reply', '답장', Symbols.reply),
     if (message.text.isNotEmpty) ('copy', '복사', Symbols.content_copy),
     if (message.text.isNotEmpty) ('select', '텍스트 선택', Symbols.text_select_start),
+    if (listen) speech.message == message.id ? ('listen', '멈추기', Symbols.stop_circle) : ('listen', '듣기', Symbols.volume_up),
     ('share', '공유', Symbols.ios_share),
     if (message.mine) ('edit', '메시지 수정', Symbols.edit),
   ];

@@ -897,6 +897,32 @@ async fn uploads_and_partial_audio_responses_are_private() {
     }
 }
 #[tokio::test]
+async fn the_hub_reads_a_sentence_aloud_for_its_owner() {
+    let (_tmp, mut st) = fixture();
+    assert_eq!(st.capabilities().unwrap()["speech"], true);
+    let h = hub(st);
+    let path = "files/speech?text=%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94.";
+    assert_eq!(req(&h, path, "", false, None).await.0, 401);
+    assert_eq!(
+        req(&h, "files/speech?text=!", USER, false, None).await.0,
+        422
+    );
+    let reply = served(&h)
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/{path}"))
+                .header(LOGIN_HEADER, USER)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), 200);
+    assert_eq!(reply.headers()["content-type"], "audio/wav");
+    let sound = to_bytes(reply.into_body(), 1 << 20).await.unwrap();
+    assert!(sound.starts_with(b"RIFF") && sound.len() > 24000);
+}
+#[tokio::test]
 async fn sse_replays_from_last_event_id_in_sqlite_order() {
     let (_tmp, mut st) = fixture();
     send(&mut st, true, "one");

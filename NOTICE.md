@@ -16,6 +16,7 @@
 ## 다른 사람이 만든 것
 
 - 글꼴 Pretendard, Lora, JetBrains Mono는 SIL Open Font License 1.1입니다. 전문은 `app/assets/fonts/`에 있습니다.
+- 메시지를 읽어 주는 음성은 [풀잎TTS](https://github.com/heavyrain39/PulipTTS)(PulipTTS) v1.0.0의 모델과 발음 사전, 발음 규칙으로 만듭니다. Apache License 2.0이고, 전문과 원저작자 고지는 `crates/modori-hub/src/speech/`의 `LICENSE`와 `NOTICE`에 있습니다. 발음 규칙은 Rust로 옮기면서 세 자리 이상의 개수와 개월 읽기를 고쳤습니다. 풀잎TTS의 캐릭터 그림은 쓰지 않습니다.
 - Rust와 Flutter 패키지는 각 패키지의 라이선스를 따릅니다.
 
 ## English summary

@@ -22,6 +22,8 @@ import 'package:modori/features/chat/presentation/message_menu.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/chat/presentation/speech.dart';
+import 'package:modori/features/chat/presentation/spoken.dart';
 import 'package:modori/features/screens/catalog.dart';
 
 class MessageTile extends StatefulWidget {
@@ -94,10 +96,18 @@ class _MessageTileState extends State<MessageTile> {
     await submit(edit ? 'edit' : 'answer', secret ? {'values': data} : data);
   }
 
+  Future<void> listen(List<String> sentences) async {
+    if (speech.message == m.id) return speech.stop();
+    final notices = Notices.maybeOf(context), server = readApp(context).serverUrl;
+    final problem = await speech.read(m.id, [for (final text in sentences) speechUri(server, text)]);
+    if (problem != null) notices?.show(problem);
+  }
+
   Future<void> menu([Offset? at]) async {
     final s = readApp(context);
+    final spoken = m.mine || !s.assistant.value.speech ? const <String>[] : spokenSentences(m);
     if (!isMac) Haptics.play(Touch.hold, Impact.heavy);
-    final action = await showMessageMenu(context, m, _hero, MessageTile(m, aboveComposer: true, preview: true), at: at);
+    final action = await showMessageMenu(context, m, _hero, MessageTile(m, aboveComposer: true, preview: true), at: at, listen: spoken.isNotEmpty);
     if (!mounted || action == null) return;
     switch (action) {
       case 'reply':
@@ -133,6 +143,8 @@ class _MessageTileState extends State<MessageTile> {
             ),
           ),
         );
+      case 'listen':
+        await listen(spoken);
       case 'share':
         final text = [if (m.text.isNotEmpty) m.text, for (final file in m.files) fileUri(s.serverUrl, file['id']).toString()].join('\n');
         await const MethodChannel('modori/alerts').invokeMethod<void>('share', {'text': text});

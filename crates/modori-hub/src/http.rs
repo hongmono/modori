@@ -504,6 +504,16 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 let id = id.to_string();
                 return h.run(move |st| st.character_file(&id)).await;
             }
+            ["files", "speech"] => {
+                check(!engine, 404)?;
+                let text = s(&q["text"]).to_owned();
+                let sound = tokio::task::spawn_blocking(move || speech::wav(&text)).await??;
+                return Ok((
+                    [("content-type", "audio/wav"), ("cache-control", "no-store")],
+                    sound,
+                )
+                    .into_response());
+            }
             ["files", id] => return file(&h, id, &q, header(headers, "range")).await,
             ["spaces", id, "html"] => {
                 let id = id.to_string();
