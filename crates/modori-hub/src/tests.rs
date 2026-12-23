@@ -11,6 +11,7 @@ mod capsule;
 mod commitments;
 mod extension;
 mod handoffs;
+mod keep;
 mod kit;
 mod looks;
 mod models;

@@ -518,6 +518,11 @@ pub fn start(h: Hub) -> Result<()> {
         let slots = Arc::new(tokio::sync::Semaphore::new(room::AT_ONCE));
         // Long work never keeps the user from being answered.
         let crew = Arc::new(tokio::sync::Semaphore::new(works::AT_ONCE));
+        // The assistant of the main chat runs from the start.
+        rooms.insert(
+            room::MAIN.to_owned(),
+            room::start(h.clone(), room::MAIN.into(), ledger.clone(), slots.clone()),
+        );
         loop {
             let batch = h
                 .run(move |st| st.deliveries(true, Some(last), false))

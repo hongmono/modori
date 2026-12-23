@@ -2,7 +2,8 @@
 //! speaks ACP with it (`acp.rs`). A message that arrives while it works is its
 //! next turn, a permission it needs becomes a question in the chat, a turn
 //! without news is cancelled, and a later message continues the same
-//! conversation even when the process has ended in between.
+//! conversation even when the process has ended in between. The assistant of the
+//! main chat stays running: it starts with the hub and again when it ends.
 use super::acp::{self, Ask, Step};
 use super::capsule::{self, Capsule};
 use super::engine::{self, Answer, Handover, Ledger};
@@ -19,6 +20,18 @@ use tokio::{
 pub const AT_ONCE: usize = 4;
 /// Idle processes that may stay for the next message.
 const KEPT: usize = 3;
+/// The main chat, whose assistant is kept running.
+pub const MAIN: &str = "chat";
+/// How often the hub looks whether that assistant runs, and the first wait
+/// before it is started again. The wait doubles up to `AGAIN`.
+const WATCH: Duration = if cfg!(test) {
+    Duration::from_millis(100)
+} else {
+    Duration::from_secs(5)
+};
+const AGAIN: Duration = Duration::from_secs(300);
+/// Opening a conversation without a message takes no longer than this.
+const OPENING: Duration = Duration::from_secs(120);
 static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub const PERMISSION: &str = "modori-permission-";
 const YES: &str = "허락";
@@ -45,6 +58,11 @@ struct Live {
     changes: u64,
     /// The assistant's tools and what is set up in the app, as it was told.
     kit: String,
+    /// A new conversation in which nothing was said yet.
+    fresh: bool,
+    /// The prompt of an assistant that can only be told it with the first message.
+    told: Option<String>,
+    since: Instant,
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -121,6 +139,9 @@ struct Room {
     idle: Instant,
     /// Already said that a restart cut the work short.
     told: bool,
+    /// When the kept assistant may be started again, and the wait after that.
+    next: Instant,
+    wait: Duration,
 }
 /// The work whose permission the owner answered. The question was asked in the
 /// channel that the work belongs to.
@@ -146,7 +167,12 @@ pub fn start(
             later: VecDeque::new(),
             idle: Instant::now(),
             told: false,
+            next: Instant::now(),
+            wait: WATCH,
         };
+        let main = r.name == MAIN;
+        let mut watch = tokio::time::interval(WATCH);
+        watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         const TICK: Duration = Duration::from_secs(1);
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -168,6 +194,7 @@ pub fn start(
                     None => r.ended().await,
                 },
                 _ = tick.tick(), if live => r.tick(TICK).await,
+                _ = watch.tick(), if main && r.work.is_none() => r.keep().await,
             }
         }
     });
@@ -192,7 +219,75 @@ fn minutes(c: &Config, key: &str, default: f64) -> Duration {
     let value = c.settings[key].as_f64().unwrap_or(default).clamp(0., 1440.);
     Duration::from_secs_f64(value * 60.)
 }
+/// Whether this process stays while nobody writes: the assistant of the main
+/// chat, unless the settings say how long an AI may be idle.
+fn stays(c: &Config, room: &str, program: &str) -> bool {
+    room == MAIN
+        && c.settings["idleMinutes"].is_null()
+        && c.engine().as_deref() == Some(program)
+        && (assistant::plays(c, program, room) || cfg!(test) && c.settings["keep"] == true)
+}
 impl Room {
+    fn kept(&self) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| stays(&self.h.c, &self.name, &l.program))
+    }
+    /// Starts the assistant of the main chat before anyone writes, and again
+    /// when it has ended, was exchanged or a new day begins.
+    async fn keep(&mut self) {
+        if let Some(live) = &self.live {
+            let c = &self.h.c;
+            let other = c.engine().as_deref() != Some(live.program.as_str());
+            let file = engine::session_file(c, &live.program, &self.name);
+            let old = live.choice != models::chosen_in(c, &live.program, &self.name)
+                || !live.fresh
+                    && assistant::plays(c, &live.program, &self.name)
+                    && assistant::yesterday(&file);
+            let stuck = !live.wire.opened() && live.since.elapsed() >= OPENING;
+            if other || self.kept() && (old || stuck) {
+                self.close(stuck).await;
+            } else {
+                if live.wire.opened() && live.since.elapsed() >= Duration::from_secs(60) {
+                    self.wait = WATCH;
+                }
+                return;
+            }
+        }
+        if Instant::now() < self.next {
+            return;
+        }
+        let Some(adapter) = engine::adapter(&self.h.c).ok().flatten() else {
+            return;
+        };
+        if !stays(&self.h.c, &self.name, adapter.program()) {
+            return;
+        }
+        self.next = Instant::now() + self.wait;
+        self.wait = (self.wait * 2).min(AGAIN);
+        let started = async {
+            ensure!(adapter.alive(), "it is not installed");
+            engine::prepare(&self.h, adapter.program());
+            let session = adapter.session(&self.h.c, &self.name)?;
+            self.wake(adapter.as_ref(), session).await
+        };
+        if let Err(e) = started.await {
+            eprintln!("cannot keep {} running: {e}", adapter.program());
+        }
+    }
+    /// Starts the CLI and opens the conversation, without a message.
+    async fn wake(&mut self, adapter: &dyn engine::Adapter, session: Option<String>) -> Result<()> {
+        let program = adapter.program();
+        // A new process of the assistant gets its prompt and tools anew.
+        let role = if assistant::plays(&self.h.c, program, &self.name) {
+            Some(assistant::role(&self.h, program, &self.name).await?)
+        } else {
+            None
+        };
+        let lines = self.launch(adapter, session, role)?;
+        self.write(lines).await;
+        Ok(())
+    }
     /// The channel this work belongs to. Nothing for a channel of its own.
     fn home(&self) -> Option<String> {
         self.h.c.bot(&self.name)?.home
@@ -382,9 +477,12 @@ impl Room {
         // Another engine, or another model or effort since it started. The
         // conversation goes on in the new process.
         if self.live.as_ref().is_some_and(|l| {
-            l.program != program || l.choice != models::chosen_in(&self.h.c, program, &self.name)
-        }) || role && assistant::yesterday(&engine::session_file(&self.h.c, program, &self.name))
-        {
+            l.program != program
+                || l.choice != models::chosen_in(&self.h.c, program, &self.name)
+                || role
+                    && !l.fresh
+                    && assistant::yesterday(&engine::session_file(&self.h.c, program, &self.name))
+        }) {
             self.close(false).await;
         }
         // The assistant's own prompt says what it knows. After a change in the
@@ -434,19 +532,19 @@ impl Room {
         news: &str,
     ) -> Result<()> {
         let program = adapter.program();
-        let fresh = self.live.is_none() && session.is_none();
-        // A new process of the assistant gets its prompt and tools anew.
-        let plays = assistant::plays(&self.h.c, program, &self.name);
-        let role = if plays && self.live.is_none() {
-            Some(assistant::role(&self.h, program, &self.name).await?)
-        } else {
-            None
+        if self.live.is_none() {
+            self.wake(adapter, session).await?;
+        }
+        let (fresh, told) = match &self.live {
+            Some(live) => (live.fresh, live.told.clone()),
+            None => anyhow::bail!("engine unavailable"),
         };
+        let plays = assistant::plays(&self.h.c, program, &self.name);
         // The assistant is given no standing files. What it has to know is in its own prompt.
         let mut before = if plays {
             let mut text = String::new();
-            if let Some(role) = role.as_ref().filter(|_| assistant::told(program)) {
-                text = format!("<instructions>\n{}\n</instructions>\n", role.prompt);
+            if let Some(prompt) = told {
+                text = format!("<instructions>\n{prompt}\n</instructions>\n");
             }
             text + news
         } else {
@@ -454,21 +552,13 @@ impl Room {
         };
         before += &handover.text(&self.h, program, &self.name, fresh).await?;
         let prompt = engine::prompt(&self.h, program, true, &before, event).await?;
-        let seq = n(&event["seq"]);
-        self.ledger.begin(seq)?;
-        let mut lines = vec![];
-        if self.live.is_none() {
-            match self.launch(adapter, session, role) {
-                Ok(open) => lines = open,
-                Err(err) => {
-                    self.ledger.undo(seq);
-                    return Err(err);
-                }
-            }
-        }
+        self.ledger.begin(n(&event["seq"]))?;
         self.h.turns.add(&self.name, event);
+        let mut lines = vec![];
         if let Some(live) = &mut self.live {
-            lines.extend(live.wire.say(prompt));
+            live.fresh = false;
+            live.told = None;
+            lines = live.wire.say(prompt);
         }
         self.write(lines).await;
         Ok(())
@@ -482,6 +572,10 @@ impl Room {
         let program = adapter.program();
         let agent = adapter.acp().ok_or_else(|| anyhow!("unknown engine"))?;
         let kit = role.as_ref().map(|r| r.kit.clone()).unwrap_or_default();
+        let told = role
+            .as_ref()
+            .filter(|_| assistant::told(program))
+            .map(|r| r.prompt.clone());
         let choice = models::chosen_in(&self.h.c, program, &self.name);
         let files = self.h.c.dir.join("attachments");
         // In an empty folder no project's files are around.
@@ -541,6 +635,9 @@ impl Room {
             input: Some(input),
             lines,
             errors,
+            fresh: session.is_none(),
+            told,
+            since: Instant::now(),
             session,
             spoke: false,
             changes: self.h.turns.changes(),
@@ -588,6 +685,13 @@ impl Room {
                     if let Some(work) = &mut self.work {
                         work.capsule.show(text).await;
                     }
+                }
+                // Without a message it only failed to open the conversation.
+                Step::Reply(Err(e)) if self.work.is_none() => {
+                    if let Some(live) = &self.live {
+                        eprintln!("{} did not open a conversation: {e}", live.program);
+                    }
+                    return self.close(true).await;
                 }
                 Step::Reply(answer) => self.reply(answer).await,
                 Step::Lost => {
@@ -663,10 +767,11 @@ impl Room {
         drop(work);
         self.idle = Instant::now();
         // One that could not open a conversation would leave the next message waiting.
-        if RUNNING.load(std::sync::atomic::Ordering::Relaxed) > KEPT
-            || works::is(&self.name)
-            || self.live.as_ref().is_some_and(|l| !l.wire.opened())
-            || minutes(&self.h.c, "idleMinutes", 30.).is_zero()
+        if self.live.as_ref().is_some_and(|l| !l.wire.opened())
+            || !self.kept()
+                && (RUNNING.load(std::sync::atomic::Ordering::Relaxed) > KEPT
+                    || works::is(&self.name)
+                    || minutes(&self.h.c, "idleMinutes", 30.).is_zero())
         {
             self.close(false).await;
         }
@@ -713,9 +818,7 @@ impl Room {
     /// the recent messages, so nothing is repeated or lost.
     async fn lost(&mut self, program: &str) {
         self.close(true).await;
-        let (Some(mut work), Ok(Some(adapter))) =
-            (self.work.take(), engine::named(&self.h.c, program))
-        else {
+        let Ok(Some(adapter)) = engine::named(&self.h.c, program) else {
             return;
         };
         let _ = fs::remove_file(engine::session_file(
@@ -723,6 +826,11 @@ impl Room {
             adapter.program(),
             &self.name,
         ));
+        let Some(mut work) = self.work.take() else {
+            // Nobody waits. The kept assistant opens a new one.
+            self.next = Instant::now();
+            return;
+        };
         work.asks.clear();
         let Some(event) = work.events.first().cloned() else {
             return;
@@ -863,9 +971,10 @@ impl Room {
         self.h.notify();
     }
     async fn tick(&mut self, passed: Duration) {
+        let kept = self.kept();
         let Some(live) = &self.live else { return };
         let Some(work) = &mut self.work else {
-            if self.idle.elapsed() >= minutes(&self.h.c, "idleMinutes", 30.) {
+            if !kept && self.idle.elapsed() >= minutes(&self.h.c, "idleMinutes", 30.) {
                 self.close(false).await;
             }
             return;
