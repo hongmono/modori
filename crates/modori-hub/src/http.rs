@@ -13,6 +13,7 @@ use axum::{
 use modori_protocol::APP_HEADER;
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::convert::Infallible;
+#[cfg(windows)]
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
@@ -69,7 +70,7 @@ async fn local(hub: Hub) -> Result<()> {
     Ok(())
 }
 pub async fn serve(hub: Hub) -> Result<()> {
-    let listener = TcpListener::bind(("127.0.0.1", hub.c.port)).await?;
+    let listener = door::listen(("127.0.0.1", hub.c.port)).await?;
     if !hub.c.dev {
         #[cfg(unix)]
         local(hub.clone())?;

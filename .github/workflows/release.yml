@@ -90,9 +90,8 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, test: true }
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
           - { os: windows-2025, target: x86_64-pc-windows-msvc, test: true }
-          - { os: mac, target: aarch64-apple-darwin, test: true }
-          # Built on Apple Silicon for Intel, so it is not started here.
-          - { os: mac, target: x86_64-apple-darwin, test: false }
+          # Both in one job: a Mac is slow to get. Only the Apple Silicon one is started here.
+          - { os: mac, target: apple-darwin, test: true }
     defaults:
       run:
         shell: bash
@@ -112,10 +111,14 @@ jobs:
           xcodebuild -version
       - name: Build
         run: |
-          rustup target add "$TARGET"
           # The builder's temporary folder must be a path every tool understands.
           if command -v cygpath >/dev/null; then TMPDIR=$(cygpath -u "$RUNNER_TEMP"); export TMPDIR; fi
-          bash scripts/build-public.sh hub "$TARGET"
+          targets=$TARGET
+          if [[ "$TARGET" = apple-darwin ]]; then targets="aarch64-apple-darwin x86_64-apple-darwin"; fi
+          for target in $targets; do
+            rustup target add "$target"
+            bash scripts/build-public.sh hub "$target"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: hub-${{ matrix.target }}

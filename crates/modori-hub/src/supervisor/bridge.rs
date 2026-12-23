@@ -8,7 +8,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::net::Ipv4Addr;
-use tokio::net::TcpListener;
 
 #[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,7 +114,7 @@ fn router(kakao: bool, socket: &Path) -> Result<Router> {
         .fallback(route)
         .with_state(Endpoint { kakao, client }))
 }
-pub async fn bind(id: &str, cfg: &Ingress) -> Result<(TcpListener, Router)> {
+pub async fn bind(id: &str, cfg: &Ingress) -> Result<(door::Door, Router)> {
     ensure!(
         cfg.bind.is_loopback()
             || u32::from(cfg.bind) >> 22 == u32::from(Ipv4Addr::new(100, 64, 0, 0)) >> 22
@@ -125,7 +124,7 @@ pub async fn bind(id: &str, cfg: &Ingress) -> Result<(TcpListener, Router)> {
         ("modori-bridge", 17851) | ("kakao-bridge", 17841)
     ));
     Ok((
-        TcpListener::bind((cfg.bind, cfg.port)).await?,
+        door::listen((cfg.bind, cfg.port)).await?,
         router(id == "kakao-bridge", &cfg.socket)?,
     ))
 }

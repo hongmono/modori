@@ -88,15 +88,25 @@ impl Conn {
         }
     }
 }
-impl Connected<IncomingStream<'_, tokio::net::TcpListener>> for Conn {
-    fn connect_info(stream: IncomingStream<'_, tokio::net::TcpListener>) -> Self {
-        let peer = *stream.remote_addr();
+impl Conn {
+    fn new(peer: SocketAddr, socket: &tokio::net::TcpStream) -> Self {
         Self {
             peer,
             // An unknown address never matches a connection of tailscaled.
-            hub: stream.io().local_addr().unwrap_or(peer),
+            hub: socket.local_addr().unwrap_or(peer),
             served: Default::default(),
         }
+    }
+}
+impl Connected<IncomingStream<'_, door::Door>> for Conn {
+    fn connect_info(stream: IncomingStream<'_, door::Door>) -> Self {
+        Self::new(*stream.remote_addr(), stream.io())
+    }
+}
+#[cfg(test)]
+impl Connected<IncomingStream<'_, tokio::net::TcpListener>> for Conn {
+    fn connect_info(stream: IncomingStream<'_, tokio::net::TcpListener>) -> Self {
+        Self::new(*stream.remote_addr(), stream.io())
     }
 }
 

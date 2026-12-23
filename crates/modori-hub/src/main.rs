@@ -20,6 +20,7 @@ mod commitments;
 mod content;
 mod data;
 mod day;
+mod door;
 mod engine;
 mod extensions;
 mod files;
@@ -555,6 +556,8 @@ async fn main() -> Result<()> {
     unsafe {
         libc::umask(0o077);
     }
+    #[cfg(unix)]
+    door::room();
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
         #[cfg(unix)]
