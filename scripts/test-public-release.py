@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import platform
+import plistlib
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -192,6 +194,8 @@ def main(base):
         for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg", *tool.DESKTOP.values()):
             (folder / name).write_bytes(f"{name} {version}".encode())
         # Reading a signed APK and a notarized app needs real ones.
+        read_mac, tool.ON_MAC = tool.mac, True
+        tool.read_mac = read_mac
         tool.PACKAGES = {name: (package, lambda path: (version, 7)) for name, (package, _) in tool.PACKAGES.items()}
         tool.disk_image = lambda path: (version, 7)
         tool.prepare("v" + version, folder)
@@ -246,6 +250,23 @@ def main(base):
     assert "extra.txt" in refused(lambda: tool.publish("v1.1.0", folder))
     (folder / "extra.txt").unlink()
     assert not github.state[NEW]
+    # Where Apple's signatures cannot be read, only what a Mac has put in the draft goes out.
+    tool.ON_MAC = False
+    assert "no draft" in refused(lambda: tool.publish("v1.1.0", folder))
+    for action in ("prepare", "check", "draft"):
+        assert "needs a Mac" in refused(lambda: tool.main([action, "v1.1.0", str(folder)]))
+    with tempfile.TemporaryDirectory() as made:
+        app = Path(made) / "app.zip"
+        for name, want in ((tool.BRAND["bundleId"], None), ("org.example.other", "org.example.other")):
+            with zipfile.ZipFile(app, "w") as z:
+                z.writestr("Modori.app/Contents/Info.plist", plistlib.dumps(
+                    {"CFBundleIdentifier": name, "CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "7"}))
+                z.writestr("Modori.app/Contents/Frameworks/A.framework/Resources/Info.plist", b"")
+            if want:
+                assert want in refused(lambda: tool.read_mac(app))
+            else:
+                assert tool.read_mac(app) == ("1.1.0", 7)
+    tool.ON_MAC = True
     # 2. An interrupted upload leaves a draft that nobody sees. Running it again finishes the same draft.
     latest = f"{NEW}/releases/latest/download/"
     github.uploads_left = 5
@@ -257,9 +278,13 @@ def main(base):
     assert github.state[NEW]["v1.1.0"]["draft"] and all(github.hidden(latest + n) for n in names)
     assert all(github.hidden(f"{NEW}/releases/download/v1.1.0/{n}") for n in names)
     github.uploads_left = None
+    tool.ON_MAC = False
+    assert "differs" in refused(lambda: tool.publish("v1.1.0", folder)), "a half draft was filled without a Mac"
+    tool.ON_MAC = True
     # A draft can be filled and checked without publishing it.
     assert tool.draft("v1.1.0", folder) == NEW
     assert {p.name for p in (github.root / NEW / "v1.1.0").iterdir()} == set(names)
+    tool.ON_MAC = False
     assert github.state[NEW]["v1.1.0"]["draft"] and all(github.hidden(latest + n) for n in names)
     tool.publish("v1.1.0", folder)
     assert all(github.fetch(latest + n) == (folder / n).read_bytes() for n in names)

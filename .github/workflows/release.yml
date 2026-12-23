@@ -375,7 +375,8 @@ jobs:
     needs: [source, sign, update-test, approve]
     if: needs.source.outputs.publish == 'true'
     name: publish
-    runs-on: macos-26
+    # Apple takes the app through its API. No Mac: those are often short, and the release waits here.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
     permissions:
@@ -387,13 +388,6 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
-      - name: Use the newest Xcode
-        if: runner.os == 'macOS'
-        run: |
-          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
           name: ios

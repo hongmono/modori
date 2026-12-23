@@ -7,6 +7,9 @@ usage: scripts/public-release.py prepare TAG DIR   write release.json and releas
        scripts/public-release.py publish TAG DIR   the same, then make it the latest
        add --without linux or --without windows to leave a desktop app out on purpose
 
+All but publish read Apple's signatures and need a Mac. Elsewhere publish only takes a draft
+that holds exactly these files already.
+
 Run it in the source the files were built from: branding.json names the repository.
 The install command, the hub and the apps all read the newest release. A release that
 misses one of their files would break them, so it stays a draft until GitHub holds all.
@@ -15,11 +18,13 @@ import base64
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,8 +68,18 @@ def android(apk):
     return found["versionName"], int(found["versionCode"])
 
 
+# Only a Mac can read Apple's signatures.
+ON_MAC = platform.system() == "Darwin"
+
+
 def mac(package):
     """Versions of a signed and notarized Mac app."""
+    if not ON_MAC:
+        # Only for `publish`, which takes nothing but the files a Mac has checked and put in the draft.
+        with zipfile.ZipFile(package) as z:
+            inside = [n for n in z.namelist() if re.fullmatch(r"[^/]+\.app/Contents/Info\.plist", n)]
+            need(len(inside) == 1, f"{package.name} must hold one app")
+            return mac_versions(plistlib.loads(z.read(inside[0])), package)
     with tempfile.TemporaryDirectory() as folder:
         run("ditto", "-x", "-k", package, folder)
         apps = list(Path(folder).glob("*.app"))
@@ -73,7 +88,10 @@ def mac(package):
         run("xcrun", "stapler", "validate", apps[0])
         signed = subprocess.run(["codesign", "-dv", apps[0]], check=True, stderr=subprocess.PIPE).stderr.decode()
         need(f"TeamIdentifier={BRAND['appleTeamId']}\n" in signed, f"{package.name} is signed by another team")
-        info = plistlib.loads((apps[0] / "Contents/Info.plist").read_bytes())
+        return mac_versions(plistlib.loads((apps[0] / "Contents/Info.plist").read_bytes()), package)
+
+
+def mac_versions(info, package):
     need(info["CFBundleIdentifier"] == BRAND["bundleId"], f"{package.name} is {info['CFBundleIdentifier']}")
     return info["CFBundleShortVersionString"], int(info["CFBundleVersion"])
 
@@ -135,7 +153,7 @@ def check(tag, folder, without=()):
         need((listed["versionName"], listed["versionCode"]) == read(folder / package) and listed["versionName"] == version
              and listed["sha256"] == sha256(folder / package), f"{name} does not describe {package}")
         need(listed.get("platform") == PLATFORMS[name].get("platform"), f"{name} must say platform {PLATFORMS[name].get('platform')}")
-    need(disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
+    need(not ON_MAC or disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
     # Installed hubs trust only this key, whatever the release page says.
     hashes = {name: sha256(folder / name) for name in [*BINARIES, "install.sh", "install.ps1"]}
     sums = (folder / "SHA256SUMS").read_text(encoding="utf8").splitlines()
@@ -168,7 +186,7 @@ def verify(data, signature, name):
     need(done.returncode == 0, f"{name} is not signed with hubUpdateKey")
 
 
-def draft(tag, folder, without=()):
+def draft(tag, folder, without=(), fill=True):
     """Fill the draft and compare every file that GitHub holds."""
     names, repo = check(tag, folder, without), repository()
     local = {name: "sha256:" + sha256(folder / name) for name in names}
@@ -180,13 +198,14 @@ def draft(tag, folder, without=()):
         return json.loads(seen.stdout) if not seen.returncode else None
 
     release = view()
+    need(release or fill, f"there is no draft {tag}")
     if release is None:
         run("gh", "release", "create", tag, "--repo", repo, "--verify-tag", "--draft", "--title", f"{BRAND['nameEn']} {tag}", "--notes", "")
         release = view()
     need(release["isDraft"], f"{tag} is already published. Use a new version")
     uploaded = {a["name"]: a["digest"] for a in release["assets"]}
     missing = [name for name in names if uploaded.get(name) != local[name]]
-    if missing:
+    if missing and fill:
         run("gh", "release", "upload", tag, *[folder / name for name in missing], "--repo", repo, "--clobber")
     held = {a["name"]: a["digest"] for a in view()["assets"] if a["state"] == "uploaded"}
     need(held == local, "the draft on GitHub differs in " + ", ".join(sorted(n for n in held.keys() | local.keys() if held.get(n) != local.get(n))))
@@ -194,7 +213,8 @@ def draft(tag, folder, without=()):
 
 
 def publish(tag, folder, without=()):
-    repo = draft(tag, folder, without)
+    # Elsewhere than on a Mac the signatures cannot be read again, so the draft has to be complete already.
+    repo = draft(tag, folder, without, fill=ON_MAC)
     run("gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest")
     latest = json.loads(run("gh", "release", "view", "--repo", repo, "--json", "tagName"))["tagName"]
     need(latest == tag, f"GitHub still shows {latest} as the latest")
@@ -207,6 +227,7 @@ def main(args):
     if len(rest) != 3 or rest[0] not in ("prepare", "check", "draft", "publish") or set(without) - DESKTOP.keys() or not Path(rest[2]).is_dir():
         sys.exit(__doc__)
     action, tag, folder = rest[0], rest[1], Path(rest[2])
+    need(ON_MAC or action == "publish", f"{action} reads Apple's signatures and needs a Mac")
     if action == "prepare":
         prepare(tag, folder)
         print("Wrote release.json and release-macos.json")
