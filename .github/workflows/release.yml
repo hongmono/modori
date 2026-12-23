@@ -2,7 +2,8 @@ name: Release
 
 # Builds, signs and publishes one version: the hub for five systems, the apps for Android,
 # macOS, Linux and Windows, and the iPhone app on TestFlight. Every file is built on GitHub's
-# own computers. Nothing is published unless every build, signature and test passed.
+# own computers, or for Apple's systems in a new virtual Mac of the owner's (docs/build.md).
+# Nothing is published unless every build, signature and test passed.
 #
 # A tag vMAJOR.MINOR.PATCH starts it. It can also be started by hand from main for an
 # existing tag; with publish off it stops at the draft, which nobody else sees.
@@ -24,6 +25,11 @@ on:
         description: Publish after the draft passes. Off stops at the draft.
         type: boolean
         default: false
+      mac:
+        description: Whose Macs do the work. The default follows the variable MAC_BUILDER.
+        type: choice
+        options: [default, own, github]
+        default: default
 
 permissions:
   contents: read
@@ -43,6 +49,7 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       flutter: ${{ steps.check.outputs.flutter }}
       publish: ${{ steps.check.outputs.publish }}
+      mac: ${{ steps.check.outputs.mac }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -58,18 +65,22 @@ jobs:
       - id: check
         env:
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          MAC: ${{ inputs.mac != 'default' && inputs.mac || vars.MAC_BUILDER }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $TAG" >&2; exit 1; }
           version=$(sed -nE 's/^version: ([0-9.]+)[+].*/\1/p' app/pubspec.yaml)
           [[ "v$version" = "$TAG" ]] || { echo "app/pubspec.yaml is $version, not $TAG" >&2; exit 1; }
           flutter=$(sed -nE 's/^- .*Flutter ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docs/build.md | head -1)
           [[ "$flutter" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          { echo "tag=$TAG"; echo "flutter=$flutter"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
+          # The label names this run: a Mac of the owner's is made for one job of one run.
+          mac=macos-26
+          if [[ "$MAC" = own ]]; then mac=own-mac-$GITHUB_RUN_ID; fi
+          { echo "tag=$TAG"; echo "flutter=$flutter"; echo "publish=$PUBLISH"; echo "mac=$mac"; } >> "$GITHUB_OUTPUT"
 
   hub:
     needs: source
     name: hub ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -79,9 +90,9 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, test: true }
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
           - { os: windows-2025, target: x86_64-pc-windows-msvc, test: true }
-          - { os: macos-26, target: aarch64-apple-darwin, test: true }
+          - { os: mac, target: aarch64-apple-darwin, test: true }
           # Built on Apple Silicon for Intel, so it is not started here.
-          - { os: macos-26, target: x86_64-apple-darwin, test: false }
+          - { os: mac, target: x86_64-apple-darwin, test: false }
     defaults:
       run:
         shell: bash
@@ -135,14 +146,14 @@ jobs:
   app:
     needs: source
     name: app ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, target: android }
-          - { os: macos-26, target: macos }
+          - { os: mac, target: macos }
           # Rive ships Linux libraries that need glibc 2.38.
           - { os: ubuntu-24.04, target: linux }
           - { os: windows-2022, target: windows }
@@ -202,7 +213,7 @@ jobs:
   sign:
     needs: [source, hub, app]
     name: sign and draft
-    runs-on: macos-26
+    runs-on: ${{ needs.source.outputs.mac }}
     timeout-minutes: 90
     environment: release
     permissions:
@@ -294,10 +305,17 @@ jobs:
           (cd "$OFFICIAL" && MODORI_HUB_SIGNING_KEY="$key" python3 scripts/sign-hub-update.py "$TAG" "$REL")
           rm -f "$key"
       - name: Check every file and fill the draft
+        env:
+          PUBLISH: ${{ needs.source.outputs.publish }}
         run: |
           cd "$OFFICIAL"
           python3 scripts/public-release.py prepare "$TAG" "$REL"
           python3 scripts/public-release.py check "$TAG" "$REL"
+          # A trial build of a version that is out already leaves that version alone.
+          if [[ "$PUBLISH" != true && "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]]; then
+            echo "$TAG is published. Nothing was changed there."
+            exit
+          fi
           python3 scripts/public-release.py draft "$TAG" "$REL"
           if [[ -f docs/release-notes/$TAG.md ]]; then
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "Modori ${TAG#v}" --notes-file "docs/release-notes/$TAG.md"
@@ -321,7 +339,7 @@ jobs:
   update-test:
     needs: [source, sign]
     name: update ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -329,7 +347,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, target: linux-x64 }
           - { os: windows-2025, target: windows-x64.exe }
-          - { os: macos-26, target: macos-arm64 }
+          - { os: mac, target: macos-arm64 }
     defaults:
       run:
         shell: bash
