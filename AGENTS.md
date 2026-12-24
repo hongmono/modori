@@ -1,5 +1,9 @@
 # Working in this repository
 
+Modori is a chat app for the AI on your own computer: a hub in Rust (`crates/modori-hub`) and a Flutter app (`app`) with a Rust core (`crates/modori-core`). `README.md` maps the folders.
+
+If a checkout named `modori-app-dev` lies next to this one, read its `AGENTS.md` too. It holds the maintainer's rules for this computer.
+
 ## Git
 
 - Start every task in its own worktree on a new branch from `main`:
@@ -7,8 +11,44 @@
   Never work directly in the main checkout.
 - When the task is finished and needs to ship:
   1. Rebase the branch on local `main`.
-  2. Squash-merge it into local `main` as one commit.
+  2. Squash-merge it into local `main` as one commit. The subject is a short English sentence that says what changes for the user.
   3. Remove the worktree and delete the branch.
   4. Push `main` to `origin/main`.
-- There is no release branch. A release is a `v*` tag on `main`; pushing the tag runs `.github/workflows/release.yml`, which builds every platform and publishes only after the owner approves.
 - Never force-push `main`.
+
+## This repository is public
+
+- What is pushed cannot be taken back. Keep out names, email addresses, home folder paths, server addresses, keys and real conversations. Test data is invented.
+- Look at new images and test data yourself before you commit them.
+
+## Build and test
+
+`docs/build.md` has the tool versions (Flutter must match exactly), every build and the full list of tests. The usual checks, from the root:
+
+```sh
+cargo fmt --all --check
+cargo test --locked --workspace
+cargo build --locked -p modori-core      # flutter test loads this library: rebuild it after changing Rust
+cd app && flutter pub get --enforce-lockfile && flutter analyze && flutter test
+```
+
+- After a change to the hub, also run `cargo build --locked -p modori-hub --features test-serve && python3 scripts/test-kit.py`.
+- Do not run `dart format`: the app's code is not kept in its default style.
+- `flutter test` compares pictures made on macOS. Look at each changed picture before `--update-goldens`.
+
+## Changing code
+
+- People update the app and the hub separately. Each must keep working with the released version of the other.
+- Read `DESIGN.md` before changing a screen.
+- Do not edit generated files. Names, ids and icons come from `branding.json` through `python3 scripts/branding.py`. `app/lib/core/generated` and `crates/modori-core/src/frb_generated.rs` come from `flutter_rust_bridge_codegen generate` (`docs/modori-core.md`).
+- When behavior changes, update its page in `docs/` in the same commit.
+- Workflows may only use GitHub's own actions.
+
+## Release
+
+A release is a `v*` tag on `main`. There is no release branch.
+
+1. In `app/pubspec.yaml`, raise the version and the number after `+`. In `app/macos/Runner/Configs/AppInfo.xcconfig`, raise `MAC_BUILD`.
+2. Write `docs/release-notes/v<version>.md` in Korean, in the form of the previous one. Claim only what was tested.
+3. Ship it as `Release Modori <version>`, then tag that commit `v<version>` and push the tag.
+4. `.github/workflows/release.yml` builds and signs everything, tests the update and waits. Only the owner approves publishing. Never approve it yourself.
