@@ -90,6 +90,13 @@ same_id() {
   want=$(brand "$1")
   test "$2" = "$want" || { echo "Built app id is $2, expected $want" >&2; exit 1; }
 }
+# The desktop builds compile the Rust core in one of their last steps (app/desktop_core.cmake). Start it
+# now, beside Flutter's own work. That step then finds it done, or waits for it, or shows its error.
+core_early() {
+  (cd "$tmp" && exec cargo build --locked --release -p modori-core) > "$tmp/core.log" 2>&1 &
+  core=$!
+  trap 'kill "$core" 2>/dev/null || true; wait "$core" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+}
 case "$target" in
   android)
     # A phone that the relay wakes needs the Firebase setting of the public app, and only that one.
@@ -117,12 +124,14 @@ case "$target" in
   linux)
     # Rive has no Linux arm64 library.
     test "$(uname -m)" = x86_64
+    core_early
     flutter build linux --verbose --release --split-debug-info=build/symbols --dart-define=MODORI_DEFAULT_SERVER=
     bundle=$(echo build/linux/*/release/bundle)
     check "$bundle"
     tar -czf "$root/dist/modori-linux-x64.tar.gz" -C "$bundle" .
     ;;
   windows)
+    core_early
     flutter build windows --release --split-debug-info=build/symbols --dart-define=MODORI_DEFAULT_SERVER=
     check build/windows/x64/runner/Release
     "$python" -c 'import shutil,sys; shutil.make_archive(sys.argv[1],"zip",sys.argv[2])' \
