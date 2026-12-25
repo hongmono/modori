@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
+import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/task_attention.dart';
 import 'package:modori/core/ui/theme.dart';
 
@@ -187,31 +189,46 @@ class UsageLine extends StatelessWidget {
   }
 }
 
-/// Filled stadium field at the bottom of Tasks ("작업 추가…") and task detail ("작업에 답하기").
-/// Read-only until the hub can take tasks.
-class ReplyField extends StatelessWidget {
-  const ReplyField({super.key, required this.hint, this.leadingPlus = false, this.micFilled = false});
-  final String hint;
-  final bool leadingPlus;
-  final bool micFilled;
+/// The filled round button that sends what was written. A null [onTap] still
+/// swallows the press, so a second one sends nothing.
+class SendButton extends StatelessWidget {
+  const SendButton({super.key, required this.size, required this.busy, required this.onTap, this.inkKey});
+  final double size;
+  final bool busy;
+  final VoidCallback? onTap;
+  final Key? inkKey;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Tooltip(
-      message: '다음 단계에서 열려요',
-      child: Container(
-        height: 56,
-        padding: EdgeInsets.only(left: leadingPlus ? 10 : 22, right: 6),
-        decoration: FloatDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.floatShadow),
-        child: Row(children: [
-          if (leadingPlus) ...[Icon(Symbols.add, size: 26, color: p.text), const SizedBox(width: 12)],
-          Expanded(child: Text(hint, maxLines: 1, style: Theme.of(context).textTheme.bodyLarge!.copyWith(fontSize: 17, color: p.textMuted))),
-          if (micFilled)
-            Container(width: 44, height: 44, decoration: BoxDecoration(color: p.send, shape: BoxShape.circle), child: Icon(Symbols.mic, color: p.onSend, size: 22))
-          else
-            Padding(padding: const EdgeInsets.only(right: 10), child: Icon(Symbols.mic, size: 24, color: p.text)),
-        ]),
+      message: isMac ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : '보내기',
+      child: Material(
+        color: p.send,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: MetaData(
+          metaData: TapImpact.handled,
+          child: InkWell(
+            key: inkKey,
+            onTap: onTap,
+            child: SizedBox.square(
+              dimension: size,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: Motion.of(context, Motion.quick),
+                  child: busy
+                      ? SizedBox.square(
+                          key: const ValueKey('sending'),
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
+                        )
+                      : Icon(Symbols.arrow_upward, color: p.onSend, size: isMac ? 18 : 22),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

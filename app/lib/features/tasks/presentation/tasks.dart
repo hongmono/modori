@@ -19,6 +19,7 @@ import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/tasks/domain/board.dart';
+import 'package:modori/features/tasks/presentation/reply_field.dart';
 import 'package:modori/features/tasks/presentation/session_row.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/task_look.dart';
@@ -97,6 +98,9 @@ class _TaskWorkspaceState extends ConsumerState<TaskWorkspace> {
     );
   }
 }
+
+/// A phone on its side with the keyboard up: the field needs the room of the heading.
+bool _low(BoxConstraints room) => room.maxHeight < 260;
 
 class TaskList extends ConsumerStatefulWidget {
   const TaskList({super.key, required this.edge, required this.onOpen, required this.compact, this.onMenu});
@@ -179,7 +183,7 @@ class _TaskListState extends ConsumerState<TaskList> {
       );
     }
 
-    return Column(
+    return LayoutBuilder(builder: (context, room) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (onMenu != null)
@@ -189,7 +193,7 @@ class _TaskListState extends ConsumerState<TaskList> {
           )
         else if (!isMac)
           const SizedBox(height: 16),
-        Padding(
+        if (_low(room)) const SizedBox.shrink() else Padding(
           padding: EdgeInsets.fromLTRB(edge, 8, isMac ? 16 : 8, isMac ? 8 : 0),
           child: Row(
             children: [
@@ -237,13 +241,12 @@ class _TaskListState extends ConsumerState<TaskList> {
             ),
           ),
         ),
-        if (!isMac)
-          Padding(
-            padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
-            child: const NoticeAnchor(child: ReplyField(hint: '작업 추가…', micFilled: true)),
-          ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
+          child: NoticeAnchor(child: ReplyField(lines: _low(room) ? 1 : 5)),
+        ),
       ],
-    );
+    ));
   }
 }
 
@@ -401,7 +404,7 @@ class TaskDetailView extends ConsumerWidget {
     final link = summary?.link;
     final thread = WorkSession.openable(link);
 
-    return Column(
+    return LayoutBuilder(builder: (context, room) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -424,7 +427,7 @@ class TaskDetailView extends ConsumerWidget {
             ],
           ),
         ),
-        Padding(
+        if (_low(room)) const SizedBox.shrink() else Padding(
           padding: EdgeInsets.fromLTRB(edge + 4, 12, edge, 8),
           child: Row(
             children: [
@@ -544,13 +547,12 @@ class TaskDetailView extends ConsumerWidget {
                 )),
           ),
         ),
-        if (!isMac)
-          Padding(
-            padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
-            child: const NoticeAnchor(child: ReplyField(hint: '작업에 답하기', leadingPlus: true)),
-          ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
+          child: NoticeAnchor(child: ReplyField(id: id, task: summary, lines: _low(room) ? 1 : 5)),
+        ),
       ],
-    );
+    ));
   }
 
   static String _lead(BuildContext context, Task t) => switch (TaskLook.of(t)) {

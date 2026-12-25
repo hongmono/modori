@@ -165,6 +165,8 @@
 
 비서가 다른 AI, 프로그램이나 사람에게 맡긴 일은 채팅 입력칸 위의 한 줄과 작업 화면에 보입니다. `extensions/tasks.json`이 있어야 보이고, 두 파일 중 하나만 있어도 됩니다.
 
+작업 화면 아래 칸에 쓴 글은 기본 대화의 메시지로 비서에게 옵니다. 앞에 `[작업 추가]`가 있으면 새 작업을 만들어 달라는 뜻이고, `[작업에 답하기]`면 그 줄에 작업 제목이, 다음 줄에 `작업 id`가 있습니다. 작업 파일을 고치는 일은 비서가 합니다.
+
 - `data/handoffs.json`은 비서가 적습니다. `{"handoffs":[{"id":"s1","title":"문서 정리","source":"글 도우미","state":"waiting","waitingOn":"검토","origin":"m_12","updatedAt":"…"}]}`
 - `data/tasks.json`의 `sessions`는 도구를 읽는 프로그램이 적습니다. `[{"id":"s1","title":"문서 정리","source":"글 도우미","state":"working","progress":"초안 작성 중","progressAt":"…","steps":["자료 확인"],"startedAt":"…","updatedAt":"…","link":"https://…"}]`
 - 두 파일에 같은 `id`가 있으면 한 줄로 합칩니다. 제목, 상태와 진행은 프로그램이 읽은 것을 쓰고 `source`, `waitingOn`, `origin`은 비서가 적은 것으로 채웁니다. 비서가 적지 않은 일도 프로그램이 읽었으면 보입니다.

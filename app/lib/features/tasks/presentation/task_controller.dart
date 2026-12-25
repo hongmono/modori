@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
@@ -95,6 +96,24 @@ abstract class WorkState with _$WorkState {
       sessions.isEmpty && (tasks?.isEmpty ?? true) && ((loadingTasks && tasks == null) || (loadingSessions && !sessionsRead));
 }
 
+/// What is written in a field of the tasks and has not reached the hub yet. It
+/// outlives the page, so leaving or a failure loses nothing.
+class TaskNote extends ChangeNotifier {
+  String text = '';
+  bool sending = false;
+
+  void write(String value) {
+    if (text == value) return;
+    text = value;
+    notifyListeners();
+  }
+
+  void _sending(bool value) {
+    sending = value;
+    notifyListeners();
+  }
+}
+
 final taskProvider = NotifierProvider<TaskController, WorkState>(TaskController.new);
 
 class TaskController extends Notifier<WorkState> {
@@ -107,9 +126,40 @@ class TaskController extends Notifier<WorkState> {
 
   void reset() {
     _generation++;
+    for (final note in _notes.values) {
+      note.write('');
+    }
     _taskLoad = null;
     _sessionPending = false;
     state = WorkState(taskScope: state.taskScope, taskQuery: state.taskQuery);
+  }
+
+  // One for each task, and one for a new task.
+  final _notes = <String?, TaskNote>{};
+  TaskNote note(String? task) => _notes[task] ??= TaskNote();
+
+  /// Sends the note about [task], or the one that asks for a new task, to the
+  /// main chat. Returns what to tell the owner. A failed note keeps its text.
+  Future<String?> say(Task? task) async {
+    final note = this.note(task?.id), text = note.text.trim();
+    if (text.isEmpty || note.sending) return null;
+    note._sending(true);
+    try {
+      await app.chat.sendText(taskMessage(task, text));
+      note.write('');
+      return '보냈어요. 답은 대화에서 볼 수 있어요.';
+    } on HubUnreachable catch (e) {
+      // The message is kept on this device and goes out by itself.
+      if (e.message.startsWith('전송 대기 중')) {
+        note.write('');
+        return e.message;
+      }
+      return '보내지 못했어요. 쓴 글은 그대로 있어요. $e';
+    } catch (e) {
+      return '보내지 못했어요. 쓴 글은 그대로 있어요. $e';
+    } finally {
+      note._sending(false);
+    }
   }
 
   Future<void> syncTasks() => _taskLoad ??= _readTasks(app.repository);

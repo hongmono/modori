@@ -439,10 +439,18 @@ class ChatController extends Notifier<ChatState> {
     _prefs.setString(_draftKey(roomId), text);
   }
 
-  Future<void> sendSetting(String command) async {
-    final api = conversations!;
-    await api.action('chat', 'send', {'text': command});
-    if (!_disposed && api == conversations) await syncChat(force: true);
+  Future<void> sendSetting(String command) => sendText(command);
+
+  /// Sends to the assistant from another screen. The chat's own draft, quote and files stay.
+  Future<void> sendText(String text) async {
+    final hub = repository, api = conversations;
+    if (api == null) {
+      final request = await hub.sendRequest(text);
+      if (!_disposed && hub == repository) app.overview.addRequest(request);
+      return;
+    }
+    await api.action('chat', 'send', {'text': text});
+    if (!_disposed && hub == repository) await syncChat(force: true);
   }
 
   /// Snapshot the outgoing draft so the next one can be typed while the request is in flight.

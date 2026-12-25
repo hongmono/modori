@@ -135,3 +135,9 @@ abstract class WorkSession with _$WorkSession {
     return url != null && url.scheme == 'https' && url.host.isNotEmpty && url.userInfo.isEmpty ? url : null;
   }
 }
+
+/// The chat message for what was written about [task], or for a new task. It is
+/// plain text, so every hub and assistant takes it and the owner can read it.
+String taskMessage(Task? task, String text) => task == null
+    ? '[작업 추가] 새 작업으로 추가해 주세요.\n\n$text'
+    : '[작업에 답하기] ${task.title.replaceAll(RegExp(r'\s+'), ' ').trim()}\n작업 id: ${task.id}\n\n$text';

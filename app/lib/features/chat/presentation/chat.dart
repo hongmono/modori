@@ -1886,7 +1886,6 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   bool _ready(AppState s) => (s.chat.draft.trim().isNotEmpty || s.chat.attachments.isNotEmpty) && !s.chat.sending && !_importing;
 
   Widget _controls(AppState s, Widget? chip, double chipWidth) {
-    final p = context.palette;
     final size = isMac
         ? 30.0
         : widget.compact
@@ -1908,35 +1907,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         const Spacer(),
         if (_android) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
         const SizedBox(width: 6),
-        Tooltip(
-          message: isMac ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : '보내기',
-          child: Material(
-            color: p.send,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: MetaData(
-              metaData: TapImpact.handled,
-              child: InkWell(
-                key: const ValueKey('send'),
-                onTap: ready ? _send : null,
-                child: SizedBox.square(
-                  dimension: size,
-                  child: Center(
-                    child: AnimatedSwitcher(
-                      duration: Motion.of(context, Motion.quick),
-                      child: s.chat.sending && widget.sendingFlight == null
-                          ? SizedBox.square(
-                              key: const ValueKey('sending'),
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
-                            )
-                          : Icon(Symbols.arrow_upward, color: p.onSend, size: isMac ? 18 : 22),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        SendButton(
+          inkKey: const ValueKey('send'),
+          size: size,
+          busy: s.chat.sending && widget.sendingFlight == null,
+          onTap: ready ? _send : null,
         ),
       ],
     );
