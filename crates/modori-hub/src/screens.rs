@@ -203,6 +203,7 @@ const COMPONENTS: &[&str] = &[
     "BarChart",
     "LineChart",
     "PieChart",
+    "Diagram",
     "Progress",
     "Checklist",
     "KeyValue",

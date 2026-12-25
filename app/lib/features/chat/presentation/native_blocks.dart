@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
+import 'package:modori/features/chat/presentation/diagram.dart';
 import 'package:modori/features/chat/presentation/files.dart';
 import 'package:modori/features/chat/presentation/hub_widget.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
@@ -41,6 +42,8 @@ Widget catalogBlock(BuildContext context, Json b, {ChatMessage? message, String 
     case 'bar_chart':
     case 'line_chart':
       return _Chart(b);
+    case 'diagram':
+      return Diagram(b);
     case 'progress':
       final percent = b['value'] as num;
       return Column(

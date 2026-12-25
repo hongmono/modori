@@ -388,6 +388,52 @@ fn a_chat_message_can_show_a_widget_by_its_id() {
 }
 
 #[test]
+fn a_diagram_is_checked_and_also_kept_in_words() {
+    let (_tmp, mut st) = fixture();
+    let mut send = |diagram: V| {
+        let sent = st.command(
+            true,
+            "chat",
+            "send",
+            &json!({"text":"","blocks":[diagram]}),
+            vec![],
+        )?;
+        let page = st.page("chat", 9_007_199_254_740_991).unwrap();
+        Ok(items(&page["messages"])
+            .iter()
+            .find(|m| m["id"] == sent["id"])
+            .unwrap()
+            .clone())
+    };
+    let nodes = json!([{"id":"a","label":"메일"},{"id":"b","label":"규칙","note":"고름"},{"id":"c","label":"혼자"}]);
+    let m = send(json!({"type":"diagram","title":"길","nodes":nodes,"edges":[
+        {"from":"a","to":"b"},{"from":"b","to":"a","label":"다시"}]}))
+    .unwrap();
+    let words = "길\n혼자\n메일 → 규칙 (고름)\n규칙 (고름) → 메일: 다시";
+    assert_eq!(m["text"], words);
+    // Apps that do not know the block show this instead.
+    assert_eq!(m["blocks"][0]["fallback"], words);
+    assert_eq!(m["blocks"][0]["nodes"], nodes);
+    assert!(send(json!({"type":"diagram","nodes":nodes})).is_ok());
+    let many: Vec<_> = (0..31)
+        .map(|i| json!({"id":i.to_string(),"label":"x"}))
+        .collect();
+    for bad in [
+        json!({"type":"diagram","nodes":[]}),
+        json!({"type":"diagram","nodes":many}),
+        json!({"type":"diagram","nodes":[{"id":"a","label":"x"},{"id":"a","label":"y"}]}),
+        json!({"type":"diagram","nodes":[{"id":"a"}]}),
+        json!({"type":"diagram","nodes":nodes,"edges":{}}),
+        json!({"type":"diagram","nodes":nodes,"edges":[{"from":"a","to":"a"}]}),
+        json!({"type":"diagram","nodes":nodes,"edges":[{"from":"a","to":"z"}]}),
+        json!({"type":"diagram","nodes":nodes,"edges":[{"from":"a","to":"b"},{"from":"a","to":"b"}]}),
+        json!({"type":"diagram","nodes":nodes,"color":"red"}),
+    ] {
+        assert_eq!(code(send(bad.clone())), 400, "{bad}");
+    }
+}
+
+#[test]
 fn a_reply_to_a_widget_names_it_for_the_engine() {
     let (_tmp, mut st) = fixture();
     let (_, id) = lights(&mut st);

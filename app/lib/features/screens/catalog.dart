@@ -161,6 +161,8 @@ CatalogImplementation _catalog(String server) {
       'values',
       'columns',
       'rows',
+      'nodes',
+      'edges',
       'align',
       'unit',
       'options',
@@ -189,6 +191,7 @@ CatalogImplementation _catalog(String server) {
         'Toggle',
         'Date',
         'PieChart',
+        'Diagram',
         'Tag',
         'Badge',
         'Empty',
@@ -408,6 +411,15 @@ CatalogImplementation _catalog(String server) {
                   'rows': [
                     for (final row in p.list('rows').whereType<List>()) [for (int i = 0; i < columns.length; i++) row.elementAtOrNull(i)],
                   ],
+                });
+              case 'Diagram':
+                final nodes = p.list('nodes');
+                if (nodes.isEmpty) return _empty(label);
+                return catalogBlock(context, {
+                  'type': 'diagram',
+                  'nodes': nodes,
+                  'edges': p.list('edges'),
+                  'title': ?p.string('title'),
                 });
               case 'PieChart':
               case 'BarChart':

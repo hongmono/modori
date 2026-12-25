@@ -134,6 +134,17 @@ void main() {
           'values': [1, 3],
           'unit': '건',
         },
+      {
+        'id': 'diagram',
+        'component': 'Diagram',
+        'nodes': [
+          {'id': 'a', 'label': '받기'},
+          {'id': 'b', 'label': '정리'},
+        ],
+        'edges': [
+          {'from': 'a', 'to': 'b'},
+        ],
+      },
       {'id': 'photo', 'component': 'Image', 'file': 'https://blocked.invalid', 'alt': '사진 없음'},
       {'id': 'gallery', 'component': 'Gallery', 'files': [], 'alt': '앨범 없음'},
     ];
@@ -200,7 +211,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    for (final s in ['공유됨', '다음 행', '계산', '사진 없음', '앨범 없음', '기록 수']) {
+    for (final s in ['공유됨', '다음 행', '계산', '사진 없음', '앨범 없음', '기록 수', '받기', '정리']) {
       expect(find.text(s), findsOneWidget, reason: s);
     }
     await t.tap(find.text('정산'));

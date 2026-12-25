@@ -1,5 +1,6 @@
 use super::*;
 use regex::Regex;
+use std::collections::{HashMap, HashSet};
 
 fn cell(v: &V) -> Result<String> {
     check(
@@ -17,6 +18,52 @@ fn cell(v: &V) -> Result<String> {
 fn labels(v: &V, max: usize) -> Result<Vec<&str>> {
     check((1..=max).contains(&items(v).len()), 400)?;
     items(v).iter().map(|x| label(x, 240)).collect()
+}
+/// Checks boxes and the arrows between them. Returns the same in words.
+fn diagram(b: &V) -> Result<String> {
+    fields(b, "type title nodes edges fallback")?;
+    let (nodes, edges) = (items(&b["nodes"]), items(&b["edges"]));
+    check(
+        (1..=30).contains(&nodes.len())
+            && edges.len() <= 60
+            && b.get("edges").is_none_or(V::is_array),
+        400,
+    )?;
+    let mut names = HashMap::new();
+    let mut out = vec![];
+    if let Some(t) = b.get("title") {
+        out.push(label(t, 240)?.to_owned())
+    }
+    for n in nodes {
+        fields(n, "id label note")?;
+        let mut name = label(&n["label"], 60)?.to_owned();
+        if let Some(note) = n.get("note") {
+            name += &format!(" ({})", label(note, 120)?)
+        }
+        check(names.insert(label(&n["id"], 60)?, name).is_none(), 400)?;
+    }
+    let mut used = HashSet::new();
+    let mut arrows = vec![];
+    for e in edges {
+        fields(e, "from to label")?;
+        let (from, to) = (label(&e["from"], 60)?, label(&e["to"], 60)?);
+        check(from != to && used.insert((from, to)), 400)?;
+        let name = |id| names.get(id).ok_or(fail(400, "unknown node"));
+        let mut line = format!("{} → {}", name(from)?, name(to)?);
+        if let Some(t) = e.get("label") {
+            line += &format!(": {}", label(t, 60)?)
+        }
+        arrows.push(line)
+    }
+    // A box without an arrow is in no line below.
+    for n in nodes {
+        let id = s(&n["id"]).trim();
+        if !used.iter().any(|(from, to)| *from == id || *to == id) {
+            out.push(names[id].clone())
+        }
+    }
+    out.extend(arrows);
+    Ok(out.join("\n"))
 }
 /// `widget` names a home-screen widget by ID and returns its title, or fails when there is none.
 pub fn blocks(m: &mut V, input: &V, widget: &dyn Fn(&str) -> Result<String>) -> Result<()> {
@@ -121,6 +168,12 @@ pub fn blocks(m: &mut V, input: &V, widget: &dyn Fn(&str) -> Result<String>) -> 
                     out.push(format!("{l} {x}{}", s(&b["unit"])))
                 }
                 out.join(" · ")
+            }
+            "diagram" => {
+                let text = diagram(b)?;
+                // Apps from before this block show its fallback.
+                b["fallback"] = json!(text);
+                text
             }
             "checklist" => {
                 let mut out = vec![];

@@ -219,6 +219,7 @@
 | 글 | `Heading`, `Text`, `Tag`, `Badge`, `Empty`는 `text`. `Divider` |
 | 자료 | `Table`은 `columns`, `rows`. `KeyValue`는 `key`, `value`. `Checklist`는 `items`의 `text`, `done`. `Progress`는 `label`, 0~100의 `value` |
 | 차트 | `BarChart`, `LineChart`, `PieChart`는 길이가 같은 `labels`와 `values`, 선택 항목 `unit`, `title` |
+| 구조도 | `Diagram`은 [구조도 블록](blocks.md)과 같은 `nodes`, `edges`, 선택 항목 `title`. 0.2.30 이상의 앱이 필요하며, 이전 앱에서는 이 화면이 열리지 않습니다 |
 | 입력 | `TextField`, `Select`(`options`), `ChoicePicker`(`options`의 `label`, `value`), `Toggle`, `Date`는 `label`과 `value`의 `{"path":"/필드"}`. `Button`은 `label`과 `action` |
 
 속성에 `{"path":"/rows"}`를 쓰면 `data`의 값을 표시합니다. 파일을 다시 쓰면 화면의 자료가 바뀝니다.
