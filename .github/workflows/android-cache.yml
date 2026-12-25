@@ -1,0 +1,59 @@
+name: Android cache
+
+# Keeps what Gradle downloads for the Android app, so that a release does not fetch it again.
+# A tag can read only the caches of main, so main makes them: when the list of libraries
+# changes, and weekly, because GitHub deletes a cache that nobody read for seven days.
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/android/**/*.gradle.kts
+      - app/android/gradle/wrapper/gradle-wrapper.properties
+      - app/pubspec.lock
+      - docs/build.md
+      - .github/workflows/android-cache.yml
+  schedule:
+    - cron: '17 18 * * 0,3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gradle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', 'app/pubspec.lock') }}
+      - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build the app once
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          MODORI_PUBLIC_GOOGLE_SERVICES_JSON: ${{ vars.PUBLIC_GOOGLE_SERVICES_JSON }}
+        run: |
+          flutter=$(sed -nE 's/^- .*Flutter ([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docs/build.md | head -1)
+          git clone -q --depth 1 --branch "$flutter" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null
+          export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+          # The Rust core is not Gradle's. An empty stand-in saves compiling it.
+          export MODORI_ANDROID_CORE=$RUNNER_TEMP/core
+          for abi in arm64-v8a x86_64; do
+            mkdir -p "$MODORI_ANDROID_CORE/$abi"
+            echo 'void none(void) {}' | "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target="${abi/arm64-v8a/aarch64}-linux-android24" -shared -x c -o "$MODORI_ANDROID_CORE/$abi/libmodori_core.so" -
+          done
+          bash scripts/build-public.sh android
+          du -sh ~/.gradle/caches ~/.gradle/wrapper
