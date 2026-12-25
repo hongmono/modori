@@ -128,8 +128,8 @@ Linux나 Windows 앱을 내지 않으려면 `--without linux`처럼 적습니다
 공식 앱과 허브는 이 저장소의 [`release.yml`](../.github/workflows/release.yml)이 만듭니다. `v1.2.0` 태그를 올리면 시작합니다.
 
 1. 허브 다섯 개와 Android, macOS, Linux, Windows 앱을 빌드합니다. 허브는 빌드한 컴퓨터에서 설치, 사용, 제거까지 해 봅니다. 같은 때 **iphone** 작업이 iPhone 앱을 빌드해 서명합니다.
-2. 하나라도 실패하면 여기서 멈춥니다. 모두 성공하면 **sign** 작업이 Mac 허브와 앱을 서명하고 공증하고, APK를 서명합니다. 허브 업데이트에 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
-3. 이미 공개된 허브가 초안의 새 허브로 바뀌는지 Linux, Windows, macOS에서 봅니다.
+2. 하나라도 실패하면 여기서 멈춥니다. 허브가 모두 성공하면 **sign hubs** 작업이 Mac 허브를 서명하고 공증하고, 허브 업데이트에 서명합니다. 앱도 모두 성공하면 **sign** 작업이 Mac 앱을 서명하고 공증하고, APK를 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
+3. 허브 서명이 끝나면 바로, 이미 공개된 허브가 초안에 들어갈 새 허브로 바뀌는지 Linux, Windows, macOS에서 봅니다.
 4. iPhone 앱까지 모두 성공하면 **approve** 작업이 environment `publish`의 승인을 기다립니다. 승인은 이 한 번뿐입니다. 승인하면 **publish** 작업이 iPhone 앱을 Apple의 API로 TestFlight에 올리고 Apple의 확인이 끝날 때까지 기다린 뒤, 초안을 최신 릴리스로 공개합니다. 이 작업은 Linux에서 돌고, 앞의 Mac 작업이 서명을 확인해 초안에 넣은 파일과 똑같을 때만 공개합니다.
 
 서명 열쇠와 인증서는 environment `release`의 비밀 값에만 있습니다. 이 environment는 `v*` 태그와 `main`에서만 쓸 수 있어 PR과 포크는 읽지 못합니다. 손으로 시작할 때는 `main`에서 태그를 고르고, `publish`를 끄면 초안까지만 갑니다. 릴리스 안내는 `docs/release-notes/v1.2.0.md`가 있으면 그 내용을 씁니다.

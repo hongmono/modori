@@ -8,8 +8,8 @@ name: Release
 # A tag vMAJOR.MINOR.PATCH starts it. It can also be started by hand from main for an
 # existing tag; with publish off it stops at the draft, which nobody else sees.
 #
-# Signing keys are secrets of the environment "release". Only the jobs "iphone", "sign"
-# and "publish" read them, and only for tags v* and main. Pull requests and forks never reach them.
+# Signing keys are secrets of the environment "release". Only the jobs "iphone",
+# "sign-hub", "sign" and "publish" read them, and only for tags v* and main. Pull requests and forks never reach them.
 # The owner approves once, in the environment "publish", when the signed draft has passed
 # every test. It holds no secrets, and nothing goes to TestFlight or the public before it.
 on:
@@ -276,19 +276,17 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
 
-  sign:
-    needs: [source, hub, app]
-    name: sign and draft
+  # The hubs are ready minutes before the apps. Signed here, they go through the update test
+  # while the apps are still being built and signed.
+  sign-hub:
+    needs: [source, hub]
+    name: sign hubs
     runs-on: ${{ needs.source.outputs.mac }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     environment: release
-    permissions:
-      contents: write
     defaults:
       run:
         shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -303,8 +301,7 @@ jobs:
           xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
-          # Only what is signed here.
-          pattern: '{app,hub}-*'
+          pattern: hub-*
           path: ${{ runner.temp }}/built
       - name: Signing identities
         env:
@@ -316,10 +313,7 @@ jobs:
           rel=$RUNNER_TEMP/release; official=$RUNNER_TEMP/official
           mkdir "$rel" "$official"
           echo "REL=$rel" >> "$GITHUB_ENV"; echo "OFFICIAL=$official" >> "$GITHUB_ENV"
-          built=$RUNNER_TEMP/built
-          cp "$built"/hub-*/modori-* "$rel/"
-          cp "$built"/app-linux/modori-linux-x64.tar.gz "$built"/app-windows/modori-windows-x64.zip "$rel/"
-          # The official identity and keys, which the checks below compare with.
+          cp "$RUNNER_TEMP"/built/hub-*/modori-* "$rel/"
           bash scripts/build-public.sh source "$official"
           ls -l "$rel"
       - name: Sign and notarize the Mac hubs
@@ -336,17 +330,6 @@ jobs:
           cp "$REL"/"$slug"-* "$OFFICIAL/dist/$slug/"
           (cd "$OFFICIAL" && sh scripts/package-kit.sh "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG")
           cp "$OFFICIAL/dist/$slug"/{install.sh,install.ps1,SHA256SUMS} "$REL/"
-      - name: Sign the Android app
-        env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: scripts/release/sign-apk.sh "$RUNNER_TEMP/built/app-android/modori-android-unsigned.apk" "$REL/modori.apk"
-      - name: Sign and notarize the Mac app
-        env:
-          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
-          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
-          NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
-        run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip" "$REL/modori-macos.dmg"'
       - name: Sign the hub update
         env:
           HUB_UPDATE_SIGNING_KEY: ${{ secrets.HUB_UPDATE_SIGNING_KEY }}
@@ -356,22 +339,6 @@ jobs:
           printf '%s\n' "$HUB_UPDATE_SIGNING_KEY" > "$key"
           (cd "$OFFICIAL" && MODORI_HUB_SIGNING_KEY="$key" python3 scripts/sign-hub-update.py "$TAG" "$REL")
           rm -f "$key"
-      - name: Check every file and fill the draft
-        env:
-          PUBLISH: ${{ needs.source.outputs.publish }}
-        run: |
-          cd "$OFFICIAL"
-          python3 scripts/public-release.py prepare "$TAG" "$REL"
-          python3 scripts/public-release.py check "$TAG" "$REL"
-          # A trial build of a version that is out already leaves that version alone.
-          if [[ "$PUBLISH" != true && "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]]; then
-            echo "$TAG is published. Nothing was changed there."
-            exit
-          fi
-          python3 scripts/public-release.py draft "$TAG" "$REL"
-          if [[ -f docs/release-notes/$TAG.md ]]; then
-            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "Modori ${TAG#v}" --notes-file "docs/release-notes/$TAG.md"
-          fi
       # The update test needs one hub and the signed list, not the 250 MB of apps.
       - uses: actions/upload-artifact@v4
         with:
@@ -399,6 +366,89 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
+          name: signed-hub
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+
+  sign:
+    needs: [source, sign-hub, app]
+    name: sign and draft
+    runs-on: ${{ needs.source.outputs.mac }}
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.tag }}
+          persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+      - uses: actions/download-artifact@v4
+        with:
+          # Only what is signed or checked here.
+          pattern: '{app-*,signed-hub}'
+          path: ${{ runner.temp }}/built
+      - name: Signing identities
+        env:
+          APPLE_SIGNING_P12: ${{ secrets.APPLE_SIGNING_P12 }}
+          APPLE_SIGNING_P12_PASSWORD: ${{ secrets.APPLE_SIGNING_P12_PASSWORD }}
+        run: scripts/release/keychain.sh
+      - name: Collect the files
+        run: |
+          rel=$RUNNER_TEMP/release; official=$RUNNER_TEMP/official
+          mkdir "$rel" "$official"
+          echo "REL=$rel" >> "$GITHUB_ENV"; echo "OFFICIAL=$official" >> "$GITHUB_ENV"
+          built=$RUNNER_TEMP/built
+          cp "$built"/signed-hub/* "$rel/"
+          cp "$built"/app-linux/modori-linux-x64.tar.gz "$built"/app-windows/modori-windows-x64.zip "$rel/"
+          # The official identity and keys, which the checks below compare with.
+          bash scripts/build-public.sh source "$official"
+          ls -l "$rel"
+      - name: Sign the Android app
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: scripts/release/sign-apk.sh "$RUNNER_TEMP/built/app-android/modori-android-unsigned.apk" "$REL/modori.apk"
+      - name: Sign and notarize the Mac app
+        env:
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
+        run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip" "$REL/modori-macos.dmg"'
+      - name: Check every file and fill the draft
+        env:
+          PUBLISH: ${{ needs.source.outputs.publish }}
+        run: |
+          cd "$OFFICIAL"
+          python3 scripts/public-release.py prepare "$TAG" "$REL"
+          python3 scripts/public-release.py check "$TAG" "$REL"
+          # A trial build of a version that is out already leaves that version alone.
+          if [[ "$PUBLISH" != true && "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]]; then
+            echo "$TAG is published. Nothing was changed there."
+            exit
+          fi
+          python3 scripts/public-release.py draft "$TAG" "$REL"
+          if [[ -f docs/release-notes/$TAG.md ]]; then
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "Modori ${TAG#v}" --notes-file "docs/release-notes/$TAG.md"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
           name: release
           path: ${{ runner.temp }}/release/*
           if-no-files-found: error
@@ -408,7 +458,7 @@ jobs:
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
 
   update-test:
-    needs: [source, sign]
+    needs: [source, sign-hub]
     name: update ${{ matrix.target }}
     runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
     timeout-minutes: 15
