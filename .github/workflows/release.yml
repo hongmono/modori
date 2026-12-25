@@ -8,8 +8,8 @@ name: Release
 # A tag vMAJOR.MINOR.PATCH starts it. It can also be started by hand from main for an
 # existing tag; with publish off it stops at the draft, which nobody else sees.
 #
-# Signing keys are secrets of the environment "release". Only the jobs "sign" and "publish"
-# read them, and only for tags v* and main. Pull requests and forks never reach them.
+# Signing keys are secrets of the environment "release". Only the jobs "iphone", "sign"
+# and "publish" read them, and only for tags v* and main. Pull requests and forks never reach them.
 # The owner approves once, in the environment "publish", when the signed draft has passed
 # every test. It holds no secrets, and nothing goes to TestFlight or the public before it.
 on:
@@ -213,6 +213,59 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Needs nothing from the other builds, so it starts with them. The draft and the update tests
+  # do not wait for it. The approval does: nothing is published without the iPhone app.
+  iphone:
+    needs: source
+    name: iphone
+    runs-on: ${{ needs.source.outputs.mac }}
+    timeout-minutes: 60
+    environment: release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.tag }}
+          persist-credentials: false
+      - name: Use the newest Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+      - name: Install Flutter ${{ needs.source.outputs.flutter }}
+        run: |
+          git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-apple-ios
+      - name: Signing identities and profiles
+        env:
+          APPLE_SIGNING_P12: ${{ secrets.APPLE_SIGNING_P12 }}
+          APPLE_SIGNING_P12_PASSWORD: ${{ secrets.APPLE_SIGNING_P12_PASSWORD }}
+          IOS_PROFILE_APP: ${{ secrets.IOS_PROFILE_APP }}
+          IOS_PROFILE_EXTENSION: ${{ secrets.IOS_PROFILE_EXTENSION }}
+        run: |
+          scripts/release/keychain.sh
+          scripts/release/profiles.sh "$IOS_PROFILE_APP" "$IOS_PROFILE_EXTENSION"
+      - name: Build and sign the iPhone app
+        run: |
+          ios=$RUNNER_TEMP/ios-source; mkdir "$ios"
+          bash scripts/build-public.sh source "$ios"
+          scripts/release/ios-archive.sh "$ios" "$RUNNER_TEMP/ios"
+          mkdir "$RUNNER_TEMP/ipa" && cp "$RUNNER_TEMP"/ios/export/*.ipa "$RUNNER_TEMP/ipa/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+
   sign:
     needs: [source, hub, app]
     name: sign and draft
@@ -240,21 +293,14 @@ jobs:
           xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
+          # Only what is signed here.
+          pattern: '{app,hub}-*'
           path: ${{ runner.temp }}/built
-      - name: Install Flutter ${{ needs.source.outputs.flutter }}
-        run: |
-          git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-          rustup target add aarch64-apple-ios
-      - name: Signing identities and profiles
+      - name: Signing identities
         env:
           APPLE_SIGNING_P12: ${{ secrets.APPLE_SIGNING_P12 }}
           APPLE_SIGNING_P12_PASSWORD: ${{ secrets.APPLE_SIGNING_P12_PASSWORD }}
-          IOS_PROFILE_APP: ${{ secrets.IOS_PROFILE_APP }}
-          IOS_PROFILE_EXTENSION: ${{ secrets.IOS_PROFILE_EXTENSION }}
-        run: |
-          scripts/release/keychain.sh
-          scripts/release/profiles.sh "$IOS_PROFILE_APP" "$IOS_PROFILE_EXTENSION"
+        run: scripts/release/keychain.sh
       - name: Collect the files
         run: |
           rel=$RUNNER_TEMP/release; official=$RUNNER_TEMP/official
@@ -291,13 +337,6 @@ jobs:
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
         run: '"$OFFICIAL"/scripts/release/sign-mac-app.sh "$RUNNER_TEMP/built/app-macos/modori-macos-unsigned.zip" "$REL/modori-macos.zip" "$REL/modori-macos.dmg"'
-      - name: Build and sign the iPhone app
-        run: |
-          # A second official source: the iPhone build writes into its folder.
-          ios=$RUNNER_TEMP/ios-source; mkdir "$ios"
-          bash scripts/build-public.sh source "$ios"
-          scripts/release/ios-archive.sh "$ios" "$RUNNER_TEMP/ios"
-          mkdir "$RUNNER_TEMP/ipa" && cp "$RUNNER_TEMP"/ios/export/*.ipa "$RUNNER_TEMP/ipa/"
       - name: Sign the hub update
         env:
           HUB_UPDATE_SIGNING_KEY: ${{ secrets.HUB_UPDATE_SIGNING_KEY }}
@@ -354,12 +393,6 @@ jobs:
           path: ${{ runner.temp }}/release/*
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: ${{ runner.temp }}/ipa/*.ipa
-          if-no-files-found: error
-          retention-days: 7
       - name: Remove the keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
@@ -407,7 +440,7 @@ jobs:
           "$python" -B scripts/test-installed-update.py "newer/modori-${{ matrix.target }}" newer/hub-update.json
 
   approve:
-    needs: [source, sign, update-test]
+    needs: [source, iphone, sign, update-test]
     if: needs.source.outputs.publish == 'true'
     name: approve
     runs-on: ubuntu-24.04
@@ -418,7 +451,7 @@ jobs:
       - run: echo "$TAG may be published."
 
   publish:
-    needs: [source, sign, update-test, approve]
+    needs: [source, iphone, sign, update-test, approve]
     if: needs.source.outputs.publish == 'true'
     name: publish
     # Apple takes the app through its API. No Mac: those are often short, and the release waits here.
