@@ -323,6 +323,31 @@ jobs:
           if [[ -f docs/release-notes/$TAG.md ]]; then
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "Modori ${TAG#v}" --notes-file "docs/release-notes/$TAG.md"
           fi
+      # The update test needs one hub and the signed list, not the 250 MB of apps.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-linux-x64
+          path: |
+            ${{ runner.temp }}/release/modori-linux-x64
+            ${{ runner.temp }}/release/hub-update.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-windows-x64.exe
+          path: |
+            ${{ runner.temp }}/release/modori-windows-x64.exe
+            ${{ runner.temp }}/release/hub-update.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-macos-arm64
+          path: |
+            ${{ runner.temp }}/release/modori-macos-arm64
+            ${{ runner.temp }}/release/hub-update.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -368,7 +393,7 @@ jobs:
           xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
-          name: release
+          name: update-${{ matrix.target }}
           path: newer
       - name: Start the published hub with the signed newer one
         run: |
