@@ -177,8 +177,13 @@ jobs:
           xcodebuild -version
       - name: Install Flutter ${{ needs.source.outputs.flutter }}
         run: |
-          git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          # The image of a Mac of the owner's may hold this version already.
+          flutter=$HOME/flutter-${{ needs.source.outputs.flutter }}
+          if [[ ! -x "$flutter/bin/flutter" ]]; then
+            flutter=$RUNNER_TEMP/flutter
+            git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$flutter"
+          fi
+          echo "$flutter/bin" >> "$GITHUB_PATH"
           # The app names its build folder. On Windows the default is inside the home folder.
           if command -v cygpath >/dev/null; then echo "TMPDIR=$(cygpath -u "$RUNNER_TEMP")" >> "$GITHUB_ENV"; fi
       - if: matrix.target == 'linux'
@@ -238,8 +243,13 @@ jobs:
           xcodebuild -version
       - name: Install Flutter ${{ needs.source.outputs.flutter }}
         run: |
-          git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          # The image of a Mac of the owner's may hold this version already.
+          flutter=$HOME/flutter-${{ needs.source.outputs.flutter }}
+          if [[ ! -x "$flutter/bin/flutter" ]]; then
+            flutter=$RUNNER_TEMP/flutter
+            git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$flutter"
+          fi
+          echo "$flutter/bin" >> "$GITHUB_PATH"
           rustup target add aarch64-apple-ios
       - name: Signing identities and profiles
         env:
