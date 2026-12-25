@@ -132,6 +132,8 @@ Linux나 Windows 앱을 내지 않으려면 `--without linux`처럼 적습니다
 3. 허브 서명이 끝나면 바로, 이미 공개된 허브가 초안에 들어갈 새 허브로 바뀌는지 Linux, Windows, macOS에서 봅니다.
 4. iPhone 앱까지 모두 성공하면 **approve** 작업이 environment `publish`의 승인을 기다립니다. 승인은 이 한 번뿐입니다. 승인하면 **publish** 작업이 iPhone 앱을 Apple의 API로 TestFlight에 올리고 Apple의 확인이 끝날 때까지 기다린 뒤, 초안을 최신 릴리스로 공개합니다. 이 작업은 Linux에서 돌고, 앞의 Mac 작업이 서명을 확인해 초안에 넣은 파일과 똑같을 때만 공개합니다.
 
+Android 앱의 Rust 코어는 앱을 빌드하는 동안 다른 컴퓨터 두 대가 ABI마다 하나씩 만들고(**core** 작업), 앱 빌드가 받아 넣습니다.
+
 서명 열쇠와 인증서는 environment `release`의 비밀 값에만 있습니다. 이 environment는 `v*` 태그와 `main`에서만 쓸 수 있어 PR과 포크는 읽지 못합니다. 손으로 시작할 때는 `main`에서 태그를 고르고, `publish`를 끄면 초안까지만 갑니다. 릴리스 안내는 `docs/release-notes/v1.2.0.md`가 있으면 그 내용을 씁니다.
 
 | 비밀 값 | 내용 |

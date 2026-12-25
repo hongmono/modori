@@ -146,11 +146,49 @@ jobs:
           fi
           "$python" -B "$official/scripts/test-install.py" "$official/dist/$slug"
 
+  # Half of the Android build is its Rust core. It is made here while the app is built, and
+  # "app android" picks it up when it gets that far. That job cannot name this one in `needs`:
+  # it would then start only after it.
+  android-core:
+    needs: source
+    name: core ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: x86_64, target: x86_64-linux-android }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.tag }}
+          persist-credentials: false
+      - name: Android NDK and Rust target
+        run: |
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null &
+          rustup target add ${{ matrix.target }}
+          cargo install cargo-ndk --version 4.1.2 --locked
+          wait $!
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build
+        run: bash scripts/build-public.sh android-core ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.abi }}
+          path: dist/android-core/${{ matrix.abi }}/libmodori_core.so
+          if-no-files-found: error
+          retention-days: 7
+
   app:
     needs: source
     name: app ${{ matrix.target }}
     runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -196,12 +234,20 @@ jobs:
           distribution: temurin
           java-version: '17'
       - if: matrix.target == 'android'
-        name: Android NDK and Rust targets
+        name: Android NDK
         run: |
           { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          rustup target add aarch64-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
+      - if: matrix.target == 'android'
+        name: Fetch the Rust core when it is ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          core=$RUNNER_TEMP/android-core
+          mkdir "$core"
+          echo "MODORI_ANDROID_CORE=$core" >> "$GITHUB_ENV"
+          # Goes on in the background during the build.
+          nohup bash scripts/release/fetch-android-core.sh "$core" arm64-v8a x86_64 > "$RUNNER_TEMP/android-core.log" 2>&1 &
       - if: matrix.target == 'macos'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build

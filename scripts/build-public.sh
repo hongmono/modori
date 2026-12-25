@@ -2,13 +2,14 @@
 # Build one official public package from committed source. Nothing is uploaded or published.
 # usage: scripts/build-public.sh android|macos|linux|windows
 #        scripts/build-public.sh hub RUST_TARGET    one hub binary
+#        scripts/build-public.sh android-core ABI   the Rust core of the Android app: arm64-v8a or x86_64
 #        scripts/build-public.sh source EMPTY_DIR   only the source these are built from
 set -euo pipefail
-usage() { sed -n '3,5s/^# *//p' "$0" >&2; exit 1; }
+usage() { sed -n '3,6s/^# *//p' "$0" >&2; exit 1; }
 target=${1:-}
 case "$target" in
   android|macos|linux|windows) [[ $# = 1 ]] || usage ;;
-  hub|source) [[ $# = 2 ]] || usage ;;
+  hub|source|android-core) [[ $# = 2 ]] || usage ;;
   *) usage ;;
 esac
 python=$(command -v python3 || command -v python)
@@ -80,6 +81,16 @@ if [[ "$target" = hub ]]; then
   check "$built"
   cp "$built" "$root/dist/$name"
   echo "Hub $MODORI_RELEASE_VERSION: dist/$name"
+  exit
+fi
+if [[ "$target" = android-core ]]; then
+  # The same command as app/android/app/build.gradle.kts, which takes the result from MODORI_ANDROID_CORE.
+  case "$2" in arm64-v8a|x86_64) ;; *) echo "Unknown Android ABI: $2" >&2; exit 1 ;; esac
+  cd "$tmp"
+  cargo ndk -P 24 -o "$tmp/core" -t "$2" build --locked -p modori-core --release
+  mkdir -p "$root/dist/android-core/$2"
+  cp "$tmp/core/$2/libmodori_core.so" "$root/dist/android-core/$2/"
+  echo "Android core: dist/android-core/$2"
   exit
 fi
 cd "$tmp/app"
