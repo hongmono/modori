@@ -121,11 +121,19 @@ android.buildTypes.configureEach {
         val flags = listOfNotNull(System.getenv("RUSTFLAGS"), "--remap-path-prefix=${System.getProperty("user.home")}=/home/build").joinToString(" ")
         inputs.property("rustFlags", flags)
         environment("RUSTFLAGS", flags)
-        val args = mutableListOf("cargo", "ndk", "-P", "24", "-o", directory.get().asFile.absolutePath)
-        coreAbis.forEach { args.addAll(listOf("-t", it)) }
-        args.addAll(listOf("build", "--locked", "-p", "modori-core"))
-        if (variant != "debug") args.add("--release")
-        commandLine(args)
+        // The official build makes the core on other computers at the same time (scripts/build-public.sh
+        // android-core) and names the folder it arrives in. It may arrive after this task starts.
+        val prebuilt = System.getenv("MODORI_ANDROID_CORE").orEmpty()
+        inputs.property("prebuilt", prebuilt)
+        if (prebuilt.isNotEmpty() && variant == "release") {
+            commandLine(listOf("bash", "scripts/release/take-android-core.sh", prebuilt, directory.get().asFile.absolutePath) + coreAbis)
+        } else {
+            val args = mutableListOf("cargo", "ndk", "-P", "24", "-o", directory.get().asFile.absolutePath)
+            coreAbis.forEach { args.addAll(listOf("-t", it)) }
+            args.addAll(listOf("build", "--locked", "-p", "modori-core"))
+            if (variant != "debug") args.add("--release")
+            commandLine(args)
+        }
         doFirst { directory.get().asFile.deleteRecursively() }
     }
     tasks.matching { it.name == "merge${variant.replaceFirstChar { it.uppercaseChar() }}JniLibFolders" }
