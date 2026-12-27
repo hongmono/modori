@@ -608,7 +608,8 @@ impl Store {
         let mut uploads = content::Uploads::new(
             self,
             files,
-            if engine && cmd == "send" && !self.c.transcript(room) {
+            // Spoken words are never shown as an HTML page.
+            if engine && cmd == "send" && !self.c.transcript(room) && b.get("call").is_none() {
                 s(&b["text"])
             } else {
                 ""
@@ -640,6 +641,9 @@ impl Store {
             || engine
                 && matches!(cmd, "ask" | "login" | "form" | "send")
                 && self.reaches_phone(room, cmd != "send" || flag(&result["question"]))?
+                && b.get("call")
+                    .filter(|_| cmd == "send")
+                    .map_or(Ok(true), |r| self.call_rings(r))?
         {
             let signal = if read {
                 push::Signal::Reads
@@ -745,7 +749,15 @@ impl Store {
             }
             _ => {
                 m["text"] = json!(text(&b["text"])?);
-                if let Some(a) = b.get("author") {
+                if let Some(record) = b.get("call") {
+                    check(engine && cmd == "send" && room == "chat", 403)?;
+                    check(b.get("blocks").is_none() && u.meta.is_empty(), 400)?;
+                    m["call"] = call::record(record)?;
+                    // The agent of a call writes down the owner's words too.
+                    let author = b.get("author").map_or("engine", s);
+                    check(matches!(author, "owner" | "engine"), 403)?;
+                    m["author"] = json!(author);
+                } else if let Some(a) = b.get("author") {
                     check(
                         engine
                             && self.c.transcript(room)
@@ -807,12 +819,19 @@ impl Store {
             params![seq, uid(), room],
         )?;
         if engine {
-            self.stop(room, None)?;
+            let mut event =
+                json!({"channelId":room,"messageId":id,"messageSeq":seq,"question":question});
+            if m["call"].is_null() {
+                self.stop(room, None)?;
+            } else {
+                // Not an answer to what the owner wrote in the chat: that is still being worked on.
+                event["call"] = m["call"].clone();
+                if !self.call_rings(&m["call"])? {
+                    event["quiet"] = json!(true);
+                }
+            }
             if self.reaches_phone(room, question)? {
-                self.emit(
-                    "phone",
-                    json!({"channelId":room,"messageId":id,"messageSeq":seq,"question":question}),
-                )?
+                self.emit("phone", event)?
             }
         } else {
             merge(

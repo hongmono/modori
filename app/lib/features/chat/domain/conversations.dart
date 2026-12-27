@@ -103,10 +103,30 @@ abstract class ChatMessage with _$ChatMessage {
     @JsonKey(name: 'attachments') required List<Json> files,
     @Default([]) List<Json> blocks,
     @Default([]) List<Json> htmlCards,
+
+    /// Set on what was said in a voice call, and on the lines that begin and end one.
+    @JsonKey(name: 'call') CallMark? spoken,
   }) = _ChatMessage;
   factory ChatMessage.fromJson(Map<String, dynamic> json) => _$ChatMessageFromJson(json);
   bool get mine => author == 'owner';
   String get preview => text.isNotEmpty ? text : fileLabels(files).firstOrNull ?? '첨부 파일';
+}
+
+enum CallKind { turn, start, end }
+
+@Freezed(toJson: false)
+abstract class CallMark with _$CallMark {
+  const factory CallMark({
+    required String id,
+    @JsonKey(unknownEnumValue: CallKind.turn) required CallKind kind,
+
+    /// How long the call was. Only on its end.
+    int? seconds,
+
+    /// The owner spoke on before the answer was over.
+    @Default(false) bool interrupted,
+  }) = _CallMark;
+  factory CallMark.fromJson(Map<String, dynamic> json) => _$CallMarkFromJson(json);
 }
 
 typedef MessagePage = ({List<ChatMessage> messages, int? more});

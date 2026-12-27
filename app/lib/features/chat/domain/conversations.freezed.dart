@@ -881,7 +881,8 @@ mixin _$ChatMessage {
 
  int get seq; String get id;@JsonKey(name: 'channelId') String get room; String get text; String get author;@JsonKey(name: 'timestamp') DateTime get at;@JsonKey(name: 'deliveredAt', fromJson: _delivered) bool get delivered; bool get edited; bool get closed; Json? get question; Json? get login;/// The A2UI surface the hub built for this message. It is the only one in a
 /// conversation that takes input. Null on older hubs.
- Json? get input; String? get answer; String? get replyTo; String? get replyPreview; List<String> get ownerReactions; List<String> get reactions;@JsonKey(name: 'attachments') List<Json> get files; List<Json> get blocks; List<Json> get htmlCards;
+ Json? get input; String? get answer; String? get replyTo; String? get replyPreview; List<String> get ownerReactions; List<String> get reactions;@JsonKey(name: 'attachments') List<Json> get files; List<Json> get blocks; List<Json> get htmlCards;/// Set on what was said in a voice call, and on the lines that begin and end one.
+@JsonKey(name: 'call') CallMark? get spoken;
 /// Create a copy of ChatMessage
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -893,20 +894,20 @@ $ChatMessageCopyWith<ChatMessage> get copyWith => _$ChatMessageCopyWithImpl<Chat
 @override
 bool operator ==(Object other) {
   final _this = this as ChatMessage;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ChatMessage&&(identical(other.seq, _this.seq) || other.seq == _this.seq)&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.room, _this.room) || other.room == _this.room)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.at, _this.at) || other.at == _this.at)&&(identical(other.delivered, _this.delivered) || other.delivered == _this.delivered)&&(identical(other.edited, _this.edited) || other.edited == _this.edited)&&(identical(other.closed, _this.closed) || other.closed == _this.closed)&&const DeepCollectionEquality().equals(other.question, _this.question)&&const DeepCollectionEquality().equals(other.login, _this.login)&&const DeepCollectionEquality().equals(other.input, _this.input)&&(identical(other.answer, _this.answer) || other.answer == _this.answer)&&(identical(other.replyTo, _this.replyTo) || other.replyTo == _this.replyTo)&&(identical(other.replyPreview, _this.replyPreview) || other.replyPreview == _this.replyPreview)&&const DeepCollectionEquality().equals(other.ownerReactions, _this.ownerReactions)&&const DeepCollectionEquality().equals(other.reactions, _this.reactions)&&const DeepCollectionEquality().equals(other.files, _this.files)&&const DeepCollectionEquality().equals(other.blocks, _this.blocks)&&const DeepCollectionEquality().equals(other.htmlCards, _this.htmlCards));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ChatMessage&&(identical(other.seq, _this.seq) || other.seq == _this.seq)&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.room, _this.room) || other.room == _this.room)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.author, _this.author) || other.author == _this.author)&&(identical(other.at, _this.at) || other.at == _this.at)&&(identical(other.delivered, _this.delivered) || other.delivered == _this.delivered)&&(identical(other.edited, _this.edited) || other.edited == _this.edited)&&(identical(other.closed, _this.closed) || other.closed == _this.closed)&&const DeepCollectionEquality().equals(other.question, _this.question)&&const DeepCollectionEquality().equals(other.login, _this.login)&&const DeepCollectionEquality().equals(other.input, _this.input)&&(identical(other.answer, _this.answer) || other.answer == _this.answer)&&(identical(other.replyTo, _this.replyTo) || other.replyTo == _this.replyTo)&&(identical(other.replyPreview, _this.replyPreview) || other.replyPreview == _this.replyPreview)&&const DeepCollectionEquality().equals(other.ownerReactions, _this.ownerReactions)&&const DeepCollectionEquality().equals(other.reactions, _this.reactions)&&const DeepCollectionEquality().equals(other.files, _this.files)&&const DeepCollectionEquality().equals(other.blocks, _this.blocks)&&const DeepCollectionEquality().equals(other.htmlCards, _this.htmlCards)&&(identical(other.spoken, _this.spoken) || other.spoken == _this.spoken));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as ChatMessage;
-  return Object.hashAll([runtimeType,_this.seq,_this.id,_this.room,_this.text,_this.author,_this.at,_this.delivered,_this.edited,_this.closed,const DeepCollectionEquality().hash(_this.question),const DeepCollectionEquality().hash(_this.login),const DeepCollectionEquality().hash(_this.input),_this.answer,_this.replyTo,_this.replyPreview,const DeepCollectionEquality().hash(_this.ownerReactions),const DeepCollectionEquality().hash(_this.reactions),const DeepCollectionEquality().hash(_this.files),const DeepCollectionEquality().hash(_this.blocks),const DeepCollectionEquality().hash(_this.htmlCards)]);
+  return Object.hashAll([runtimeType,_this.seq,_this.id,_this.room,_this.text,_this.author,_this.at,_this.delivered,_this.edited,_this.closed,const DeepCollectionEquality().hash(_this.question),const DeepCollectionEquality().hash(_this.login),const DeepCollectionEquality().hash(_this.input),_this.answer,_this.replyTo,_this.replyPreview,const DeepCollectionEquality().hash(_this.ownerReactions),const DeepCollectionEquality().hash(_this.reactions),const DeepCollectionEquality().hash(_this.files),const DeepCollectionEquality().hash(_this.blocks),const DeepCollectionEquality().hash(_this.htmlCards),_this.spoken]);
 }
 
 @override
 String toString() {
   final _this = this as ChatMessage;
-  return 'ChatMessage(seq: ${_this.seq}, id: ${_this.id}, room: ${_this.room}, text: ${_this.text}, author: ${_this.author}, at: ${_this.at}, delivered: ${_this.delivered}, edited: ${_this.edited}, closed: ${_this.closed}, question: ${_this.question}, login: ${_this.login}, input: ${_this.input}, answer: ${_this.answer}, replyTo: ${_this.replyTo}, replyPreview: ${_this.replyPreview}, ownerReactions: ${_this.ownerReactions}, reactions: ${_this.reactions}, files: ${_this.files}, blocks: ${_this.blocks}, htmlCards: ${_this.htmlCards})';
+  return 'ChatMessage(seq: ${_this.seq}, id: ${_this.id}, room: ${_this.room}, text: ${_this.text}, author: ${_this.author}, at: ${_this.at}, delivered: ${_this.delivered}, edited: ${_this.edited}, closed: ${_this.closed}, question: ${_this.question}, login: ${_this.login}, input: ${_this.input}, answer: ${_this.answer}, replyTo: ${_this.replyTo}, replyPreview: ${_this.replyPreview}, ownerReactions: ${_this.ownerReactions}, reactions: ${_this.reactions}, files: ${_this.files}, blocks: ${_this.blocks}, htmlCards: ${_this.htmlCards}, spoken: ${_this.spoken})';
 }
 
 
@@ -917,11 +918,11 @@ abstract mixin class $ChatMessageCopyWith<$Res>  {
   factory $ChatMessageCopyWith(ChatMessage value, $Res Function(ChatMessage) _then) = _$ChatMessageCopyWithImpl;
 @useResult
 $Res call({
- int seq, String id,@JsonKey(name: 'channelId') String room, String text, String author,@JsonKey(name: 'timestamp') DateTime at,@JsonKey(name: 'deliveredAt', fromJson: _delivered) bool delivered, bool edited, bool closed, Json? question, Json? login, Json? input, String? answer, String? replyTo, String? replyPreview, List<String> ownerReactions, List<String> reactions,@JsonKey(name: 'attachments') List<Json> files, List<Json> blocks, List<Json> htmlCards
+ int seq, String id,@JsonKey(name: 'channelId') String room, String text, String author,@JsonKey(name: 'timestamp') DateTime at,@JsonKey(name: 'deliveredAt', fromJson: _delivered) bool delivered, bool edited, bool closed, Json? question, Json? login, Json? input, String? answer, String? replyTo, String? replyPreview, List<String> ownerReactions, List<String> reactions,@JsonKey(name: 'attachments') List<Json> files, List<Json> blocks, List<Json> htmlCards,@JsonKey(name: 'call') CallMark? spoken
 });
 
 
-
+$CallMarkCopyWith<$Res>? get spoken;
 
 }
 /// @nodoc
@@ -934,7 +935,7 @@ class _$ChatMessageCopyWithImpl<$Res>
 
 /// Create a copy of ChatMessage
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? seq = null,Object? id = null,Object? room = null,Object? text = null,Object? author = null,Object? at = null,Object? delivered = null,Object? edited = null,Object? closed = null,Object? question = freezed,Object? login = freezed,Object? input = freezed,Object? answer = freezed,Object? replyTo = freezed,Object? replyPreview = freezed,Object? ownerReactions = null,Object? reactions = null,Object? files = null,Object? blocks = null,Object? htmlCards = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? seq = null,Object? id = null,Object? room = null,Object? text = null,Object? author = null,Object? at = null,Object? delivered = null,Object? edited = null,Object? closed = null,Object? question = freezed,Object? login = freezed,Object? input = freezed,Object? answer = freezed,Object? replyTo = freezed,Object? replyPreview = freezed,Object? ownerReactions = null,Object? reactions = null,Object? files = null,Object? blocks = null,Object? htmlCards = null,Object? spoken = freezed,}) {
   return _then(ChatMessage(
 seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
 as int,id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
@@ -956,10 +957,23 @@ as List<String>,reactions: null == reactions ? _self.reactions : reactions // ig
 as List<String>,files: null == files ? _self.files : files // ignore: cast_nullable_to_non_nullable
 as List<Json>,blocks: null == blocks ? _self.blocks : blocks // ignore: cast_nullable_to_non_nullable
 as List<Json>,htmlCards: null == htmlCards ? _self.htmlCards : htmlCards // ignore: cast_nullable_to_non_nullable
-as List<Json>,
+as List<Json>,spoken: freezed == spoken ? _self.spoken : spoken // ignore: cast_nullable_to_non_nullable
+as CallMark?,
   ));
 }
+/// Create a copy of ChatMessage
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$CallMarkCopyWith<$Res>? get spoken {
+    if (_self.spoken == null) {
+    return null;
+  }
 
+  return $CallMarkCopyWith<$Res>(_self.spoken!, (value) {
+    return _then(_self.copyWith(spoken: value));
+  });
+}
 }
 
 
@@ -1041,10 +1055,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards, @JsonKey(name: 'call')  CallMark? spoken)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ChatMessage() when $default != null:
-return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards);case _:
+return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards,_that.spoken);case _:
   return orElse();
 
 }
@@ -1062,10 +1076,10 @@ return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards, @JsonKey(name: 'call')  CallMark? spoken)  $default,) {final _that = this;
 switch (_that) {
 case _ChatMessage():
-return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards);case _:
+return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards,_that.spoken);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1082,10 +1096,10 @@ return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int seq,  String id, @JsonKey(name: 'channelId')  String room,  String text,  String author, @JsonKey(name: 'timestamp')  DateTime at, @JsonKey(name: 'deliveredAt', fromJson: _delivered)  bool delivered,  bool edited,  bool closed,  Json? question,  Json? login,  Json? input,  String? answer,  String? replyTo,  String? replyPreview,  List<String> ownerReactions,  List<String> reactions, @JsonKey(name: 'attachments')  List<Json> files,  List<Json> blocks,  List<Json> htmlCards, @JsonKey(name: 'call')  CallMark? spoken)?  $default,) {final _that = this;
 switch (_that) {
 case _ChatMessage() when $default != null:
-return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards);case _:
+return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_that.delivered,_that.edited,_that.closed,_that.question,_that.login,_that.input,_that.answer,_that.replyTo,_that.replyPreview,_that.ownerReactions,_that.reactions,_that.files,_that.blocks,_that.htmlCards,_that.spoken);case _:
   return null;
 
 }
@@ -1097,7 +1111,7 @@ return $default(_that.seq,_that.id,_that.room,_that.text,_that.author,_that.at,_
 @JsonSerializable(createToJson: false)
 
 class _ChatMessage extends ChatMessage {
-  const _ChatMessage({required this.seq, required this.id, @JsonKey(name: 'channelId') required this.room, required this.text, required this.author, @JsonKey(name: 'timestamp') required this.at, @JsonKey(name: 'deliveredAt', fromJson: _delivered) required this.delivered, this.edited = false, this.closed = false, required  Json? question, required  Json? login, required  Json? input, required this.answer, required this.replyTo, required this.replyPreview,  List<String> ownerReactions = const [], required  List<String> reactions, @JsonKey(name: 'attachments') required  List<Json> files,  List<Json> blocks = const [],  List<Json> htmlCards = const []}): _question = question,_login = login,_input = input,_ownerReactions = ownerReactions,_reactions = reactions,_files = files,_blocks = blocks,_htmlCards = htmlCards,super._();
+  const _ChatMessage({required this.seq, required this.id, @JsonKey(name: 'channelId') required this.room, required this.text, required this.author, @JsonKey(name: 'timestamp') required this.at, @JsonKey(name: 'deliveredAt', fromJson: _delivered) required this.delivered, this.edited = false, this.closed = false, required  Json? question, required  Json? login, required  Json? input, required this.answer, required this.replyTo, required this.replyPreview,  List<String> ownerReactions = const [], required  List<String> reactions, @JsonKey(name: 'attachments') required  List<Json> files,  List<Json> blocks = const [],  List<Json> htmlCards = const [], @JsonKey(name: 'call') this.spoken}): _question = question,_login = login,_input = input,_ownerReactions = ownerReactions,_reactions = reactions,_files = files,_blocks = blocks,_htmlCards = htmlCards,super._();
   factory _ChatMessage.fromJson(Map<String, dynamic> json) => _$ChatMessageFromJson(json);
 
 @override final  int seq;
@@ -1178,6 +1192,8 @@ class _ChatMessage extends ChatMessage {
   return EqualUnmodifiableListView(_htmlCards);
 }
 
+/// Set on what was said in a voice call, and on the lines that begin and end one.
+@override@JsonKey(name: 'call') final  CallMark? spoken;
 
 /// Create a copy of ChatMessage
 /// with the given fields replaced by the non-null parameter values.
@@ -1189,18 +1205,18 @@ _$ChatMessageCopyWith<_ChatMessage> get copyWith => __$ChatMessageCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ChatMessage&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.id, id) || other.id == id)&&(identical(other.room, room) || other.room == room)&&(identical(other.text, text) || other.text == text)&&(identical(other.author, author) || other.author == author)&&(identical(other.at, at) || other.at == at)&&(identical(other.delivered, delivered) || other.delivered == delivered)&&(identical(other.edited, edited) || other.edited == edited)&&(identical(other.closed, closed) || other.closed == closed)&&const DeepCollectionEquality().equals(other.question, _question)&&const DeepCollectionEquality().equals(other.login, _login)&&const DeepCollectionEquality().equals(other.input, _input)&&(identical(other.answer, answer) || other.answer == answer)&&(identical(other.replyTo, replyTo) || other.replyTo == replyTo)&&(identical(other.replyPreview, replyPreview) || other.replyPreview == replyPreview)&&const DeepCollectionEquality().equals(other.ownerReactions, _ownerReactions)&&const DeepCollectionEquality().equals(other.reactions, _reactions)&&const DeepCollectionEquality().equals(other.files, _files)&&const DeepCollectionEquality().equals(other.blocks, _blocks)&&const DeepCollectionEquality().equals(other.htmlCards, _htmlCards));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ChatMessage&&(identical(other.seq, seq) || other.seq == seq)&&(identical(other.id, id) || other.id == id)&&(identical(other.room, room) || other.room == room)&&(identical(other.text, text) || other.text == text)&&(identical(other.author, author) || other.author == author)&&(identical(other.at, at) || other.at == at)&&(identical(other.delivered, delivered) || other.delivered == delivered)&&(identical(other.edited, edited) || other.edited == edited)&&(identical(other.closed, closed) || other.closed == closed)&&const DeepCollectionEquality().equals(other.question, _question)&&const DeepCollectionEquality().equals(other.login, _login)&&const DeepCollectionEquality().equals(other.input, _input)&&(identical(other.answer, answer) || other.answer == answer)&&(identical(other.replyTo, replyTo) || other.replyTo == replyTo)&&(identical(other.replyPreview, replyPreview) || other.replyPreview == replyPreview)&&const DeepCollectionEquality().equals(other.ownerReactions, _ownerReactions)&&const DeepCollectionEquality().equals(other.reactions, _reactions)&&const DeepCollectionEquality().equals(other.files, _files)&&const DeepCollectionEquality().equals(other.blocks, _blocks)&&const DeepCollectionEquality().equals(other.htmlCards, _htmlCards)&&(identical(other.spoken, spoken) || other.spoken == spoken));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,seq,id,room,text,author,at,delivered,edited,closed,const DeepCollectionEquality().hash(_question),const DeepCollectionEquality().hash(_login),const DeepCollectionEquality().hash(_input),answer,replyTo,replyPreview,const DeepCollectionEquality().hash(_ownerReactions),const DeepCollectionEquality().hash(_reactions),const DeepCollectionEquality().hash(_files),const DeepCollectionEquality().hash(_blocks),const DeepCollectionEquality().hash(_htmlCards)]);
+    return Object.hashAll([runtimeType,seq,id,room,text,author,at,delivered,edited,closed,const DeepCollectionEquality().hash(_question),const DeepCollectionEquality().hash(_login),const DeepCollectionEquality().hash(_input),answer,replyTo,replyPreview,const DeepCollectionEquality().hash(_ownerReactions),const DeepCollectionEquality().hash(_reactions),const DeepCollectionEquality().hash(_files),const DeepCollectionEquality().hash(_blocks),const DeepCollectionEquality().hash(_htmlCards),spoken]);
 }
 
 @override
 String toString() {
-    return 'ChatMessage(seq: $seq, id: $id, room: $room, text: $text, author: $author, at: $at, delivered: $delivered, edited: $edited, closed: $closed, question: $question, login: $login, input: $input, answer: $answer, replyTo: $replyTo, replyPreview: $replyPreview, ownerReactions: $ownerReactions, reactions: $reactions, files: $files, blocks: $blocks, htmlCards: $htmlCards)';
+    return 'ChatMessage(seq: $seq, id: $id, room: $room, text: $text, author: $author, at: $at, delivered: $delivered, edited: $edited, closed: $closed, question: $question, login: $login, input: $input, answer: $answer, replyTo: $replyTo, replyPreview: $replyPreview, ownerReactions: $ownerReactions, reactions: $reactions, files: $files, blocks: $blocks, htmlCards: $htmlCards, spoken: $spoken)';
 }
 
 
@@ -1211,11 +1227,11 @@ abstract mixin class _$ChatMessageCopyWith<$Res> implements $ChatMessageCopyWith
   factory _$ChatMessageCopyWith(_ChatMessage value, $Res Function(_ChatMessage) _then) = __$ChatMessageCopyWithImpl;
 @override @useResult
 $Res call({
- int seq, String id,@JsonKey(name: 'channelId') String room, String text, String author,@JsonKey(name: 'timestamp') DateTime at,@JsonKey(name: 'deliveredAt', fromJson: _delivered) bool delivered, bool edited, bool closed, Json? question, Json? login, Json? input, String? answer, String? replyTo, String? replyPreview, List<String> ownerReactions, List<String> reactions,@JsonKey(name: 'attachments') List<Json> files, List<Json> blocks, List<Json> htmlCards
+ int seq, String id,@JsonKey(name: 'channelId') String room, String text, String author,@JsonKey(name: 'timestamp') DateTime at,@JsonKey(name: 'deliveredAt', fromJson: _delivered) bool delivered, bool edited, bool closed, Json? question, Json? login, Json? input, String? answer, String? replyTo, String? replyPreview, List<String> ownerReactions, List<String> reactions,@JsonKey(name: 'attachments') List<Json> files, List<Json> blocks, List<Json> htmlCards,@JsonKey(name: 'call') CallMark? spoken
 });
 
 
-
+@override $CallMarkCopyWith<$Res>? get spoken;
 
 }
 /// @nodoc
@@ -1228,7 +1244,7 @@ class __$ChatMessageCopyWithImpl<$Res>
 
 /// Create a copy of ChatMessage
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? seq = null,Object? id = null,Object? room = null,Object? text = null,Object? author = null,Object? at = null,Object? delivered = null,Object? edited = null,Object? closed = null,Object? question = freezed,Object? login = freezed,Object? input = freezed,Object? answer = freezed,Object? replyTo = freezed,Object? replyPreview = freezed,Object? ownerReactions = null,Object? reactions = null,Object? files = null,Object? blocks = null,Object? htmlCards = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? seq = null,Object? id = null,Object? room = null,Object? text = null,Object? author = null,Object? at = null,Object? delivered = null,Object? edited = null,Object? closed = null,Object? question = freezed,Object? login = freezed,Object? input = freezed,Object? answer = freezed,Object? replyTo = freezed,Object? replyPreview = freezed,Object? ownerReactions = null,Object? reactions = null,Object? files = null,Object? blocks = null,Object? htmlCards = null,Object? spoken = freezed,}) {
   return _then(_ChatMessage(
 seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
 as int,id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
@@ -1250,7 +1266,298 @@ as List<String>,reactions: null == reactions ? _self._reactions : reactions // i
 as List<String>,files: null == files ? _self._files : files // ignore: cast_nullable_to_non_nullable
 as List<Json>,blocks: null == blocks ? _self._blocks : blocks // ignore: cast_nullable_to_non_nullable
 as List<Json>,htmlCards: null == htmlCards ? _self._htmlCards : htmlCards // ignore: cast_nullable_to_non_nullable
-as List<Json>,
+as List<Json>,spoken: freezed == spoken ? _self.spoken : spoken // ignore: cast_nullable_to_non_nullable
+as CallMark?,
+  ));
+}
+
+/// Create a copy of ChatMessage
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$CallMarkCopyWith<$Res>? get spoken {
+    if (_self.spoken == null) {
+    return null;
+  }
+
+  return $CallMarkCopyWith<$Res>(_self.spoken!, (value) {
+    return _then(_self.copyWith(spoken: value));
+  });
+}
+}
+
+
+/// @nodoc
+mixin _$CallMark {
+
+ String get id;@JsonKey(unknownEnumValue: CallKind.turn) CallKind get kind;/// How long the call was. Only on its end.
+ int? get seconds;/// The owner spoke on before the answer was over.
+ bool get interrupted;
+/// Create a copy of CallMark
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CallMarkCopyWith<CallMark> get copyWith => _$CallMarkCopyWithImpl<CallMark>(this as CallMark, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as CallMark;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is CallMark&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.seconds, _this.seconds) || other.seconds == _this.seconds)&&(identical(other.interrupted, _this.interrupted) || other.interrupted == _this.interrupted));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode {
+  final _this = this as CallMark;
+  return Object.hash(runtimeType,_this.id,_this.kind,_this.seconds,_this.interrupted);
+}
+
+@override
+String toString() {
+  final _this = this as CallMark;
+  return 'CallMark(id: ${_this.id}, kind: ${_this.kind}, seconds: ${_this.seconds}, interrupted: ${_this.interrupted})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CallMarkCopyWith<$Res>  {
+  factory $CallMarkCopyWith(CallMark value, $Res Function(CallMark) _then) = _$CallMarkCopyWithImpl;
+@useResult
+$Res call({
+ String id,@JsonKey(unknownEnumValue: CallKind.turn) CallKind kind, int? seconds, bool interrupted
+});
+
+
+
+
+}
+/// @nodoc
+class _$CallMarkCopyWithImpl<$Res>
+    implements $CallMarkCopyWith<$Res> {
+  _$CallMarkCopyWithImpl(this._self, this._then);
+
+  final CallMark _self;
+  final $Res Function(CallMark) _then;
+
+/// Create a copy of CallMark
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? kind = null,Object? seconds = freezed,Object? interrupted = null,}) {
+  return _then(CallMark(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,kind: null == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
+as CallKind,seconds: freezed == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
+as int?,interrupted: null == interrupted ? _self.interrupted : interrupted // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [CallMark].
+extension CallMarkPatterns on CallMark {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _CallMark value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _CallMark() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _CallMark value)  $default,){
+final _that = this;
+switch (_that) {
+case _CallMark():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _CallMark value)?  $default,){
+final _that = this;
+switch (_that) {
+case _CallMark() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id, @JsonKey(unknownEnumValue: CallKind.turn)  CallKind kind,  int? seconds,  bool interrupted)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _CallMark() when $default != null:
+return $default(_that.id,_that.kind,_that.seconds,_that.interrupted);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id, @JsonKey(unknownEnumValue: CallKind.turn)  CallKind kind,  int? seconds,  bool interrupted)  $default,) {final _that = this;
+switch (_that) {
+case _CallMark():
+return $default(_that.id,_that.kind,_that.seconds,_that.interrupted);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id, @JsonKey(unknownEnumValue: CallKind.turn)  CallKind kind,  int? seconds,  bool interrupted)?  $default,) {final _that = this;
+switch (_that) {
+case _CallMark() when $default != null:
+return $default(_that.id,_that.kind,_that.seconds,_that.interrupted);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+@JsonSerializable(createToJson: false)
+
+class _CallMark implements CallMark {
+  const _CallMark({required this.id, @JsonKey(unknownEnumValue: CallKind.turn) required this.kind, this.seconds, this.interrupted = false});
+  factory _CallMark.fromJson(Map<String, dynamic> json) => _$CallMarkFromJson(json);
+
+@override final  String id;
+@override@JsonKey(unknownEnumValue: CallKind.turn) final  CallKind kind;
+/// How long the call was. Only on its end.
+@override final  int? seconds;
+/// The owner spoke on before the answer was over.
+@override@JsonKey() final  bool interrupted;
+
+/// Create a copy of CallMark
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$CallMarkCopyWith<_CallMark> get copyWith => __$CallMarkCopyWithImpl<_CallMark>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _CallMark&&(identical(other.id, id) || other.id == id)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.interrupted, interrupted) || other.interrupted == interrupted));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode {
+    return Object.hash(runtimeType,id,kind,seconds,interrupted);
+}
+
+@override
+String toString() {
+    return 'CallMark(id: $id, kind: $kind, seconds: $seconds, interrupted: $interrupted)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$CallMarkCopyWith<$Res> implements $CallMarkCopyWith<$Res> {
+  factory _$CallMarkCopyWith(_CallMark value, $Res Function(_CallMark) _then) = __$CallMarkCopyWithImpl;
+@override @useResult
+$Res call({
+ String id,@JsonKey(unknownEnumValue: CallKind.turn) CallKind kind, int? seconds, bool interrupted
+});
+
+
+
+
+}
+/// @nodoc
+class __$CallMarkCopyWithImpl<$Res>
+    implements _$CallMarkCopyWith<$Res> {
+  __$CallMarkCopyWithImpl(this._self, this._then);
+
+  final _CallMark _self;
+  final $Res Function(_CallMark) _then;
+
+/// Create a copy of CallMark
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? kind = null,Object? seconds = freezed,Object? interrupted = null,}) {
+  return _then(_CallMark(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,kind: null == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
+as CallKind,seconds: freezed == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
+as int?,interrupted: null == interrupted ? _self.interrupted : interrupted // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

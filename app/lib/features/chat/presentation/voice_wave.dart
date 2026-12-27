@@ -45,8 +45,11 @@ class SoundLevels extends ChangeNotifier {
 /// Bars that rise with the sound and hand it on to the left. In silence they are a still row
 /// of dots. Without motion the row stands still and fills up as far as the sound is loud.
 class VoiceWave extends StatefulWidget {
-  const VoiceWave({super.key, required this.levels});
+  const VoiceWave({super.key, required this.levels, this.color});
   final SoundLevels levels;
+
+  /// Of the sound. By default the ink of text.
+  final Color? color;
 
   @override
   State<VoiceWave> createState() => _VoiceWaveState();
@@ -88,7 +91,7 @@ class _VoiceWaveState extends State<VoiceWave> with SingleTickerProviderStateMix
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
       size: Size.infinite,
-      painter: _Bars(_shown, still: Motion.still(context), loud: context.palette.text, quiet: context.palette.textMuted),
+      painter: _Bars(_shown, still: Motion.still(context), loud: widget.color ?? context.palette.text, quiet: context.palette.textMuted),
     ),
   );
 }

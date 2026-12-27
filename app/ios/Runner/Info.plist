@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>채팅에 첨부할 사진을 촬영할 때 카메라를 사용합니다.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>음성 통화에 마이크를 사용합니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>채팅에 첨부하거나 캐릭터에 사용할 사진을 선택합니다.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

@@ -10,6 +10,9 @@ enum Modori {
     if CommandLine.arguments.contains("--verify-alerts") {
       exit(MacAlerts.runSelfTest() ? 0 : 1)
     }
+    if CommandLine.arguments.contains(SoundDevices.flag) {
+      exit(SoundDevices.open() ? 0 : 1)
+    }
     ProcessInfo.processInfo.processName = productName
     let app = NSApplication.shared
     let delegate = AppDelegate()
@@ -26,6 +29,7 @@ final class AppDelegate: FlutterAppDelegate {
   private var alerts: MacAlerts!
   private var pet: DesktopPet!
   private var microphone: Microphone!
+  private var call: CallAccess!
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     let controller = FlutterViewController()
@@ -54,6 +58,7 @@ final class AppDelegate: FlutterAppDelegate {
     alerts = MacAlerts(messenger, window, status)
     pet = DesktopPet(messenger, window)
     microphone = Microphone(messenger)
+    call = CallAccess(messenger)
     installMenu()
     window.makeKeyAndOrderFront(nil)
   }

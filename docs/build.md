@@ -53,7 +53,7 @@ flutter build windows --release --split-debug-info=build/symbols
 
 `--split-debug-info`는 앱에서 함수 이름표를 떼어 메모리를 줄입니다. 오류 기록을 읽을 때 `flutter symbolize`가 쓰므로 `build/symbols`(macOS는 `app/build/mac-symbols`)를 배포한 앱과 함께 보관하세요.
 
-macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
+macOS는 루트에서 `python3 scripts/build-macos.py`를 실행합니다. 결과는 `app/build/mac-out/`에 있고, 빌드한 맥에서만 바로 열 수 있습니다. 처음에는 통화에 쓰는 WebRTC를 내려받습니다(`flutter_webrtc`가 적어 둔 주소와 SHA-256). `app/build/webrtc/`에 두고 다시 씁니다. 남에게 주려면 Developer ID 서명과 공증이 필요합니다.
 
 iOS는 Xcode와 Apple 개발자 계정이 필요합니다. 처음에는 `PLATFORM_NAME=iphoneos sh scripts/build-ios-core.sh`로 코어를 먼저 빌드합니다(시뮬레이터는 `iphonesimulator`). `app/ios/Runner.xcworkspace`에서 본인 팀을 고르고 빌드합니다.
 

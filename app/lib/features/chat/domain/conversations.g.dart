@@ -74,4 +74,24 @@ _ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(
           ?.map((e) => e as Map<String, dynamic>)
           .toList() ??
       const [],
+  spoken: json['call'] == null
+      ? null
+      : CallMark.fromJson(json['call'] as Map<String, dynamic>),
 );
+
+_CallMark _$CallMarkFromJson(Map<String, dynamic> json) => _CallMark(
+  id: json['id'] as String,
+  kind: $enumDecode(
+    _$CallKindEnumMap,
+    json['kind'],
+    unknownValue: CallKind.turn,
+  ),
+  seconds: (json['seconds'] as num?)?.toInt(),
+  interrupted: json['interrupted'] as bool? ?? false,
+);
+
+const _$CallKindEnumMap = {
+  CallKind.turn: 'turn',
+  CallKind.start: 'start',
+  CallKind.end: 'end',
+};

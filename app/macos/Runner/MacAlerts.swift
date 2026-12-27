@@ -108,7 +108,8 @@ final class MacAlerts: NSObject, UNUserNotificationCenterDelegate {
     guard enabled && !viewing else { return }
     var posted = Set<String>()
     for event in (batch["events"] as? [[String: Any]] ?? []).reversed() {
-      guard let room = event["channelId"] as? String, let seq = event["messageSeq"] as? Int,
+      // Said in a voice call, where the owner heard it.
+      guard event["quiet"] as? Bool != true, let room = event["channelId"] as? String, let seq = event["messageSeq"] as? Int,
             seq > (seen[room] ?? 0), posted.insert(room).inserted else { continue }
       let title = assistantName ?? productName
       let body = (preview ? event["preview"] as? String : nil) ?? "새 메시지가 왔어요."

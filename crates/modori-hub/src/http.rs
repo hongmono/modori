@@ -335,6 +335,11 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         check(post, 405)?;
         return Ok(Json(voice::session(c).await?).into_response());
     }
+    if !engine && path == "/v1/call" {
+        check(app && !c.dev, 403)?;
+        check(post, 405)?;
+        return Ok(Json(call::session(c)?).into_response());
+    }
     if !engine && path == "/v1/alerts" {
         check(get && app && !c.dev, 403)?;
         let since = q.get("since").map(|v| num(s(v))).transpose()?;

@@ -472,6 +472,34 @@ async fn widgets_use_fixed_routes_and_pictures_draw_without_files() {
     assert!(draw_art("<svg".into(), &fonts, 10., 10., 1.).is_err());
 }
 
+#[tokio::test]
+async fn a_call_gets_one_room_and_only_from_a_call_address() {
+    for (url, fits) in [
+        ("wss://call.example", true),
+        ("ws://127.0.0.1:7880", true),
+        ("https://call.example", false),
+    ] {
+        let app = Router::new().route(
+            "/v1/call",
+            post(move |headers: HeaderMap| async move {
+                assert_eq!(headers[modori_protocol::APP_HEADER], "1");
+                Json(json!({"url":url,"token":"a.b.c","room":"call-1"}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ticket = Hub(hub(format!("http://{address}"))).call().await;
+        assert_eq!(ticket.is_ok(), fits, "{url}");
+        if let Ok(ticket) = ticket {
+            assert_eq!(
+                (ticket.token.as_str(), ticket.room.as_str()),
+                ("a.b.c", "call-1")
+            );
+        }
+    }
+}
+
 /// A stand-in for the hub and the speech service that follows the documented messages. It
 /// answers audio with the frames of `script`, one for each piece, and keeps what it was sent.
 #[derive(Clone, Default)]

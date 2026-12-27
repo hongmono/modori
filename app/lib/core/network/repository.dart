@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/generated/api.dart' show Feed, Upload;
 import 'package:modori/core/domain/models.dart';
+import 'package:modori/features/call/data/call_remote.dart';
 import 'package:modori/features/chat/data/chat_remote.dart';
 import 'package:modori/features/chat/data/voice_remote.dart';
 import 'package:modori/features/chat/data/widget_feed.dart';
@@ -80,7 +81,7 @@ abstract interface class OwnerManagement {
 }
 
 class HttpHubRepository
-    with KnowledgeRemote, PlansRemote, LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, VoiceRemote, WidgetsRemote, TodayRemote
+    with KnowledgeRemote, PlansRemote, LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, VoiceRemote, CallRemote, WidgetsRemote, TodayRemote
     implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;
@@ -140,6 +141,7 @@ class HttpHubRepository
       today: caps?['commitments']?['today'],
       settings: caps?['settings']?['revision'],
       voice: caps?['voice'] == true,
+      call: caps?['call'] == true,
     );
   }
 

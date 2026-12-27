@@ -8,6 +8,7 @@ import 'package:modori/core/assistant.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/call/presentation/call_entry.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 import 'package:modori/features/today/presentation/today_view.dart';
@@ -32,6 +33,7 @@ class MacProfileDock extends StatefulWidget {
     this.away = false,
     this.tasks = false,
     required this.onToggle,
+    this.call = false,
     required this.toolbar,
     required this.child,
   });
@@ -46,6 +48,9 @@ class MacProfileDock extends StatefulWidget {
   /// The panel lists handed-over work, so its button says when some waits or runs.
   final bool tasks;
   final VoidCallback onToggle;
+
+  /// The assistant can be called from here.
+  final bool call;
 
   /// Builds the toolbar from the space to leave for the toggle.
   final Widget Function(double reserve) toolbar;
@@ -117,7 +122,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
                 width: math.max(width - profilePanelWidth * t, math.min(width, 760)),
                 child: Column(
                   children: [
-                    widget.toolbar(widget.available ? 40 * (1 - t) : 0),
+                    widget.toolbar(((widget.available ? 40 : 0) + (widget.call ? 40 : 0)) * (widget.available ? 1 - t : 1)),
                     Expanded(key: const ValueKey('mac-workspace'), child: child!),
                   ],
                 ),
@@ -143,6 +148,14 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
                   child: !widget.away && (widget.home || widget.open) ? AssistantFace(size: at.width) : null,
                 ),
               ),
+              if (widget.call)
+                Positioned(
+                  right: widget.available ? 50 : 10,
+                  top: 0,
+                  width: 40,
+                  height: 40,
+                  child: const MacFloatButtons(child: Center(child: CallButton())),
+                ),
               if (widget.available)
                 Positioned(
                   right: 10,

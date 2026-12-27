@@ -67,6 +67,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         microphone?.close()
+        calls?.close()
         ime?.dispose()
         ime = null
         super.onDestroy()
@@ -85,6 +86,7 @@ class MainActivity : FlutterActivity() {
 
     private var composer: ComposerBridge? = null
     private var microphone: Microphone? = null
+    private var calls: Calls? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (composer?.onResult(requestCode, resultCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
@@ -111,6 +113,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("call", false)) return calls?.tell("open") ?: Unit
         if (shares.offer(intent)) return
         intent.getStringExtra("room")?.let {
             alerts.invokeMethod("openRoom", it)
@@ -121,6 +124,7 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         microphone?.onPermission(requestCode, grantResults)
+        calls?.onPermission(requestCode)
         if (requestCode == 17861) {
             val ok = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
             HubAlerts.enable(this, ok)
@@ -135,6 +139,7 @@ class MainActivity : FlutterActivity() {
         shares.offer(intent, restored)
         composer = ComposerBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         microphone = Microphone(this, flutterEngine.dartExecutor.binaryMessenger)
+        calls = Calls(this, flutterEngine.dartExecutor.binaryMessenger)
         Haptics(this, flutterEngine.dartExecutor.binaryMessenger)
         // A receiving app can open the URI after the chooser closes.
         Thread {

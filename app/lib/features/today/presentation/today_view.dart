@@ -22,6 +22,15 @@ class AssistantNow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final status = ref.watch(chatProvider.select((c) => c.directory.rooms.where((r) => r.id == 'chat').firstOrNull?.status));
+    final call = ref.read(appProvider).call;
+    return ListenableBuilder(
+      listenable: call,
+      builder: (context, _) => _line(context, call.active ? '통화 중' : status, call.active ? p.done : p.progress),
+    );
+  }
+
+  Widget _line(BuildContext context, String? status, Color color) {
+    final p = context.palette;
     return Semantics(
       container: true,
       label: '지금 하는 일: ${status ?? '없음'}',
@@ -33,7 +42,7 @@ class AssistantNow extends ConsumerWidget {
           Container(
             width: 8,
             height: 8,
-            decoration: BoxDecoration(color: status == null ? p.line : p.progress, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: status == null ? p.line : color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 8),
           Flexible(

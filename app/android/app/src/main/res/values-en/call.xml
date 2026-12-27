@@ -1,0 +1,4 @@
+<resources>
+    <string name="call_channel">Calls</string>
+    <string name="call_ongoing">On a call</string>
+</resources>

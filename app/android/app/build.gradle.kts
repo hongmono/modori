@@ -107,6 +107,8 @@ val coreAbis = (findProperty("target-platform")?.toString() ?: "android-arm64,an
         }
     }.distinct()
 android.defaultConfig.ndk.abiFilters.addAll(coreAbis)
+// Packages bring their libraries for every ABI. Without the core the app cannot run on the others.
+android.packaging.jniLibs.excludes.addAll((listOf("armeabi-v7a", "x86", "x86_64", "arm64-v8a") - coreAbis.toSet()).map { "lib/$it/**" })
 android.buildTypes.configureEach {
     val variant = name
     val directory = layout.buildDirectory.dir("modori/$variant")

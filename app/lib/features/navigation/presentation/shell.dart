@@ -1,3 +1,5 @@
+import 'package:modori/features/call/presentation/call_controller.dart';
+import 'package:modori/features/call/presentation/call_screen.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 
@@ -51,6 +53,31 @@ class _AppShellState extends ConsumerState<AppShell> {
   final _inbox = ShareInbox();
   static const _desktop = MethodChannel('modori/desktop');
   AppState? _macState;
+
+  /// The call covers the phone's screen. On the Mac it takes the place of the conversation.
+  Route<void>? _callRoute;
+  bool _callShown = false;
+  late final CallController _call = readApp(context).call;
+
+  void _callChanged() {
+    final shown = _call.shown;
+    if (shown == _callShown) return;
+    if (isMac) return setState(() => _callShown = shown);
+    _callShown = shown;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (shown) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      final route = _callRoute = MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => const Material(child: CallScreen()));
+      navigator.push(route).then((_) {
+        if (_callRoute == route) _callRoute = null;
+        if (_callRoute == null) _call.hide();
+      });
+    } else if (_callRoute case final route?) {
+      _callRoute = null;
+      // Something opened on top of the call stays where it is.
+      route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
+    }
+  }
 
   void _toggleSidebar() => _drawer.currentState?.toggle();
 
@@ -120,6 +147,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final editor = focus?.findAncestorStateOfType<EditableTextState>();
     if (editor != null && !editor.widget.controller.value.composing.isCollapsed) return false;
     final s = readApp(context);
+    if (const {'compose', 'focusComposer', 'attach', 'commands', 'top', 'bottom'}.contains(action)) _call.hide();
     switch (action) {
       case 'settings':
         _reveal();
@@ -221,6 +249,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void initState() {
     super.initState();
+    _call
+      ..addListener(_callChanged)
+      ..notice = (text) {
+        if (mounted) showNotice(context, text);
+      };
     if (isDesktop) FocusManager.instance.addEarlyKeyEventHandler(_key);
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -240,6 +273,9 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    _call
+      ..removeListener(_callChanged)
+      ..notice = null;
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
     if (_macState != null) {
       _macState!.revealRoom = null;
@@ -258,6 +294,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.watch(spaceProvider);
     ref.watch(chatProvider.select((c) => (c.roomId, c.directory, c.seen)));
     ref.watch(taskProvider.select((w) => w.selectedTaskId));
+    // Whoever goes elsewhere in the sidebar leaves the call screen, not the call.
+    if (isMac) ref.listen(chatProvider.select((c) => c.roomId), (_, _) => _call.hide());
+    if (isMac) ref.listen(tabProvider, (_, _) => _call.hide());
     final petOut = ref.watch(petOutProvider);
 
     final s = readApp(context);
@@ -319,7 +358,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 toggleDock: s.settings.toggleSidebar,
                 child: child!,
               ),
-              child: MacProfileDock(
+              child: _CallOver(
+                shown: _callShown,
+                child: MacProfileDock(
+                call: s.atHome && context.assistant.call && s.call.available,
                 available: available,
                 open: panel,
                 home: s.atHome,
@@ -335,6 +377,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                     child: FocusTraversalGroup(child: content),
                   ),
                 ),
+              ),
               ),
             ),
           ),
@@ -460,6 +503,29 @@ class _AppShellState extends ConsumerState<AppShell> {
         return TaskWorkspace(edge: edge, onMenu: openMenu, layout: layout);
     }
   }
+}
+
+/// The Mac's call screen over the conversation, which stays as it was below.
+class _CallOver extends StatelessWidget {
+  const _CallOver({required this.shown, required this.child});
+  final bool shown;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(
+        excluding: shown,
+        child: ExcludeSemantics(excluding: shown, child: child),
+      ),
+      AnimatedSwitcher(
+        duration: Motion.of(context, Motion.standard),
+        switchInCurve: Motion.enter,
+        child: shown ? const CallScreen() : null,
+      ),
+    ],
+  );
 }
 
 class _MacMotionBody extends StatelessWidget {

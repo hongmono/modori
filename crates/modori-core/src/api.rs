@@ -8,6 +8,7 @@ use crate::{
 use anyhow::{ensure, Result};
 use flutter_rust_bridge::frb;
 use modori_protocol as wire;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -565,6 +566,26 @@ impl Dictation {
     /// None once it was closed.
     pub async fn next_heard(&self) -> Option<Heard> {
         self.0.next().await
+    }
+}
+
+/// One room of the call service and the key that lets this app into it.
+#[derive(Deserialize)]
+pub struct CallTicket {
+    pub url: String,
+    pub token: String,
+    pub room: String,
+}
+impl Hub {
+    pub async fn call(&self) -> Result<CallTicket> {
+        let h = &self.0;
+        let answer = h
+            .request(h.url(&["call"])?, Some(json!({})), 200, false)
+            .await?;
+        let ticket: CallTicket = serde_json::from_value(answer)?;
+        let url = reqwest::Url::parse(&ticket.url)?;
+        ensure!(matches!(url.scheme(), "ws" | "wss"), "call address");
+        Ok(ticket)
     }
 }
 

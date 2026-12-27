@@ -1,0 +1,4 @@
+<resources>
+    <string name="call_channel">통화</string>
+    <string name="call_ongoing">통화 중</string>
+</resources>

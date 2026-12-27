@@ -14,6 +14,7 @@ import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/network/alert_socket.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/overview_controller.dart';
+import 'package:modori/features/call/presentation/call_controller.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
@@ -88,6 +89,7 @@ class AppState {
   final DateTime Function() now;
   late HubRepository repository;
   final character = CharacterSession();
+  late final call = CallController(this);
   final assistant = ValueNotifier(Assistant.installation);
   Future<void>? _identity;
   int _identityGeneration = 0;
@@ -169,6 +171,7 @@ class AppState {
     if (_disposed || this.active == active) return;
     container.read(foregroundProvider.notifier).setActive(active);
     if (setup.value) return;
+    call.foreground();
     character.foreground(active);
     if (!_receiveChat) {
       _stopEvents();
@@ -324,6 +327,7 @@ class AppState {
   }
 
   Future<void> setServer(String url) async {
+    call.hangUp();
     _socket?.close();
     _stopEvents();
     overview.reset();
@@ -356,6 +360,7 @@ class AppState {
     if (_socket != null) _alerts.setMethodCallHandler(null);
     _socket?.close();
     _stopEvents();
+    call.dispose();
     setup.dispose();
     screenRevision.dispose();
     character.dispose();

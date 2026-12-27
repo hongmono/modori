@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:modori/features/call/presentation/call_controller.dart';
+import 'package:modori/features/call/presentation/call_entry.dart';
 import 'package:modori/features/chat/domain/voice.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/core/assistant.dart';
@@ -80,6 +82,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   String? _status, _sentId;
   List<ImageProvider> _localPhotos = const [];
   int? _latest;
+
+  late final CallController _call = ref.read(appProvider).call;
+  late bool _calling = _call.active;
+  void _callChanged() {
+    if (_calling != _call.active) setState(() => _calling = _call.active);
+  }
 
   final _delays = <String, Duration>{};
   Duration? _lastReplyStart;
@@ -338,6 +346,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    _call.addListener(_callChanged);
     _app = readApp(context)..revealMessage = _showMessage;
     if (isDesktop) {
       _desktopApp = readApp(context)..jumpChat = _jumpChat;
@@ -448,6 +457,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     _flight = null;
     if (_desktopApp?.jumpChat == _jumpChat) _desktopApp?.jumpChat = null;
     if (_app?.revealMessage == _showMessage) _app?.revealMessage = null;
+    _call.removeListener(_callChanged);
     imageCache.clear();
     _clock.dispose();
     _scroll.dispose();
@@ -511,6 +521,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         : layout.lowHeight
         ? 76.0
         : 88.0;
+    final callable = home && context.assistant.call && s.call.available;
     final still = kAlwaysCompleteAnimation;
     final motion = home && !cramped ? face?.motion ?? still : still;
     double header() => status + (cramped ? 0.0 : home ? _homeInset(face?.value ?? 1) : headerHeight);
@@ -632,11 +643,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             width: 20,
             child: TasksEdgeSwipe(onOpen: tasks.onTap),
           ),
-        if (widget.tasks case final tasks? when !isMac && !cramped)
+        if (!isMac && !cramped)
           Positioned(
             top: status + (layout.lowHeight ? 6 : 10),
             right: 12,
-            child: tasks.docked ? TasksButton(open: tasks.open, onTap: tasks.onTap) : TasksBadge(onTap: tasks.onTap),
+            child: Row(
+              spacing: 8,
+              children: [
+                if (widget.tasks case final tasks?)
+                  tasks.docked ? TasksButton(open: tasks.open, onTap: tasks.onTap) : TasksBadge(onTap: tasks.onTap, narrow: callable && bounds.maxWidth < 400),
+                if (callable) const CallButton(),
+              ],
+            ),
           ),
         if (!isMac && !cramped && onMenu != null) ...[
           Positioned(
@@ -860,7 +878,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final capsuleHeight = working && _capsule
         ? math.max(MediaQuery.textScalerOf(context).scale(18) + progressInsets.vertical, compact ? 0.0 : 30.0) + 10
         : 0.0;
-    final space = height - trayHeight - quoteHeight - capsuleHeight - (cramped ? 106 : 174);
+    final callHeight = _calling ? CallCapsule.height(context) : 0.0;
+    final space = height - trayHeight - quoteHeight - capsuleHeight - callHeight - (cramped ? 106 : 174);
     final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
     return Stack(
       clipBehavior: Clip.none,
@@ -934,6 +953,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                               character: s.chat.roomId == 'chat' && !compact,
                             ),
                     ),
+                  ),
+                ),
+              if (!s.chat.alerts)
+                Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Padding(padding: EdgeInsets.symmetric(horizontal: edge), child: const CallCapsule()),
                   ),
                 ),
               if (!s.chat.alerts)
@@ -1053,6 +1080,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     void addMessage(ChatMessage m, {bool pending = false, bool beforeReply = false}) {
       final Key key = pending ? ValueKey(m.id) : _tiles.putIfAbsent(m.seq, GlobalKey.new);
+      if (m.spoken case final mark? when mark.kind != CallKind.turn) return out.add((m.id, KeyedSubtree(key: key, child: _DayMark(callEdge(m)))));
       final flight = m.id == _flight?.messageId ? _flight : null;
       final tile = MessageTile(
         m,
@@ -1374,7 +1402,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     if (_spokenTo == _place(s) && _ready(s)) _send();
   }
 
-  bool get _hasVoice => (isMac || _android) && context.assistant.voice && readApp(context).repository is VoiceApi;
+  bool get _hasVoice => (isMac || _android) && context.assistant.voice && !readApp(context).call.active && readApp(context).repository is VoiceApi;
 
   void _voiceChanged() => setState(() {});
 
@@ -2006,7 +2034,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
             ),
           const Spacer(),
         ],
-        if (_android && !voice) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
+        if (_android && !voice && !s.call.active) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
         const SizedBox(width: 6),
         SendButton(
           inkKey: const ValueKey('send'),
@@ -2026,7 +2054,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     _c.sync(s.chat.draft, s.chat.sending ? const [] : s.chat.attachments, linked: s.chat.linkedDraft);
     final speaking = _voice.phase != VoicePhase.off;
     // Nobody may hear on in another room.
-    if (speaking && _spokenTo != _place(s)) scheduleMicrotask(_voice.close);
+    if (speaking && (_spokenTo != _place(s) || s.call.active)) scheduleMicrotask(_voice.close);
     final controls = isMac
         ? 34.0
         : widget.compact && !speaking

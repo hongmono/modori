@@ -91,6 +91,8 @@ abstract class Hub implements RustOpaqueInterface {
 
   String? cachedMessages({required String room, required String version});
 
+  Future<CallTicket> call();
+
   Future<String> character({String? body});
 
   Future<void> chooseEngine({required String id});
@@ -187,6 +189,31 @@ abstract class Store implements RustOpaqueInterface {
   Future<void> put({required String key, required String value});
 
   Future<String> snapshot();
+}
+
+/// One room of the call service and the key that lets this app into it.
+class CallTicket {
+  final String url;
+  final String token;
+  final String room;
+
+  const CallTicket({
+    required this.url,
+    required this.token,
+    required this.room,
+  });
+
+  @override
+  int get hashCode => url.hashCode ^ token.hashCode ^ room.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallTicket &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          token == other.token &&
+          room == other.room;
 }
 
 /// What was understood since the last one.

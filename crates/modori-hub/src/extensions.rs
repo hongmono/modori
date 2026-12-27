@@ -139,12 +139,14 @@ impl Store {
         }
         self.quiet.remove("chat");
         // Tells the app that it can delete a channel here and bring it back.
-        Ok(
-            json!({"assistantId":self.c.profile.assistant_id,"profile":profile,"extensions":extensions,
+        let mut out = json!({"assistantId":self.c.profile.assistant_id,"profile":profile,"extensions":extensions,
                 "channelDelete":!self.c.dev,"knowledge":self.offers_about()?,
                 "commitments":self.offers_commitments()?,"voice":voice::available(&self.c),
-                "settings":if self.c.dev {V::Null} else {json!({"revision":self.setting_revision()?})}}),
-        )
+                "settings":if self.c.dev {V::Null} else {json!({"revision":self.setting_revision()?})}});
+        if call::available(&self.c) {
+            out["call"] = json!(true)
+        }
+        Ok(out)
     }
 
     /// A provider keeps the places and switches of everything it is told about.

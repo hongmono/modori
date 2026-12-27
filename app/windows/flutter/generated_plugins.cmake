@@ -4,7 +4,10 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   battery_plus
+  connectivity_plus
   file_selector_windows
+  flutter_webrtc
+  livekit_client
   rive_native
   url_launcher_windows
 )

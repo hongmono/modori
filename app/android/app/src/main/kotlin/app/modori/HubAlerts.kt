@@ -172,6 +172,8 @@ object HubAlerts {
         for (i in events.length()-1 downTo 0) {
             val event = events.getJSONObject(i)
             if (event.getLong("seq") <= previous) break
+            // Said in a voice call, where the owner heard it.
+            if (event.optBoolean("quiet")) continue
             val room = event.getString("channelId")
             if (!rooms.add(room)) continue
             val fallback = if (event.optBoolean("question")) "답변이 필요한 질문이 있어요." else "새 메시지가 왔어요."

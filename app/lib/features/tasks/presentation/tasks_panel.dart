@@ -575,14 +575,18 @@ class TasksMark extends ConsumerWidget {
 
 /// The phone's way in: a glass capsule at the top right with what needs the owner and what runs.
 class TasksBadge extends ConsumerWidget {
-  const TasksBadge({super.key, required this.onTap});
+  const TasksBadge({super.key, required this.onTap, this.narrow = false});
   final VoidCallback onTap;
+
+  /// Only a dot for the more urgent of the two, where the face beside it needs the room.
+  final bool narrow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final (asks, running) = taskCounts(ref.watch(taskProvider), readApp(context).now());
+    final dot = narrow ? _tasksColor(context, (asks, running)) : null;
     Widget count(int n, Color color) => Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Row(
@@ -621,8 +625,15 @@ class TasksBadge extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Icon(Symbols.format_list_bulleted, size: 20),
-                  if (asks > 0) count(asks, p.needsInput),
-                  if (running > 0) count(running, p.progress),
+                  if (dot != null)
+                    Container(
+                      width: 7,
+                      height: 7,
+                      margin: const EdgeInsets.only(left: 6),
+                      decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                    ),
+                  if (!narrow && asks > 0) count(asks, p.needsInput),
+                  if (!narrow && running > 0) count(running, p.progress),
                 ],
               ),
             ),

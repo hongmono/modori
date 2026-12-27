@@ -13,6 +13,7 @@ import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/call/presentation/call_entry.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart' show bubbleRadius, bubbleStyle, messageGap, ownerIndent, ownerInsets, replyGap;
 import 'package:modori/features/chat/presentation/files.dart';
@@ -307,6 +308,7 @@ class _MessageTileState extends State<MessageTile> {
       if (!native && (m.question != null || m.login != null)) Padding(padding: const EdgeInsets.only(top: 12), child: answerCard()),
       if (m.reactions.isNotEmpty) Text(m.reactions.join('  ')),
       if (m.edited) Text('수정됨', style: t.bodySmall),
+      if (m.spoken case final mark?) CallNote(mark),
     ];
     Widget content = Column(
       crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,

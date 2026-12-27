@@ -13,6 +13,7 @@ mod about;
 mod acp;
 mod assistant;
 mod bots;
+mod call;
 mod capsule;
 mod character;
 mod chat;

@@ -192,6 +192,41 @@ mkdir -p ~/.config/modori
 
 이전 앱은 `voice`를 무시한다. 새 앱은 `voice`가 없는 이전 허브에서 예전처럼 Android의 음성 입력 버튼을 보여 준다.
 
+### 음성 통화
+
+내 [LiveKit](https://docs.livekit.io/home/self-hosting/local/) 서버와 거기서 말하고 듣는 에이전트가 있으면 허브가 앱에 통화방 입장 토큰을 준다. 허브에는 에이전트가 들어 있지 않다.
+
+`settings.json`에 앱이 접속할 주소와 키 파일의 전체 경로를 적고 허브를 다시 시작한다.
+
+```json
+{"call": {"url": "wss://example.test.ts.net:7443", "keyFile": "/절대/경로/livekit.key"}}
+```
+
+- `url`은 `wss://`나 `ws://`로 시작한다. 폰에서 쓰려면 LiveKit의 신호 주소와 소리가 오가는 UDP 포트에 Tailscale로 닿아야 한다.
+- 키 파일은 `<API 키> <비밀 값>` 한 줄이다. 저장소와 허브 데이터 폴더 밖에 두고 본인만 읽게 한다. 쓸 때마다 읽으므로 키를 바꾼 뒤에는 허브를 다시 시작하지 않아도 된다.
+
+둘 다 있고 키 파일이 올바르면 `/v1/capabilities`에 `call: true`가 있다. 아니면 `call`이 없다. 앱이 `POST /v1/call`을 부르면 허브는 `{url, token, room}`으로 답한다. 방은 부를 때마다 새로 정한 `call-<uuid>`이고, 토큰으로는 10분 안에 그 방에만 들어가 말하고 들을 수 있다. 이미 시작한 통화는 10분이 지나도 이어진다. 비밀 값은 앱에 보내지 않는다. 설정이 없으면 404다.
+
+에이전트는 새 방에 스스로 들어가고, 오간 말을 엔진 소켓의 `POST /rooms/chat/send`로 메인 대화에 적는다.
+
+```json
+{"text": "내일 비 와?", "author": "owner", "call": {"id": "call-…", "kind": "turn"}}
+```
+
+| 항목 | 뜻 |
+|---|---|
+| `call.id` | 통화마다 다른 이름. 100자까지. 방 이름을 쓰면 된다 |
+| `call.kind` | `start`(통화 시작), `turn`(말 한 번), `end`(통화 종료) |
+| `call.seconds` | 통화 길이(초). `end`에만 |
+| `call.interrupted` | 말이 중간에 끊겼으면 `true`. `turn`에만. `text`에는 실제로 말한 데까지만 적는다 |
+| `author` | `owner` 또는 `engine`. 없으면 `engine` |
+
+- 엔진이 `author: "owner"`로 쓰는 것은 메인 대화에 `call`을 붙일 때만 된다. 다른 방이나 앱에서 보낸 `call`은 403, 형식이 틀리면 400이다. `call`에는 첨부와 `blocks`를 함께 보낼 수 없다.
+- 통화 기록은 엔진에 전달하지 않는다. 그래서 비서가 통화에서 이미 답한 말에 다시 답하지 않고, 대화에서 하던 답의 진행 표시도 그대로 남는다.
+- 앱에는 `call`이 붙은 새 메시지로 전달한다. 통화에서 이미 들은 줄에는 `quiet: true`도 붙고, 앱은 그 줄로 알림을 띄우지 않는다. 꺼진 폰은 `end`를 적은 뒤에 같은 `id`로 온 `turn`(통화가 끝난 뒤 나온 결과)일 때만 깨운다.
+
+이전 앱은 `call`을 무시하고 통화 기록을 보통 메시지로 보여 준다. 이전 허브의 답에는 `call`이 없다.
+
 ### 채널 목록
 
 메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 끈 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.

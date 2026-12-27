@@ -28,6 +28,21 @@ class HubAlertsTest {
         assertEquals(2L, prefs.getLong("cursor", -1))
     }
 
+    @Test fun whatWasSaidInACallIsNotToldAgain() {
+        val c: Context = RuntimeEnvironment.getApplication()
+        val manager = c.getSystemService(NotificationManager::class.java)
+        val prefs = HubAlerts.prefs(c)
+        prefs.edit().clear().putString("base", "hub").putBoolean("enabled", true).putLong("cursor", 1).commit()
+        val said = """{"seq":%d,"channelId":"chat","messageId":"c%d","messageSeq":%d,"preview":"통화에서 한 말","quiet":true}"""
+        HubAlerts.applyBatch(c, "hub", JSONObject("""{"cursor":2,"events":[${said.format(2, 2, 2)}]}"""))
+        assertEquals(0, manager.activeNotifications.size)
+        assertEquals(2L, prefs.getLong("cursor", -1))
+        val late = """{"seq":3,"channelId":"chat","messageId":"m3","messageSeq":3,"preview":"맡긴 일의 결과"}"""
+        HubAlerts.applyBatch(c, "hub", JSONObject("""{"cursor":4,"events":[$late,${said.format(4, 4, 4)}]}"""))
+        val alert = manager.activeNotifications.single().notification
+        assertEquals("맡긴 일의 결과", alert.extras.getString(android.app.Notification.EXTRA_TEXT))
+    }
+
     @Test fun noOngoingServiceAndOnlyAuthenticatedPrivatePreviewSurvives() {
         val c: Context = RuntimeEnvironment.getApplication()
         val manager = c.getSystemService(NotificationManager::class.java)

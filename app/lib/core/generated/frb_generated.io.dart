@@ -184,6 +184,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VoiceEnd dco_decode_box_autoadd_voice_end(dynamic raw);
 
   @protected
+  CallTicket dco_decode_call_ticket(dynamic raw);
+
+  @protected
   double dco_decode_f_32(dynamic raw);
 
   @protected
@@ -402,6 +405,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VoiceEnd sse_decode_box_autoadd_voice_end(SseDeserializer deserializer);
+
+  @protected
+  CallTicket sse_decode_call_ticket(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
@@ -654,6 +660,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VoiceEnd self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_call_ticket(CallTicket self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
