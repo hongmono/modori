@@ -49,6 +49,7 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
   late final AnimationController _motion;
   late final _shown = CurvedAnimation(parent: _motion, curve: Motion.enter, reverseCurve: Motion.enter.flipped);
   bool _open = false;
+  final _list = FocusNode(debugLabel: 'command list');
   double _row = 54, _heading = 26;
 
   @override
@@ -97,6 +98,7 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
     _retry?.cancel();
     widget.focus.removeListener(_focusChanged);
     _scroll.dispose();
+    _list.dispose();
     _shown.dispose();
     _motion.dispose();
     super.dispose();
@@ -153,6 +155,12 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
     // What was read before is shown at once and replaced when it has changed.
     _loading = widget.commands.all == null;
     _overlay.show();
+    // Another field may hold the focus. The keys belong to the list now.
+    if (settings && !widget.focus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _open && _settings && !widget.focus.hasFocus) _list.requestFocus();
+      });
+    }
     if (Motion.of(context, Motion.standard) == Duration.zero) {
       _motion.value = 1;
     } else {
@@ -312,25 +320,28 @@ class CommandBarState extends State<CommandBar> with SingleTickerProviderStateMi
           width: info.childSize.width,
           child: IgnorePointer(
             ignoring: !_open,
-            child: TextFieldTapRegion(
+            // Every text field is inside TextFieldTapRegion. Only the composer keeps the list open.
+            child: TapRegion(
               groupId: widget.focus,
               onTapOutside: (_) => close(),
-              child: Focus(
-                autofocus: _settings && !widget.focus.hasFocus,
-                canRequestFocus: _open,
-                descendantsAreFocusable: false,
-                onKeyEvent: (_, event) => event is! KeyUpEvent && handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
-                child: AnimatedBuilder(
-                  animation: _shown,
-                  builder: (_, child) => Transform.translate(offset: Offset(0, 12 * (1 - _shown.value)), child: child),
-                  child: FadeTransition(
-                    opacity: _shown,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: height),
-                      duration: Motion.of(context, Motion.quick),
-                      curve: Motion.enter,
-                      builder: (_, height, child) => SizedBox(height: math.min(height, room), child: child),
-                      child: list,
+              child: TextFieldTapRegion(
+                child: Focus(
+                  focusNode: _list,
+                  canRequestFocus: _open,
+                  descendantsAreFocusable: false,
+                  onKeyEvent: (_, event) => event is! KeyUpEvent && handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
+                  child: AnimatedBuilder(
+                    animation: _shown,
+                    builder: (_, child) => Transform.translate(offset: Offset(0, 12 * (1 - _shown.value)), child: child),
+                    child: FadeTransition(
+                      opacity: _shown,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: height),
+                        duration: Motion.of(context, Motion.quick),
+                        curve: Motion.enter,
+                        builder: (_, height, child) => SizedBox(height: math.min(height, room), child: child),
+                        child: list,
+                      ),
                     ),
                   ),
                 ),

@@ -1783,7 +1783,6 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         onTapOutside: (down) => afterTap(down, () {
           if (mounted && _focus.hasPrimaryFocus) _focus.unfocus();
         }),
-        groupId: _focus,
         inputFormatters: [
           if (_android) TextInputFormatter.withFunction(_filterCommit),
           TextInputFormatter.withFunction(_holdLongPaste),
@@ -2054,19 +2053,21 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         body(chip),
       ],
     );
-    final composer = TextFieldTapRegion(
+    final composer = TapRegion(
       groupId: _focus,
-      child: s.atHome && s.repository is CommandApi
-          ? CommandBar(
-              key: _commands,
-              api: s.repository as CommandApi,
-              commands: s.chat.commands,
-              focus: _focus,
-              latest: s.chat.messages.firstOrNull?.seq,
-              onSelect: _chooseCommand,
-              builder: card,
-            )
-          : card(null),
+      child: TextFieldTapRegion(
+        child: s.atHome && s.repository is CommandApi
+            ? CommandBar(
+                key: _commands,
+                api: s.repository as CommandApi,
+                commands: s.chat.commands,
+                focus: _focus,
+                latest: s.chat.messages.firstOrNull?.seq,
+                onSelect: _chooseCommand,
+                builder: card,
+              )
+            : card(null),
+      ),
     );
     // A swipe down closes the keyboard unless it scrolls a long draft back up.
     return KeyboardSwipeDismiss(

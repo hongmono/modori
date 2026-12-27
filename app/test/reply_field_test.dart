@@ -85,6 +85,30 @@ void main() {
     await t.pumpAndSettle();
   }, variant: both);
 
+  testWidgets('the paste menu keeps the keyboard, a tap outside closes it', (t) async {
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      return switch (call.method) {
+        'Clipboard.hasStrings' => {'value': true},
+        'Clipboard.getData' => {'text': '우유'},
+        _ => null,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await open(t);
+    final focus = t.widget<TextField>(add).focusNode!;
+    await t.showKeyboard(add);
+    await t.longPress(add);
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining(RegExp('붙여넣기|Paste')));
+    await t.pumpAndSettle();
+    expect(written(t, add), '우유');
+    expect(focus.hasPrimaryFocus, isTrue);
+    await t.tapAt(const Offset(205, 300));
+    await t.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+  });
+
   testWidgets('two presses send once', (t) async {
     final (_, hub, _) = await open(t);
     hub.gate = Completer();

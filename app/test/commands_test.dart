@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -237,6 +239,30 @@ void main() {
     expect(tester.widget<TextField>(field).controller!.text, '/skill78 ');
     expect(hub.actions, isEmpty);
   });
+
+  testWidgets('a field in a message closes the models, and the models take the keys from it', (tester) async {
+    final hub = CommandsHub();
+    final forms = jsonDecode(File('test/fixtures/hub/inputs.json').readAsStringSync());
+    hub.contract['pages']['chat']['messages'] = [forms['form']];
+    await pumpApp(tester, const Size(1280, 1400), hub: hub);
+    final other = find.byWidgetPredicate((w) => w is TextField && w.enabled != false && w.key != const ValueKey('draft')).first;
+    FocusNode? focused() => FocusManager.instance.primaryFocus;
+    bool inOther() => focused()?.context?.findAncestorWidgetOfExactType<TextField>() == tester.widget(other);
+    await tester.tap(chip, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(popup, findsOneWidget);
+    await tester.tap(other, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(popup, findsNothing);
+    expect(inOther(), isTrue);
+    await tester.tap(chip, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(popup, findsOneWidget);
+    expect(inOther(), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(popup, findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('the chip reads the engine again when it opens, and offers its models', (tester) async {
     final hub = CommandsHub()..fillChat(2);

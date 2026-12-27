@@ -241,6 +241,24 @@ void main() {
       expect(find.text('긴 글이라 파일로 붙였어요.'), findsOneWidget);
     });
 
+    testWidgets('from the paste menu keeps the keyboard, a tap outside closes it', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return call.method == 'Clipboard.getData' ? {'text': '안녕'} : null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final s = await pumpApp(tester, const Size(344, 796), hub: ChatHub()..fillChat(2));
+      await tester.showKeyboard(draft);
+      await tester.longPress(draft);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('붙여넣기'));
+      await settleIo(tester, () => s.chat.draft.isNotEmpty);
+      expect(s.chat.draft, '안녕');
+      expect(focus(tester).hasPrimaryFocus, isTrue);
+      await tester.tapAt(const Offset(172, 300));
+      await tester.pumpAndSettle();
+      expect(focus(tester).hasFocus, isFalse);
+    });
+
     testWidgets('typing past the limit stays text', (tester) async {
       final start = '가' * (longPasteLimit + 200);
       final s = await pumpApp(tester, const Size(344, 796), hub: ChatHub()..fillChat(2), draft: start);

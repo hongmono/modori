@@ -51,7 +51,7 @@ void main() {
     expect(link, findsOneWidget);
     await tester.tap(link);
     await tester.pumpAndSettle();
-    expect(calls.last.method, 'open');
+    expect(calls.where((call) => call.method == 'open'), hasLength(1));
     await tester.enterText(draft, '같이 볼까요?');
     await tester.pumpAndSettle();
     expect(link, findsOneWidget);

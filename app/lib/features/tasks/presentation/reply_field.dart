@@ -127,7 +127,6 @@ class _ReplyFieldState extends State<ReplyField> {
     final gap = (height - button) / 2;
     final style = Theme.of(context).textTheme.bodyLarge!.copyWith(fontSize: isMac ? 15 : 17);
     return TextFieldTapRegion(
-      groupId: _focus,
       child: KeyboardSwipeDismiss(
         child: Container(
           constraints: BoxConstraints(minHeight: height),
@@ -155,7 +154,6 @@ class _ReplyFieldState extends State<ReplyField> {
                           key: ValueKey(widget.id == null ? 'task-add' : 'task-reply'),
                           controller: _text,
                           focusNode: _focus,
-                          groupId: _focus,
                           readOnly: note.sending,
                           onChanged: note.write,
                           onTapOutside: (down) => afterTap(down, () {
