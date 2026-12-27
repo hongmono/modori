@@ -532,6 +532,8 @@ struct Hub {
     writes: Arc<tokio::sync::RwLock<()>>,
     /// Channels with work in progress.
     running: Arc<std::sync::atomic::AtomicUsize>,
+    /// Assistants whose program runs, see `room.rs`.
+    assistants: Arc<std::sync::atomic::AtomicUsize>,
     tailnet: Arc<tailnet::Tailnet>,
     /// What the assistant's channels are answering, see `assistant.rs`.
     turns: assistant::Turns,
@@ -598,6 +600,7 @@ async fn main() -> Result<()> {
                 wake: tokio::sync::watch::channel(0).0,
                 writes: Default::default(),
                 running: Default::default(),
+                assistants: Default::default(),
                 tailnet: Arc::new(tailnet::Tailnet::new(setup::tailscale)),
                 turns: Default::default(),
             };

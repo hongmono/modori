@@ -32,7 +32,6 @@ const WATCH: Duration = if cfg!(test) {
 const AGAIN: Duration = Duration::from_secs(300);
 /// Opening a conversation without a message takes no longer than this.
 const OPENING: Duration = Duration::from_secs(120);
-static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub const PERMISSION: &str = "modori-permission-";
 const YES: &str = "허락";
 /// How long a cancelled turn may take to end before its process is ended, at
@@ -63,10 +62,13 @@ struct Live {
     /// The prompt of an assistant that can only be told it with the first message.
     told: Option<String>,
     since: Instant,
+    /// The assistants that run in this hub, this one included.
+    count: Arc<std::sync::atomic::AtomicUsize>,
 }
 impl Drop for Live {
     fn drop(&mut self) {
-        RUNNING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        self.count
+            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 /// Held while a channel works. An update of the hub waits for it.
@@ -626,7 +628,9 @@ impl Room {
             text
         });
         let open = wire.open(session.as_deref());
-        RUNNING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.h
+            .assistants
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.live = Some(Live {
             wire,
             program: program.into(),
@@ -637,6 +641,7 @@ impl Room {
             errors,
             fresh: session.is_none(),
             told,
+            count: self.h.assistants.clone(),
             since: Instant::now(),
             session,
             spoke: false,
@@ -769,7 +774,7 @@ impl Room {
         // One that could not open a conversation would leave the next message waiting.
         if self.live.as_ref().is_some_and(|l| !l.wire.opened())
             || !self.kept()
-                && (RUNNING.load(std::sync::atomic::Ordering::Relaxed) > KEPT
+                && (self.h.assistants.load(std::sync::atomic::Ordering::Relaxed) > KEPT
                     || works::is(&self.name)
                     || minutes(&self.h.c, "idleMinutes", 30.).is_zero())
         {

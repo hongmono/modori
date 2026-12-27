@@ -48,6 +48,7 @@ pub(crate) fn hub(st: Store) -> Hub {
         wake: tokio::sync::watch::channel(0).0,
         writes: Default::default(),
         running: Default::default(),
+        assistants: Default::default(),
         tailnet: tailnet::tests::fake(),
         turns: Default::default(),
     }
