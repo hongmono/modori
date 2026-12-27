@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:modori/features/chat/domain/voice.dart';
 import 'package:modori/features/chat/presentation/assistant_face.dart';
 import 'package:modori/core/assistant.dart';
 
@@ -39,6 +40,7 @@ import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
+import 'package:modori/features/chat/presentation/voice_input.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks_panel.dart';
@@ -1356,7 +1358,30 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     }
   }
 
-  void _focusChanged() => setState(() => _submitted = false);
+  void _focusChanged() {
+    // Whoever turns to the keyboard no longer waits for the microphone.
+    if (_focus.hasFocus && _voice.phase == VoicePhase.opening) _voice.cancel();
+    setState(() => _submitted = false);
+  }
+
+  late final _voice = VoiceInput(text: _c, write: _hear, notice: _notice);
+
+  bool get _hasVoice => (isMac || _android) && context.assistant.voice && readApp(context).repository is VoiceApi;
+
+  void _voiceChanged() => setState(() {});
+
+  void _hear(TextEditingValue next) {
+    _c.value = next;
+    readApp(context).chat.setDraft(_c.plain, linked: _c.text);
+    setState(() => _submitted = false);
+  }
+
+  // The permission question only takes the focus. It must not end what it was asked for.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) _voice.stop();
+  }
+
   bool _keyboardUp = false;
   Size? _window;
   int _resize = 0;
@@ -1367,6 +1392,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_focusChanged);
+    _voice.addListener(_voiceChanged);
     _c.addListener(_caretMoved);
     _c.addListener(_followCaret);
     if (_android) {
@@ -1585,6 +1611,8 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     _window = View.of(context).physicalSize;
     _keyboardUp = View.of(context).viewInsets.bottom > 0;
     final state = readApp(context);
+    // Nobody sees that the microphone is open once something covers the composer.
+    if (_voice.phase != VoicePhase.off && (ModalRoute.isCurrentOf(context) == false || DrawerCover.of(context))) scheduleMicrotask(_voice.stop);
     if (_android) {
       _setDropTarget(
         state.tab == AppTab.chat &&
@@ -1626,6 +1654,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     if (_desktopApp?.composerShortcut == _shortcut) _desktopApp?.composerShortcut = null;
     if (_desktopApp?.focusComposer == _focusCurrentComposer) _desktopApp?.focusComposer = null;
     _compose?.removeListener(_focusComposer);
+    _voice.dispose();
     _focus.dispose();
     _c.dispose();
     _fieldScroll.dispose();
@@ -1665,6 +1694,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   void _send({bool hardware = false}) {
+    _voice.cancel();
     final sent = _c.value;
     _commands.currentState?.close();
     if (sent.text.startsWith('/model ') || sent.text.startsWith('/thinking ')) _commands.currentState?.settingSent();
@@ -1834,7 +1864,11 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         maxLines: 8,
         style: style,
         decoration: InputDecoration(
-          hintText: widget.sendingFlight == null ? '${context.assistant.name}에게 메시지 보내기' : null,
+          hintText: widget.sendingFlight != null
+              ? null
+              : _voice.phase == VoicePhase.listening
+              ? '듣고 있어요…'
+              : '${context.assistant.name}에게 메시지 보내기',
           hintMaxLines: 1,
           hintStyle: isMac
               ? style.copyWith(color: p.textMuted)
@@ -1891,6 +1925,18 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
         ? 36.0
         : 40.0;
     final ready = _ready(s);
+    final voice = _hasVoice;
+    final empty = s.chat.draft.trim().isEmpty && s.chat.attachments.isEmpty;
+    final (role, act) = switch (_voice.phase) {
+      VoicePhase.listening => (SendRole.stop, _voice.stop),
+      VoicePhase.off when voice && empty && !_focus.hasFocus && !s.chat.sending && !_importing => (
+        SendRole.listen,
+        () => unawaited(_voice.start(s.repository as VoiceApi)),
+      ),
+      VoicePhase.off => (SendRole.send, ready ? _send : null),
+      VoicePhase.opening => (SendRole.listen, null),
+      VoicePhase.finishing => (SendRole.stop, null),
+    };
     return Row(
       children: [
         IconButton(
@@ -1904,13 +1950,14 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
             child: chip,
           ),
         const Spacer(),
-        if (_android) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
+        if (_android && !voice) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
         const SizedBox(width: 6),
         SendButton(
           inkKey: const ValueKey('send'),
           size: size,
-          busy: s.chat.sending && widget.sendingFlight == null,
-          onTap: ready ? _send : null,
+          busy: s.chat.sending && widget.sendingFlight == null || act == null && role != SendRole.send,
+          role: role,
+          onTap: act,
         ),
       ],
     );

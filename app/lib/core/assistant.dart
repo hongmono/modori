@@ -24,6 +24,7 @@ class Assistant {
     this.waiting,
     this.today,
     this.settings,
+    this.voice = false,
   });
 
   // Bundled settings are only used before discovery or by legacy hubs.
@@ -46,6 +47,9 @@ class Assistant {
 
   /// Counts the changes of the settings the hub keeps. Null where it keeps none.
   final int? settings;
+
+  /// The hub has a key for live speech recognition.
+  final bool voice;
   final Set<String> hiddenSpaces, hiddenCommands;
   bool hasSpace(String? id) => id != null && !hiddenSpaces.contains(id) && (supports('spaces') || spaces.contains(id));
   final Set<String> channels, spaces;
@@ -130,7 +134,7 @@ class Assistant {
     return HubImage(value);
   }
 
-  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today, int? settings}) {
+  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today, int? settings, bool voice = false}) {
     Set<String> ids(Object? values) => {
       if (values is List)
         for (final item in values)
@@ -201,6 +205,7 @@ class Assistant {
       waiting: waiting,
       today: today,
       settings: settings,
+      voice: voice,
     );
   }
 }

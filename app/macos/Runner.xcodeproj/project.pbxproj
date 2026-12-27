@@ -34,6 +34,7 @@
 		BC0000000000000000000010 /* PetBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000010 /* PetBody.swift */; };
 		BC0000000000000000000002 /* MacUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000002 /* MacUpdate.swift */; };
 		BC0000000000000000000001 /* MacFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000001 /* MacFiles.swift */; };
+		BC0000000000000000000011 /* Microphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000011 /* Microphone.swift */; };
 		BC0000000000000000000000 /* MacAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0000000000000000000000 /* MacAlerts.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 /* End PBXBuildFile section */
@@ -87,6 +88,7 @@
 		AC0000000000000000000010 /* PetBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PetBody.swift; sourceTree = "<group>"; };
 		AC0000000000000000000002 /* MacUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdate.swift; sourceTree = "<group>"; };
 		AC0000000000000000000001 /* MacFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacFiles.swift; sourceTree = "<group>"; };
+		AC0000000000000000000011 /* Microphone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Microphone.swift; sourceTree = "<group>"; };
 		AC0000000000000000000000 /* MacAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAlerts.swift; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
 		33CEB47422A05771004F2AC0 /* Flutter-Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Release.xcconfig"; sourceTree = "<group>"; };
@@ -192,6 +194,7 @@
 				AC0000000000000000000010 /* PetBody.swift */,
 				AC0000000000000000000002 /* MacUpdate.swift */,
 				AC0000000000000000000001 /* MacFiles.swift */,
+				AC0000000000000000000011 /* Microphone.swift */,
 				AC0000000000000000000000 /* MacAlerts.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -400,6 +403,7 @@
 				BC0000000000000000000010 /* PetBody.swift in Sources */,
 				BC0000000000000000000002 /* MacUpdate.swift in Sources */,
 				BC0000000000000000000001 /* MacFiles.swift in Sources */,
+				BC0000000000000000000011 /* Microphone.swift in Sources */,
 				BC0000000000000000000000 /* MacAlerts.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,

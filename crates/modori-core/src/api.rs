@@ -3,6 +3,7 @@ use crate::{
     events,
     storage::Database,
     transport::{bounded, Transport},
+    voice,
 };
 use anyhow::{ensure, Result};
 use flutter_rust_bridge::frb;
@@ -511,6 +512,59 @@ impl Feed {
     }
     pub async fn confirm(&self, success: bool) {
         let _ = self.0.ack.send(success).await;
+    }
+}
+
+/// Why a spoken entry is over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VoiceEnd {
+    /// Every word has arrived.
+    Finished,
+    /// It never began: no answer from the hub, or the speech service refused.
+    Unavailable,
+    /// The longest time for one entry has passed.
+    Limit,
+    /// The account at the speech service has nothing left.
+    Quota,
+    /// The connection broke.
+    Dropped,
+}
+/// What was understood since the last one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    /// Words that will not change any more.
+    pub settled: String,
+    /// The present guess for what follows them. It replaces the previous guess.
+    pub pending: String,
+    pub end: Option<VoiceEnd>,
+}
+
+/// One spoken entry. Nothing leaves the device before the first audio.
+#[frb(opaque)]
+pub struct Dictation(voice::Session);
+impl Hub {
+    pub async fn dictate(&self) -> Dictation {
+        Dictation(voice::open(self.0.clone()))
+    }
+}
+impl Dictation {
+    /// 16-bit little-endian mono at 16 kHz.
+    #[frb(sync)]
+    pub fn audio(&self, pcm: Vec<u8>) {
+        self.0.audio(pcm)
+    }
+    /// The microphone has stopped. The last words still come.
+    #[frb(sync)]
+    pub fn finish(&self) {
+        self.0.finish()
+    }
+    #[frb(sync)]
+    pub fn close(&self) {
+        self.0.cancel.cancel()
+    }
+    /// None once it was closed.
+    pub async fn next_heard(&self) -> Option<Heard> {
+        self.0.next().await
     }
 }
 

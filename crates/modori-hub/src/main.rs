@@ -48,6 +48,7 @@ mod spaces;
 mod supervisor;
 mod tailnet;
 mod update;
+mod voice;
 mod widget_art;
 mod widgets;
 mod works;

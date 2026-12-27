@@ -5,6 +5,7 @@ use axum::{
         State,
     },
     http::{HeaderMap, StatusCode, Uri},
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
@@ -469,4 +470,175 @@ async fn widgets_use_fixed_routes_and_pictures_draw_without_files() {
     assert_eq!(&png[1..4], b"PNG");
     assert_eq!(&png[16..24], &[0, 0, 0, 80, 0, 0, 0, 40]);
     assert!(draw_art("<svg".into(), &fonts, 10., 10., 1.).is_err());
+}
+
+/// A stand-in for the hub and the speech service that follows the documented messages. It
+/// answers audio with the frames of `script`, one for each piece, and keeps what it was sent.
+#[derive(Clone, Default)]
+struct Speech {
+    seen: Arc<Mutex<Vec<String>>>,
+    script: Vec<Value>,
+    hang_up: bool,
+}
+async fn speech(script: Vec<Value>, hang_up: bool) -> (Speech, Dictation) {
+    let speech = Speech {
+        script,
+        hang_up,
+        ..Default::default()
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new()
+        .route("/v1/voice", post(move |headers: HeaderMap| async move {
+            assert_eq!(headers[modori_protocol::APP_HEADER], "1");
+            Json(json!({"key":"snx_temp_example","url":format!("ws://{address}/stream"),
+                "start":{"model":"example","context":{"terms":["가나다"]}}}))
+        }))
+        .route("/stream", get(|State(s): State<Speech>, headers: HeaderMap, ws: WebSocketUpgrade| async move {
+            s.seen.lock().unwrap().push(headers["authorization"].to_str().unwrap().into());
+            ws.on_upgrade(move |mut ws| async move {
+                let mut script = s.script.into_iter();
+                while let Some(Ok(message)) = ws.recv().await {
+                    let answer = match message {
+                        Message::Text(t) => {
+                            s.seen.lock().unwrap().push(t.to_string());
+                            t.is_empty().then(|| json!({"tokens":[{"text":" 끝","is_final":true}]}))
+                        }
+                        Message::Binary(b) => {
+                            s.seen.lock().unwrap().push(format!("{} bytes", b.len()));
+                            let next = script.next();
+                            if next.is_none() && s.hang_up { return }
+                            next
+                        }
+                        _ => None,
+                    };
+                    let last = answer.as_ref().is_some_and(|a| a["tokens"][0]["text"] == " 끝");
+                    if let Some(answer) = answer {
+                        ws.send(Message::Text(answer.to_string().into())).await.unwrap();
+                    }
+                    if last {
+                        let done = json!({"tokens":[],"final_audio_proc_ms":1,"total_audio_proc_ms":1,"finished":true});
+                        ws.send(Message::Text(done.to_string().into())).await.unwrap();
+                        return;
+                    }
+                }
+            })
+        }))
+        .with_state(speech.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let api = Hub(hub(format!("http://{address}")));
+    (speech, api.dictate().await)
+}
+async fn heard(d: &Dictation) -> Heard {
+    timeout(Duration::from_secs(4), d.next_heard())
+        .await
+        .unwrap()
+        .unwrap()
+}
+fn words(settled: &str, pending: &str) -> Heard {
+    Heard {
+        settled: settled.into(),
+        pending: pending.into(),
+        end: None,
+    }
+}
+fn ended(end: VoiceEnd) -> Heard {
+    Heard {
+        end: Some(end),
+        ..words("", "")
+    }
+}
+
+#[tokio::test]
+async fn speech_is_heard_while_it_is_spoken_and_ends_with_the_last_words() {
+    let (server, d) = speech(
+        vec![
+            json!({"tokens":[{"text":"안","is_final":false},{"text":"영","is_final":false}]}),
+            json!({"tokens":[{"text":"안녕","is_final":true},{"text":" 하","is_final":false}],"total_audio_proc_ms":100}),
+            json!({"tokens":[]}),
+        ],
+        false,
+    )
+    .await;
+    // Spoken before the stream is open.
+    d.audio(vec![0; 320]);
+    d.audio(vec![0; 640]);
+    assert_eq!(heard(&d).await, words("", "안영"));
+    assert_eq!(heard(&d).await, words("안녕", " 하"));
+    d.audio(vec![0; 960]);
+    assert_eq!(heard(&d).await, words("", ""));
+    d.finish();
+    assert_eq!(heard(&d).await, words(" 끝", ""));
+    assert_eq!(heard(&d).await, ended(VoiceEnd::Finished));
+    let seen = server.seen.lock().unwrap().clone();
+    assert_eq!(seen[0], "Bearer snx_temp_example");
+    // The key travels with the connection only.
+    assert_eq!(
+        serde_json::from_str::<Value>(&seen[1]).unwrap(),
+        json!({"model":"example","context":{"terms":["가나다"]},
+            "audio_format":"pcm_s16le","sample_rate":16000,"num_channels":1})
+    );
+    assert_eq!(seen[2..], ["320 bytes", "640 bytes", "960 bytes", ""]);
+}
+
+#[tokio::test]
+async fn every_way_a_stream_breaks_has_its_own_reason() {
+    let error = |code: i64, kind: &str| json!({"tokens":[],"error_code":code,"error_type":kind,"error_message":"x"});
+    let word = json!({"tokens":[{"text":"말","is_final":true}]});
+    for (script, reason) in [
+        (vec![error(401, "unauthenticated")], VoiceEnd::Unavailable),
+        (
+            vec![error(402, "organization_balance_exhausted")],
+            VoiceEnd::Quota,
+        ),
+        (
+            vec![error(403, "temp_api_key_session_expired")],
+            VoiceEnd::Limit,
+        ),
+        (
+            vec![word.clone(), error(500, "internal_error")],
+            VoiceEnd::Dropped,
+        ),
+        (vec![word], VoiceEnd::Dropped),
+    ] {
+        let (_, d) = speech(script.clone(), true).await;
+        d.audio(vec![0; 320]);
+        d.audio(vec![0; 320]);
+        let mut last = heard(&d).await;
+        if last.end.is_none() {
+            last = heard(&d).await;
+        }
+        assert_eq!(last, ended(reason), "{script:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_hub_without_voice_or_a_strange_address_never_opens_a_stream() {
+    for answer in [
+        None,
+        Some(json!({"key":"k","url":"ws://voice.example/stream","start":{}})),
+    ] {
+        let base = serve(Router::new().route(
+            "/v1/voice",
+            post(move || async move {
+                match answer {
+                    Some(answer) => Json(answer).into_response(),
+                    None => StatusCode::NOT_FOUND.into_response(),
+                }
+            }),
+        ))
+        .await;
+        let d = Hub(hub(base)).dictate().await;
+        d.audio(vec![0; 320]);
+        assert_eq!(heard(&d).await, ended(VoiceEnd::Unavailable));
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_asked_of_the_hub_before_the_microphone_works() {
+    let (server, d) = speech(vec![], false).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(server.seen.lock().unwrap().is_empty());
+    d.close();
+    assert_eq!(d.next_heard().await, None);
 }

@@ -142,7 +142,7 @@ impl Store {
         Ok(
             json!({"assistantId":self.c.profile.assistant_id,"profile":profile,"extensions":extensions,
                 "channelDelete":!self.c.dev,"knowledge":self.offers_about()?,
-                "commitments":self.offers_commitments()?,
+                "commitments":self.offers_commitments()?,"voice":voice::available(&self.c),
                 "settings":if self.c.dev {V::Null} else {json!({"revision":self.setting_revision()?})}}),
         )
     }

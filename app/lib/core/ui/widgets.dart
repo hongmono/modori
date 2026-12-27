@@ -189,20 +189,32 @@ class UsageLine extends StatelessWidget {
   }
 }
 
+/// What the round button of a composer does now.
+enum SendRole {
+  send(Symbols.arrow_upward, '보내기'),
+  listen(Symbols.mic, '음성 입력'),
+  stop(Symbols.stop, '듣기 멈추기');
+
+  const SendRole(this.icon, this.label);
+  final IconData icon;
+  final String label;
+}
+
 /// The filled round button that sends what was written. A null [onTap] still
 /// swallows the press, so a second one sends nothing.
 class SendButton extends StatelessWidget {
-  const SendButton({super.key, required this.size, required this.busy, required this.onTap, this.inkKey});
+  const SendButton({super.key, required this.size, required this.busy, required this.onTap, this.inkKey, this.role = SendRole.send});
   final double size;
   final bool busy;
   final VoidCallback? onTap;
   final Key? inkKey;
+  final SendRole role;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Tooltip(
-      message: isMac ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : '보내기',
+      message: isMac && role == SendRole.send ? '보내기  ↩ · 줄바꿈  ⌘↩ / ⇧↩' : role.label,
       child: Material(
         color: p.send,
         shape: const CircleBorder(),
@@ -223,7 +235,7 @@ class SendButton extends StatelessWidget {
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
                         )
-                      : Icon(Symbols.arrow_upward, color: p.onSend, size: isMac ? 18 : 22),
+                      : Icon(role.icon, key: ValueKey(role), color: p.onSend, size: isMac ? 18 : 22, fill: role == SendRole.stop ? 1 : 0),
                 ),
               ),
             ),

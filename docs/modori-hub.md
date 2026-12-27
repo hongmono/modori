@@ -163,6 +163,33 @@ modori settings fontPercent 120 Mac
 
 말로 바꾸면 대화에 바뀐 내용과 `되돌리기` 버튼이 나타납니다. 버튼은 AI를 부르지 않습니다. 밖에서 온 글을 처리하는 동안에는 비서가 설정을 바꿀 수 없습니다. 허브 주소, 로그인, 알림 권한은 이 목록에 없어서 말로 바꿀 수 없습니다.
 
+### 음성 입력
+
+허브에 [Soniox](https://soniox.com) 키가 있으면 Android와 macOS 앱의 입력창에서 말로 쓸 수 있다. 키는 저장소와 허브 데이터 폴더 밖의 파일에 한 줄로 둔다.
+
+허브가 키 파일을 찾는 순서는 다음과 같다.
+
+1. 환경 변수 `MODORI_SONIOX_KEY_FILE`에 적은 경로
+2. `settings.json`의 `voice.keyFile`에 적은 전체 경로
+3. `~/.config/modori/soniox.key`
+
+```sh
+mkdir -p ~/.config/modori
+(umask 077; cat > ~/.config/modori/soniox.key)   # 키를 붙여 넣고 Enter, Ctrl-D
+```
+
+키 파일은 쓸 때마다 읽으므로 넣거나 바꾼 뒤 허브를 다시 시작하지 않아도 된다. 앱은 다음에 비서 정보를 읽을 때(앱을 다시 앞으로 가져올 때 등) 마이크를 보여 준다. Soniox에서는 키에 임시 API 키를 만들 권한과 실시간 받아쓰기 권한이 있어야 한다.
+
+자주 쓰는 이름이나 낱말은 `settings.json`에 적으면 Soniox에 힌트로 보낸다. 모두 합쳐 6,000자를 넘으면 뒤쪽 낱말은 보내지 않는다. 이 설정은 허브를 다시 시작해야 적용된다.
+
+```json
+{"voice": {"terms": ["가나다 회의", "예시 제품"]}}
+```
+
+`/v1/capabilities`의 `voice`가 `true`면 앱이 마이크를 보여 준다. 앱은 마이크에서 첫 소리가 나온 뒤 `POST /v1/voice`를 부른다. 허브는 60초 안에 한 번만 쓸 수 있고 한 번에 10분까지 이어지는 임시 키를 만들어 `key`, `url`, `start`(모델, 언어, 낱말)로 답한다. 소리는 허브를 거치지 않고 앱에서 Soniox로 바로 간다. 원래 키는 앱에 보내지 않는다. 키가 없으면 404, Soniox가 임시 키를 주지 않으면 502다. 이유는 허브 로그에 `voice key refused: …`로 남는다.
+
+이전 앱은 `voice`를 무시한다. 새 앱은 `voice`가 없는 이전 허브에서 예전처럼 Android의 음성 입력 버튼을 보여 준다.
+
 ### 채널 목록
 
 메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 끈 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.

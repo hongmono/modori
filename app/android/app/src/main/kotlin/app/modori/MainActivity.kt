@@ -66,6 +66,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        microphone?.close()
         ime?.dispose()
         ime = null
         super.onDestroy()
@@ -83,6 +84,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var composer: ComposerBridge? = null
+    private var microphone: Microphone? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (composer?.onResult(requestCode, resultCode, data) != true) super.onActivityResult(requestCode, resultCode, data)
@@ -118,6 +120,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        microphone?.onPermission(requestCode, grantResults)
         if (requestCode == 17861) {
             val ok = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
             HubAlerts.enable(this, ok)
@@ -131,6 +134,7 @@ class MainActivity : FlutterActivity() {
         shares = IncomingShares(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         shares.offer(intent, restored)
         composer = ComposerBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        microphone = Microphone(this, flutterEngine.dartExecutor.binaryMessenger)
         Haptics(this, flutterEngine.dartExecutor.binaryMessenger)
         // A receiving app can open the URI after the chooser closes.
         Thread {

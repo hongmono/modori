@@ -25,6 +25,7 @@ final class AppDelegate: FlutterAppDelegate {
   private var desktop: FlutterMethodChannel!
   private var alerts: MacAlerts!
   private var pet: DesktopPet!
+  private var microphone: Microphone!
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
     let controller = FlutterViewController()
@@ -52,6 +53,7 @@ final class AppDelegate: FlutterAppDelegate {
     status.button?.action = #selector(showWindow)
     alerts = MacAlerts(messenger, window, status)
     pet = DesktopPet(messenger, window)
+    microphone = Microphone(messenger)
     installMenu()
     window.makeKeyAndOrderFront(nil)
   }

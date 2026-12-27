@@ -8,6 +8,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `control`, `latest`, `model`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 Future<Uint8List> attachment({
   required String url,
@@ -56,6 +57,20 @@ abstract class AttachmentStream implements RustOpaqueInterface {
   Future<Uint8List?> nextChunk();
 }
 
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Dictation>>
+abstract class Dictation implements RustOpaqueInterface {
+  /// 16-bit little-endian mono at 16 kHz.
+  void audio({required List<int> pcm});
+
+  void close();
+
+  /// The microphone has stopped. The last words still come.
+  void finish();
+
+  /// None once it was closed.
+  Future<Heard?> nextHeard();
+}
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Feed>>
 abstract class Feed implements RustOpaqueInterface {
   Future<void> confirm({required bool success});
@@ -86,6 +101,8 @@ abstract class Hub implements RustOpaqueInterface {
   Future<String> commitments({String? change});
 
   Future<void> deleteExtension({required String id, required bool deleted});
+
+  Future<Dictation> dictate();
 
   /// `version` is the one [Resource::Latest] told. A hub has only one package and ignores it.
   Stream<(int, int?)> download({required String version, required String path});
@@ -172,6 +189,30 @@ abstract class Store implements RustOpaqueInterface {
   Future<String> snapshot();
 }
 
+/// What was understood since the last one.
+class Heard {
+  /// Words that will not change any more.
+  final String settled;
+
+  /// The present guess for what follows them. It replaces the previous guess.
+  final String pending;
+  final VoiceEnd? end;
+
+  const Heard({required this.settled, required this.pending, this.end});
+
+  @override
+  int get hashCode => settled.hashCode ^ pending.hashCode ^ end.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Heard &&
+          runtimeType == other.runtimeType &&
+          settled == other.settled &&
+          pending == other.pending &&
+          end == other.end;
+}
+
 enum Resource {
   commands,
   engine,
@@ -211,4 +252,22 @@ class Upload {
           name == other.name &&
           path == other.path &&
           bytes == other.bytes;
+}
+
+/// Why a spoken entry is over.
+enum VoiceEnd {
+  /// Every word has arrived.
+  finished,
+
+  /// It never began: no answer from the hub, or the speech service refused.
+  unavailable,
+
+  /// The longest time for one entry has passed.
+  limit,
+
+  /// The account at the speech service has nothing left.
+  quota,
+
+  /// The connection broke.
+  dropped,
 }
