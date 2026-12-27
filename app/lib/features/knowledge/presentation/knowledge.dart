@@ -5,10 +5,12 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/last_shown.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/sheet_page.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart' show Json;
@@ -30,17 +32,18 @@ class _Shelf extends ChangeNotifier {
   }
   final AppState app;
   final KnowledgeApi api;
-  Knowledge? all;
+  late Knowledge? all = lastShown(api, 'knowledge');
   String query = '';
   bool failed = false, _gone = false;
   int _asked = 0;
 
   Future<void> load() async {
-    final turn = ++_asked;
+    final turn = ++_asked, query = this.query;
     try {
       final v = await api.knowledge(query: query);
       if (_gone || turn != _asked) return;
       all = v;
+      if (query.isEmpty) keepShown(api, 'knowledge', v);
       failed = false;
     } catch (_) {
       if (_gone || turn != _asked) return;
@@ -599,6 +602,10 @@ class _Page extends StatelessWidget {
           if (all == null) {
             return PhaseSwitcher(
               phase: shelf.failed ? LoadPhase.error : LoadPhase.loading,
+              loading: const Padding(
+                padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Skeleton(shape: SkeletonShape.cards, label: '불러오는 중'),
+              ),
               child: !shelf.failed
                   ? null
                   : Center(

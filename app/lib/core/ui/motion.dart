@@ -539,11 +539,15 @@ enum LoadPhase { loading, empty, error, content }
 /// Moves between loading, an empty page, an error and the content. New content
 /// within the same phase replaces the old one in place.
 class PhaseSwitcher extends StatefulWidget {
-  const PhaseSwitcher({super.key, required this.phase, required this.child, this.fill = true});
+  const PhaseSwitcher({super.key, required this.phase, required this.child, this.fill = true, this.loading});
   final LoadPhase phase;
 
   /// Not shown while loading.
   final Widget? child;
+
+  /// Stands in for the content from the first frame on. Without it the place
+  /// stays empty until the spinner of a long wait.
+  final Widget? loading;
 
   /// Whether it has a bounded height to fill. Inside a list it takes the height of its child instead.
   final bool fill;
@@ -557,7 +561,7 @@ class _PhaseSwitcherState extends State<PhaseSwitcher> {
 
   @override
   Widget build(BuildContext context) {
-    final PhaseSwitcher(:phase, :child, :fill) = widget;
+    final PhaseSwitcher(:phase, :child, :fill, :loading) = widget;
     final duration = Motion.of(context, Motion.standard);
     final switcher = AnimatedSwitcher(
       duration: duration,
@@ -568,7 +572,7 @@ class _PhaseSwitcherState extends State<PhaseSwitcher> {
       child: KeyedSubtree(
         key: ValueKey(phase),
         child: phase == LoadPhase.loading
-            ? Padding(padding: EdgeInsets.symmetric(vertical: fill ? 0 : 24), child: LateSpinner(waiting: _waiting))
+            ? loading ?? Padding(padding: EdgeInsets.symmetric(vertical: fill ? 0 : 24), child: LateSpinner(waiting: _waiting))
             : child!,
       ),
     );
@@ -613,9 +617,13 @@ class _LateSpinnerState extends State<LateSpinner> {
       Center(heightFactor: 1, child: SizedBox.square(dimension: 36, child: _late ? const CircularProgressIndicator() : null));
 }
 
-/// Page changes on Android and the Mac: the same shared axis as between the task list and a task.
+/// Page changes on Android and the Mac: the new page fades in over the old one, both moving along
+/// one axis. The old one never fades, or there would be a moment with neither of them to see.
 class AxisPageTransitionsBuilder extends PageTransitionsBuilder {
   const AxisPageTransitionsBuilder();
+
+  /// Done in [Motion.quick], so the two pages are not read through each other for long.
+  static final _fade = Interval(0, Motion.quick.inMilliseconds / Motion.page.inMilliseconds, curve: Motion.enter);
 
   @override
   Duration get transitionDuration => Motion.paced(Motion.page);
@@ -629,16 +637,20 @@ class AxisPageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     Widget axis(Animation<double> enter, Animation<double> leave) => AnimatedBuilder(
-      animation: leave,
-      // Between the old page fading out and the new one fading in nothing else is behind them.
+      animation: Listenable.merge([enter, leave]),
       builder: (context, child) => ColoredBox(
+        // Fills the edge the old page moves away from.
         color: leave.isDismissed ? Colors.transparent : Theme.of(context).scaffoldBackgroundColor,
-        child: child,
+        child: Transform.translate(
+          offset: Offset(30 * (1 - Motion.move.transform(enter.value) - Motion.move.transform(leave.value)), 0),
+          child: child,
+        ),
       ),
-      child: SharedAxisTransition(
+      child: DualTransitionBuilder(
         animation: enter,
-        secondaryAnimation: leave,
-        transitionType: SharedAxisTransitionType.horizontal,
+        forwardBuilder: (_, t, child) => FadeTransition(opacity: t.drive(CurveTween(curve: _fade)), child: child),
+        reverseBuilder: (_, t, child) =>
+            FadeTransition(opacity: ReverseAnimation(t).drive(CurveTween(curve: _fade.flipped)), child: child),
         child: child,
       ),
     );

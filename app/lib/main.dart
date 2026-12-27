@@ -69,7 +69,10 @@ class _ModoriAppState extends State<ModoriApp> with WidgetsBindingObserver {
   }
 
   @override
-  void didHaveMemoryPressure() => _trim();
+  void didHaveMemoryPressure() {
+    _trim();
+    widget.state.boards.dropLooks();
+  }
 
   void _updateVisibility() {
     final resting = _hidden || _minimized;

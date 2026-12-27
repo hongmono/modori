@@ -8,6 +8,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/tasks/presentation/reply_field.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -41,12 +42,13 @@ class _OfflineHub extends ChatHub {
 
 class _LibraryHub extends ChatHub implements LibraryApi {
   Completer<List<Json>> answer = Completer();
+  Completer<String> body = Completer();
   @override
   Future<List<Json>> schedules() => answer.future;
   @override
   Future<List<Json>> memories(String query) => answer.future;
   @override
-  Future<String> memory(String file) async => '본문';
+  Future<String> memory(String file) => body.future;
 }
 
 void _reduceMotion(WidgetTester t) {
@@ -342,19 +344,38 @@ void main() {
       await t.pumpAndSettle();
     });
 
-    testWidgets('a slow one does after 300 ms, then crosses to the error and to nothing found', (t) async {
+    testWidgets('a page without grey places of its own does after 300 ms', (t) async {
       final hub = await open(t);
-      await t.pump(ms * 300);
+      hub.answer.complete(item);
+      await t.pumpAndSettle();
+      await t.tap(find.text('첫 기억'));
+      await t.pump();
+      await t.pump(ms * 299);
+      expect(spinner, findsNothing);
+      await t.pump(ms * 20);
       await t.pump();
       expect(spinner, findsOneWidget);
+      hub.body.complete('본문');
+      await t.pumpAndSettle();
+      expect(spinner, findsNothing);
+      expect(find.text('본문'), findsOneWidget);
+    });
+
+    testWidgets('grey places cross to the error and to nothing found', (t) async {
+      final hub = await open(t);
+      final places = find.byType(Skeleton);
+      await t.pump(ms * 16);
+      expect(places, findsOneWidget);
+      await t.pump(ms * 320);
+      expect(places, findsOneWidget);
       hub.answer.completeError('no');
       await t.pump();
       await t.pump(ms * 100);
       final retry = find.text('불러오지 못했어요. 다시 시도');
-      expect(spinner, findsOneWidget);
+      expect(places, findsOneWidget);
       expect(retry, findsOneWidget);
       await t.pumpAndSettle();
-      expect(spinner, findsNothing);
+      expect(places, findsNothing);
       hub.answer = Completer()..complete([]);
       await t.tap(retry);
       await t.pump();

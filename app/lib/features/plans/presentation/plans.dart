@@ -5,10 +5,12 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/last_shown.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/sheet_page.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/theme.dart';
 
 import 'plan_dialog.dart';
@@ -34,7 +36,7 @@ class _PlansPage extends StatefulWidget {
 class _PlansPageState extends State<_PlansPage> {
   late final AppState _app = readApp(context);
   PlansApi get _api => _app.repository as PlansApi;
-  Plans? _all;
+  late Plans? _all = lastShown(_api, 'plans');
   bool _failed = false, _past = false;
   int _asked = 0;
 
@@ -65,6 +67,7 @@ class _PlansPageState extends State<_PlansPage> {
       _failed = all == null;
       if (all != null) {
         _all = all;
+        keepShown(_api, 'plans', all);
         _done.clear();
       }
     });
@@ -96,6 +99,10 @@ class _PlansPageState extends State<_PlansPage> {
     child: _all == null
         ? PhaseSwitcher(
             phase: _failed ? LoadPhase.error : LoadPhase.loading,
+            loading: const Padding(
+              padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: Skeleton(shape: SkeletonShape.cards, label: '불러오는 중'),
+            ),
             child: !_failed
                 ? null
                 : Center(

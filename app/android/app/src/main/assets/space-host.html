@@ -99,9 +99,32 @@ function install(initial) {
     if(initial.scroll) scrollTo(0,initial.scroll);
     parent.postMessage(encode({op:'ready'}),'*');
   },{once:true});
+  // The app covers the page until something of it is on the screen. WebKit does
+  // not report the first paint of a frame like this one, so look for it: text, a
+  // picture, a control or a coloured box. A page that shows none of them is
+  // uncovered a while after it has loaded.
+  if(!initial.chat) {
+    const shows=el=>{
+      const box=el.getBoundingClientRect();
+      if(box.width<1 || box.height<1 || box.bottom<=0 || box.top>=innerHeight) return false;
+      if(el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) return false;
+      if(el.matches('img,svg,canvas,video,input,button,textarea,select,hr')) return true;
+      for(const node of el.childNodes) if(node.nodeType===3 && node.data.trim()) return true;
+      const style=getComputedStyle(el);
+      return style.backgroundImage!=='none' || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor);
+    };
+    let late=false;
+    addEventListener('load',()=>setTimeout(()=>late=true,2000),{once:true});
+    const look=()=>{
+      if(!late && ![...document.body?.querySelectorAll('*') ?? []].some(shows)) return requestAnimationFrame(look);
+      // This frame is drawn after its callbacks. By the second one from here it is out.
+      requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage(encode({op:'drawn'}),'*')));
+    };
+    requestAnimationFrame(look);
+  }
 }
 
-let port,frame,version,scroll=0,ready=false,snapshot;
+let port,frame,shown,version,scroll=0,ready=false,snapshot;
 addEventListener('message',e=>{
   if(!port && e.ports.length===1 && e.data==='bind') {
     port=e.ports[0];
@@ -109,6 +132,9 @@ addEventListener('message',e=>{
       const msg=JSON.parse(event.data);
       if(typeof msg.html==='string'){
         const old=frame;
+        // What is on the screen stays above the new page until that has drawn.
+        if(old===shown) old?.setAttribute('style','position:absolute;inset:0;z-index:1;pointer-events:none');
+        else old.remove();
         version=msg.version;
         snapshot={chat:msg.chat===true,data:msg.data,theme:msg.theme,contentVersion:msg.contentVersion,scroll};
         ready=false;
@@ -122,7 +148,6 @@ addEventListener('message',e=>{
           '<style>html{background:var(--modori-background);color:var(--modori-text);font-family:system-ui,sans-serif}input,button,textarea{font:inherit}body{margin:0;padding-bottom:20px}</style>'+
           (msg.chat?'<style>body{padding:12px;line-height:1.5;overflow-wrap:anywhere}img,svg,video,canvas{max-width:100%;height:auto}pre{overflow:auto}a{color:var(--modori-accent)}table{display:block;overflow:auto}</style>':'')+
           '<script>('+install.toString()+')('+config+')<\/script>'+msg.html;
-        old?.remove();
         document.body.append(frame);
       }else if(frame && msg.version===version){
         if(msg.theme) snapshot.theme=msg.theme;
@@ -143,6 +168,12 @@ addEventListener('message',e=>{
   if(msg.op==='ready'){
     ready=true;
     frame.contentWindow.postMessage(snapshot,'*');
+    return;
+  }
+  if(!snapshot.chat && msg.op==='drawn'){
+    if(shown!==frame) shown?.remove();
+    shown=frame;
+    port.postMessage(JSON.stringify({op:'drawn',version,id:0}));
     return;
   }
   if(!snapshot.chat && msg.op==='boundary'){

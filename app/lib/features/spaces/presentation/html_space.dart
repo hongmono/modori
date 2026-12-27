@@ -4,12 +4,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/free_memory.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/external_link.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
@@ -17,6 +19,7 @@ import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/room_read.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
+import 'package:modori/features/spaces/presentation/space_sync.dart';
 import 'package:modori/features/navigation/presentation/channel_menu.dart';
 
 class HtmlSpaceBoard extends StatelessWidget {
@@ -111,12 +114,36 @@ class _Sandbox extends StatefulWidget {
 class _SandboxState extends State<_Sandbox> {
   MethodChannel? channel;
   int? loaded, loading, touch;
-  bool failed = false, ready = false, opening = false;
+  // [drawn] once something of the page is on the screen, which is later than [loaded].
+  bool failed = false, ready = false, drawn = false, opening = false;
+  Timer? stuck;
   int generation = 0;
   int attempt = 0;
+  final screen = GlobalKey();
+
+  // A program covers itself with how it looked when it was left, until it has
+  // drawn again. Only Android draws the page into the app's own picture.
+  late HtmlLook? look = widget.state.boards.takeLook(widget.doc.id);
+
+  @override
+  void deactivate() {
+    final boundary = screen.currentContext?.findRenderObject();
+    if (drawn && !failed && defaultTargetPlatform == TargetPlatform.android && boundary is RenderRepaintBoundary) {
+      final scale = View.of(context).devicePixelRatio;
+      try {
+        look = (picture: boundary.toImageSync(pixelRatio: scale), scale: scale, theme: widget.theme);
+      } catch (_) {
+        // Without it the page colour waits, then the cards.
+      }
+    }
+    if (look case final kept?) widget.state.boards.keepLook(widget.doc.id, kept);
+    look = null;
+    super.deactivate();
+  }
 
   @override
   void dispose() {
+    stuck?.cancel();
     channel?.setMethodCallHandler(null);
     // The web engine stays loaded for good, some 60 MB of it.
     releaseUnusedMemory();
@@ -128,7 +155,9 @@ class _SandboxState extends State<_Sandbox> {
     channel?.setMethodCallHandler(null);
     final next = MethodChannel('modori/html/$id');
     channel = next;
+    stuck?.cancel();
     ready = false;
+    if (drawn) setState(() => drawn = false);
     loaded = loading = null;
     generation++;
     next.setMethodCallHandler((call) async {
@@ -139,6 +168,8 @@ class _SandboxState extends State<_Sandbox> {
       }
       if (call.method == 'ready') {
         ready = true;
+        // Also after the page's process ended and it starts over, empty.
+        if (drawn) setState(() => drawn = false);
         await _load();
       } else if (call.method == 'request' && call.arguments is String) {
         await _request(call.arguments, next);
@@ -184,8 +215,11 @@ class _SandboxState extends State<_Sandbox> {
       failed = false;
       await _update({..._snapshot(), 'html': source, 'theme': widget.theme});
       if (mounted && ticket == generation && !failed) {
-        widget.state.boards.markDrawn(widget.doc.id);
         setState(() => loaded = version);
+        if (!drawn) {
+          stuck?.cancel();
+          stuck = Timer(const Duration(seconds: 10), () => setState(() => failed = true));
+        }
       }
     } catch (_) {
       if (mounted && ticket == generation) setState(() => failed = true);
@@ -196,16 +230,29 @@ class _SandboxState extends State<_Sandbox> {
 
   Future<void> _request(String text, MethodChannel from) async {
     if (text.length > 131200) return;
-    final s = widget.state;
-    final doc = s.boards.detail(widget.doc.id);
-    if (doc == null || s.chat.roomId != doc.id || loaded != doc.htmlVersion || s.tab != AppTab.chat) return;
     final dynamic msg;
     try {
       msg = jsonDecode(text);
     } on FormatException {
       return;
     }
-    if (msg is! Json || msg['version'] != loaded || msg['id'] is! int) return;
+    if (msg is! Json || msg['id'] is! int) return;
+    // A quick page can be drawn before the call that loaded it is answered.
+    if (msg['op'] == 'drawn' && msg['version'] == (loading ?? loaded)) {
+      stuck?.cancel();
+      widget.state.boards.markDrawn(widget.doc.id);
+      look?.picture.dispose();
+      look = null;
+      setState(() {
+        drawn = true;
+        failed = false;
+      });
+      return;
+    }
+    if (msg['version'] != loaded) return;
+    final s = widget.state;
+    final doc = s.boards.detail(widget.doc.id);
+    if (doc == null || s.chat.roomId != doc.id || loaded != doc.htmlVersion || s.tab != AppTab.chat) return;
     if (msg['op'] == 'boundary') {
       if (touch case final pointer?) {
         context.findAncestorStateOfType<RevealDrawerState>()?.webBoundary(pointer, left: msg['left'] == true, right: msg['right'] == true);
@@ -243,13 +290,18 @@ class _SandboxState extends State<_Sandbox> {
     });
   }
 
+  static const _cards = Padding(
+    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
+  );
+
   @override
   Widget build(BuildContext context) {
     final platform = defaultTargetPlatform;
     if (!const {TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}.contains(platform)) {
       return const Center(child: Text('이 기기에서는 HTML 미리보기를 지원하지 않아요.'));
     }
-    if (!failed && loaded == widget.doc.htmlVersion) readRoomOnOpen(context, widget.doc.id);
+    if (!failed && drawn && loaded == widget.doc.htmlVersion) readRoomOnOpen(context, widget.doc.id);
     // A phone's WebView takes every touch in it. The drawer only learns which
     // finger is down so the page's boundary hint can hand that drag over.
     final gestures = {Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer())};
@@ -258,47 +310,50 @@ class _SandboxState extends State<_Sandbox> {
       children: [
         platform == TargetPlatform.macOS
             ? AppKitView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created)
-            : Listener(
-                onPointerDown: (e) => touch = e.pointer,
-                onPointerUp: (_) => touch = null,
-                onPointerCancel: (_) => touch = null,
-                child: platform == TargetPlatform.iOS
-                    ? UiKitView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures)
-                    : AndroidView(viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures),
+            : RepaintBoundary(
+                key: screen,
+                child: Listener(
+                  onPointerDown: (e) => touch = e.pointer,
+                  onPointerUp: (_) => touch = null,
+                  onPointerCancel: (_) => touch = null,
+                  child: platform == TargetPlatform.iOS
+                      ? UiKitView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures)
+                      : AndroidView(key: ValueKey(attempt), viewType: 'modori/html', onPlatformViewCreated: _created, gestureRecognizers: gestures),
+                ),
               ),
         if (failed)
           ColoredBox(
             color: context.palette.background,
             child: Center(
               child: TextButton.icon(
-                onPressed: () {
-                  if (ready) {
-                    unawaited(_load());
-                    return;
-                  }
-                  setState(() {
-                    failed = false;
-                    attempt++;
-                  });
-                },
+                // In a new view: a page that hangs would not take its source again.
+                onPressed: () => setState(() {
+                  failed = drawn = false;
+                  attempt++;
+                }),
                 icon: const Icon(Symbols.refresh),
                 label: const Text('화면 다시 불러오기'),
               ),
             ),
           )
-        else if (loaded == null)
-          // Covers the blank page until the program has drawn itself. Only its
-          // first drawing in this session waits behind cards; a program seen
-          // before comes back from memory in a moment.
+        else if (!drawn)
+          // Covers the blank page until the program has drawn itself. Its first
+          // drawing in this session waits behind cards. A program seen before
+          // is usually back in a moment, so the cards come only when it is not.
           ColoredBox(
             key: const ValueKey('html-cover'),
             color: context.palette.background,
-            child: widget.state.boards.drewHtml(widget.doc.id)
-                ? null
-                : const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Skeleton(key: ValueKey('html-skeleton'), shape: SkeletonShape.cards, label: '화면 불러오는 중'),
-                  ),
+            child: mapEquals(look?.theme, widget.theme)
+                ? RawImage(image: look!.picture, scale: look!.scale, fit: BoxFit.none, alignment: Alignment.topLeft)
+                : widget.state.boards.drewHtml(widget.doc.id)
+                ? TweenAnimationBuilder(
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: LateSpinner.delay + Motion.quick,
+                    curve: Interval(LateSpinner.delay.inMilliseconds / (LateSpinner.delay + Motion.quick).inMilliseconds, 1),
+                    builder: (_, shown, child) => shown == 0 ? const SizedBox() : Opacity(opacity: shown, child: child),
+                    child: _cards,
+                  )
+                : _cards,
           ),
       ],
     );

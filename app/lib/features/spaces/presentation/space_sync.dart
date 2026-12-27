@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
@@ -18,13 +20,19 @@ abstract class SpaceState with _$SpaceState {
   }) = _SpaceState;
 }
 
+/// A program as it was left, in the [theme] it had then.
+typedef HtmlLook = ({ui.Image picture, double scale, Json theme});
+
 final spaceProvider = NotifierProvider<SpaceController, SpaceState>(SpaceController.new);
 
 class SpaceController extends Notifier<SpaceState> {
   late final app = ref.read(appProvider);
   @override
   SpaceState build() {
-    ref.onDispose(() => pauseSpaces(true));
+    ref.onDispose(() {
+      pauseSpaces(true);
+      dropLooks();
+    });
     return const SpaceState();
   }
 
@@ -81,6 +89,23 @@ class SpaceController extends Notifier<SpaceState> {
   bool drewHtml(String id) => _drawn.contains(id);
   void markDrawn(String id) => _drawn.add(id);
 
+  // How the programs left last looked. Each is a picture of the whole screen.
+  final _looks = <String, HtmlLook>{};
+  HtmlLook? takeLook(String id) => _looks.remove(id);
+  void keepLook(String id, HtmlLook look) {
+    _looks[id] = look;
+    while (_looks.length > 2) {
+      _looks.remove(_looks.keys.first)!.picture.dispose();
+    }
+  }
+
+  void dropLooks() {
+    for (final look in _looks.values) {
+      look.picture.dispose();
+    }
+    _looks.clear();
+  }
+
   Future<String> htmlSource(String id, int version) async {
     final api = repository, key = (id, version);
     final kept = _html.remove(key);
@@ -118,6 +143,7 @@ class SpaceController extends Notifier<SpaceState> {
     _pages = null;
     _html.clear();
     _drawn.clear();
+    dropLooks();
     pauseSpaces(false);
   }
 

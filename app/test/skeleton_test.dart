@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:modori/core/network/repository.dart';
+import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -334,54 +336,147 @@ void main() {
     });
   }
 
-  testWidgets('an HTML space waits behind cards only for its first drawing', (tester) async {
-    final hub = _Hub();
-    hub.docs.firstWhere((d) => d['id'] == 'recipe').addAll({'kind': 'html', 'htmlVersion': 1, 'data': <String, dynamic>{}});
-    final messenger = tester.binding.defaultBinaryMessenger;
-    late MethodChannel channel;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
-      if (call.method == 'create') {
-        channel = MethodChannel('modori/html/${call.arguments['id']}');
-        messenger.setMockMethodCallHandler(channel, (_) async => null);
-        return 1;
-      }
-      if (call.method == 'resize') return {'width': call.arguments['width'], 'height': call.arguments['height']};
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
-    Future<void> ready() async {
-      await messenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(const MethodCall('ready')), (_) {});
-      await tester.pumpAndSettle();
-    }
-
+  group('an HTML space', () {
     final html = find.byKey(const ValueKey('html-skeleton'));
     final cover = find.byKey(const ValueKey('html-cover'));
-    final s = await pumpApp(tester, const Size(410, 920), hub: hub);
-    addTearDown(s.dispose);
-    s.chat.openRoom('recipe');
-    await _open(tester);
-    // The board has come, the program has not drawn yet.
-    expect(find.byType(AndroidView), findsOneWidget);
-    expect(html, findsOneWidget);
-    await ready();
-    expect(html, findsNothing);
-    expect(cover, findsNothing);
-    expect(hub.htmlLoads, [('recipe', 1)]);
+    final retry = find.text('화면 다시 불러오기');
+    late _Hub hub;
+    late MethodChannel channel;
+    late int creates;
 
-    s.chat.openRoom('english');
-    await tester.pumpAndSettle();
-    expect(find.byType(AndroidView), findsNothing);
-    s.chat.openRoom('recipe');
-    await _open(tester);
-    expect(find.byType(AndroidView), findsOneWidget);
-    // Reopened before the new view is ready: the page colour, not the cards.
-    expect(cover, findsOneWidget);
-    expect(html, findsNothing);
-    expect(_forum, findsNothing);
-    await ready();
-    expect(cover, findsNothing);
-    // Its source came from memory.
-    expect(hub.htmlLoads, [('recipe', 1)]);
+    Future<void> emit(WidgetTester tester, String method, [Json? message]) async {
+      final call = MethodCall(method, message == null ? null : jsonEncode(message));
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(channel.name, channel.codec.encodeMethodCall(call), (_) {});
+      await tester.pump();
+    }
+
+    Future<void> drawn(WidgetTester tester, [int version = 1]) => emit(tester, 'request', {'op': 'drawn', 'version': version, 'id': 0});
+
+    Future<AppState> start(WidgetTester tester) async {
+      hub = _Hub();
+      creates = 0;
+      hub.docs.firstWhere((d) => d['id'] == 'recipe').addAll({'kind': 'html', 'htmlVersion': 1, 'data': <String, dynamic>{}});
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+        if (call.method == 'create') {
+          creates++;
+          channel = MethodChannel('modori/html/${call.arguments['id']}');
+          messenger.setMockMethodCallHandler(channel, (_) async => null);
+          return 1;
+        }
+        if (call.method == 'resize') return {'width': call.arguments['width'], 'height': call.arguments['height']};
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+      final s = await pumpApp(tester, const Size(410, 920), hub: hub);
+      addTearDown(s.dispose);
+      s.chat.openRoom('recipe');
+      await _open(tester);
+      return s;
+    }
+
+    testWidgets('waits behind cards until its first drawing is on the screen', (tester) async {
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      final page = android ? AndroidView : UiKitView;
+      final s = await start(tester);
+      // The board has come, the program has not drawn yet.
+      expect(find.byType(page), findsOneWidget);
+      expect(html, findsOneWidget);
+      // The page has its source, which says nothing about what it shows.
+      await emit(tester, 'ready');
+      await tester.pump(const Duration(seconds: 3));
+      expect(hub.htmlLoads, [('recipe', 1)]);
+      expect(html, findsOneWidget);
+      // Another version's drawing is not this one's.
+      await drawn(tester, 7);
+      expect(html, findsOneWidget);
+      await drawn(tester);
+      expect(cover, findsNothing);
+      await tester.pumpAndSettle();
+
+      s.chat.openRoom('english');
+      await tester.pumpAndSettle();
+      expect(find.byType(page), findsNothing);
+      s.chat.openRoom('recipe');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      // A quick reopen: how it looked before, or the page colour where the app
+      // has no picture of it. Not the cards.
+      final look = find.descendant(of: cover, matching: find.byType(RawImage));
+      expect(find.byType(page), findsOneWidget);
+      expect(cover, findsOneWidget);
+      expect(look, android ? findsOneWidget : findsNothing);
+      expect(html, findsNothing);
+      expect(_forum, findsNothing);
+      await emit(tester, 'ready');
+      expect(cover, findsOneWidget);
+      // A slow one does not stay blank.
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(look, android ? findsOneWidget : findsNothing);
+      expect(html, android ? findsNothing : findsOneWidget);
+      await drawn(tester);
+      expect(cover, findsNothing);
+      await tester.pumpAndSettle();
+      // Its source came from memory.
+      expect(hub.htmlLoads, [('recipe', 1)]);
+    }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
+    testWidgets('left in another size opens behind cards, not a wrong picture', (tester) async {
+      final s = await start(tester);
+      await emit(tester, 'ready');
+      await drawn(tester);
+      await tester.pumpAndSettle();
+      s.chat.openRoom('english');
+      await tester.pumpAndSettle();
+      setSize(tester, const Size(500, 920));
+      await tester.pumpAndSettle();
+      s.chat.openRoom('recipe');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.descendant(of: cover, matching: find.byType(RawImage)), findsNothing);
+      expect(html, findsOneWidget);
+    });
+
+    testWidgets('that never draws offers to load it again', (tester) async {
+      await start(tester);
+      await emit(tester, 'ready');
+      await tester.pump(const Duration(seconds: 11));
+      expect(retry, findsOneWidget);
+      expect(cover, findsNothing);
+
+      await tester.tap(retry);
+      await _open(tester);
+      // The stuck page is given up for a new one.
+      expect(creates, 2);
+      expect(html, findsOneWidget);
+      await emit(tester, 'ready');
+      await drawn(tester);
+      expect(cover, findsNothing);
+      expect(retry, findsNothing);
+      await tester.pump(const Duration(seconds: 11));
+      expect(retry, findsNothing);
+    });
+
+    testWidgets('that draws after all takes the place of the retry button', (tester) async {
+      await start(tester);
+      await emit(tester, 'ready');
+      await tester.pump(const Duration(seconds: 11));
+      expect(retry, findsOneWidget);
+      await drawn(tester);
+      expect(retry, findsNothing);
+      expect(cover, findsNothing);
+    });
+
+    testWidgets('whose page process ended is covered again until it has drawn', (tester) async {
+      await start(tester);
+      await emit(tester, 'ready');
+      await drawn(tester);
+      expect(cover, findsNothing);
+      await emit(tester, 'ready');
+      expect(cover, findsOneWidget);
+      await drawn(tester);
+      expect(cover, findsNothing);
+    });
   });
 
   testWidgets('a screen channel shows cards until its first page, and opens on it again', (tester) async {

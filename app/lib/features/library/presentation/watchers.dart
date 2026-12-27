@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/last_shown.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
+import 'package:modori/core/ui/skeleton.dart';
 
 // Earlier versions let the owner hide this list in channel management.
 class HiddenWatchers extends StatefulWidget {
@@ -44,7 +46,7 @@ class Watchers extends StatefulWidget {
 }
 
 class WatchersState extends State<Watchers> {
-  List<Map<String, dynamic>>? rows;
+  late List<Map<String, dynamic>>? rows = lastShown(widget.api, 'watchers');
   int generation = 0;
   bool failed = false;
   String? saving;
@@ -69,6 +71,7 @@ class WatchersState extends State<Watchers> {
     final token = ++generation;
     try {
       final result = await widget.api.watchers();
+      keepShown(widget.api, 'watchers', result);
       if (mounted && token == generation) {
         setState(() {
           rows = result;
@@ -119,7 +122,11 @@ class WatchersState extends State<Watchers> {
         : items.isEmpty
         ? (failed ? LoadPhase.error : LoadPhase.empty)
         : LoadPhase.content;
-    return PhaseSwitcher(phase: phase, child: ListView(
+    const loading = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14),
+      child: Skeleton(shape: SkeletonShape.rows, label: '불러오는 중'),
+    );
+    return PhaseSwitcher(phase: phase, loading: loading, child: ListView(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       children: [
         if (failed) TextButton(onPressed: load, child: const Text('상태를 확인하지 못했어요. 다시 시도')),

@@ -71,12 +71,30 @@ internal class HtmlSpace(context: Context, private val channel: MethodChannel) :
             pair[0].setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
                 override fun onMessage(port: WebMessagePort, message: WebMessage) {
                     val text = message.data ?: return
-                    if (!disposed && text.length <= 131200) channel.invokeMethod("request", text)
+                    if (disposed || text.length > 131200) return
+                    if (text.startsWith("{\"op\":\"drawn\"")) onScreen(page) { channel.invokeMethod("request", text) }
+                    else channel.invokeMethod("request", text)
                 }
             })
             page.postWebMessage(WebMessage("bind", arrayOf(pair[1])), origin)
             channel.invokeMethod("ready", null)
         }
+    }
+
+    // The page is drawn in another process and reaches this view later. The callback
+    // comes when the view's next drawing has it. The app takes that drawing into its
+    // own picture a frame after, and shows it the next.
+    private fun onScreen(page: WebView, then: () -> Unit) {
+        fun frames(left: Int) {
+            if (disposed) return
+            if (left == 0) then() else page.postOnAnimation { frames(left - 1) }
+        }
+        page.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                page.invalidate()
+                frames(3)
+            }
+        })
     }
 
     init {

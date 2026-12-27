@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/state/last_shown.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -38,7 +40,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _query = TextEditingController();
   late Future<List<Json>> _items = _load();
 
-  Future<List<Json>> _load() => widget.memories ? widget.api.memories(_query.text.trim()) : widget.api.schedules();
+  String get _page => widget.memories ? 'memories' : 'schedules';
+
+  Future<List<Json>> _load() async {
+    final query = _query.text.trim();
+    final items = await (widget.memories ? widget.api.memories(query) : widget.api.schedules());
+    if (query.isEmpty) keepShown(widget.api, _page, items);
+    return items;
+  }
 
   void _refresh() {
     if (watcherKey.currentState != null) {
@@ -122,10 +131,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 Expanded(
                   child: FutureBuilder<List<Json>>(
                     future: _items,
+                    initialData: lastShown(widget.api, _page),
                     builder: (context, snapshot) {
                       if (snapshot.hasError) return PhaseSwitcher(phase: LoadPhase.error, child: _retry(_refresh));
                       final items = snapshot.data;
-                      if (items == null) return const PhaseSwitcher(phase: LoadPhase.loading, child: null);
+                      if (items == null) {
+                        return const PhaseSwitcher(
+                          phase: LoadPhase.loading,
+                          loading: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: Skeleton(shape: SkeletonShape.rows, label: '불러오는 중'),
+                          ),
+                          child: null,
+                        );
+                      }
                       if (items.isEmpty) {
                         final none = widget.memories ? '일치하는 기억이 없어요.' : '시간을 정해 둔 일이 없어요.';
                         return PhaseSwitcher(

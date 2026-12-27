@@ -20,6 +20,9 @@ enum SkeletonShape {
 
   /// A program or screen: cards of a few heights.
   cards,
+
+  /// A plain list: a title and two lines, without cards.
+  rows,
 }
 
 /// Grey places in the layout of what is coming, with one light band passing
@@ -123,6 +126,8 @@ class _Places extends CustomPainter {
         _grid(size);
       case SkeletonShape.cards:
         _cards(size);
+      case SkeletonShape.rows:
+        _rows(size);
     }
   }
 
@@ -250,6 +255,17 @@ class _Places extends CustomPainter {
           }
       }
       y += h + 12;
+    }
+  }
+
+  void _rows(Size size) {
+    const lines = [(.46, .7), (.6, .52), (.38, .64)];
+    for (var i = 0; i * 92 < size.height; i++) {
+      final y = i * 92.0;
+      final (title, line) = lines[i % lines.length];
+      _bar(0, y + 12, size.width * title, 16);
+      _bar(0, y + 38, size.width * line, 12);
+      _bar(0, y + 58, size.width * .3, 12);
     }
   }
 

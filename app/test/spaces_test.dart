@@ -383,10 +383,11 @@ void main() {
       if (call.method == 'resize') return {'width': call.arguments['width'], 'height': call.arguments['height']};
       return null;
     });
-    Future<void> emit(String method, [Json? args]) async {
+    Future<void> emit(String method, [Json? args, bool settles = true]) async {
       final bytes = channel.codec.encodeMethodCall(MethodCall(method, args == null ? null : jsonEncode(args)));
       await messenger.handlePlatformMessage(channel.name, bytes, (_) {});
-      await tester.pumpAndSettle();
+      // The cards before the first drawing never stand still.
+      settles ? await tester.pumpAndSettle() : await tester.pump();
     }
 
     Future<void> event() async {
@@ -410,7 +411,11 @@ void main() {
     expect(find.ancestor(of: find.byType(view), matching: find.byType(Listener)), findsWidgets);
     expect(s.chat.channelUnreadCount('recipe'), 1);
     expect(hub.row('recipe')['readSeq'], 0);
-    await emit('ready');
+    // It counts as read once it is on the screen.
+    expect(hub.reads.last, isNot(('recipe', 9)));
+    await emit('ready', null, false);
+    expect(hub.reads.last, isNot(('recipe', 9)));
+    await emit('request', {'version': 1, 'id': 0, 'op': 'drawn'});
     expect(hub.reads.last, ('recipe', 9));
     expect(s.chat.channelUnreadCount('recipe'), 0);
     expect(outgoing.single['html'], '<p>version 1</p>');
@@ -480,7 +485,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(creates, 2);
-    await emit('ready');
+    await emit('ready', null, false);
     s.chat.openRoom('chat', conversation: true);
     await tester.pumpAndSettle();
     expect(find.byType(view), findsNothing);
