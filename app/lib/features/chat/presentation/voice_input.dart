@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:modori/features/chat/domain/voice.dart';
+import 'package:modori/features/chat/presentation/voice_wave.dart';
 
 /// Opens the microphone while it is listened to, and asks for the permission the first time.
 const microphone = EventChannel('modori/microphone');
@@ -16,19 +17,26 @@ enum VoicePhase {
 
   /// The microphone is closed and the last words are on their way.
   finishing,
+
+  /// The same, and what was said is sent after them.
+  sending,
 }
 
 /// Writes what is said into a text field while it is said. Words go in at the caret and
 /// everything around them stays. Any other change of the text ends the entry and keeps
-/// the text as it then is.
+/// the text as it then is. Only [send] sends, and only when the last words have come.
 class VoiceInput extends ChangeNotifier {
-  VoiceInput({required this.text, required this.write, required this.notice}) {
+  VoiceInput({required this.text, required this.write, required this.submit, required this.notice}) {
     text.addListener(_edited);
   }
 
   final TextEditingController text;
   final ValueChanged<TextEditingValue> write;
+
+  /// Sends what stands in the field.
+  final VoidCallback submit;
   final ValueChanged<String> notice;
+  final levels = SoundLevels();
 
   VoicePhase _phase = VoicePhase.off;
   VoicePhase get phase => _phase;
@@ -38,9 +46,13 @@ class VoiceInput extends ChangeNotifier {
   VoiceLine? _line;
   StreamSubscription<dynamic>? _sound;
 
-  // The text before and after the words, once the first ones have come.
+  // The field as it was, and the text before and after the words, once the first ones have come.
+  TextEditingValue? _before;
   (String, String)? _around;
   String _settled = '';
+  bool _spoken = false;
+
+  /// The text of the field while nobody else may change it.
   String? _written;
 
   static final _word = RegExp(r'^[\p{L}\p{N}]', unicode: true);
@@ -66,6 +78,7 @@ class VoiceInput extends ChangeNotifier {
       (piece) {
         if (_entry != entry) return;
         line.audio(piece as Uint8List);
+        levels.add(piece);
         if (_phase == VoicePhase.opening) _set(VoicePhase.listening);
       },
       onError: (Object error) {
@@ -78,32 +91,67 @@ class VoiceInput extends ChangeNotifier {
       while (true) {
         final heard = await line.next();
         if (_entry != entry) return;
-        if (heard == null) return _end();
-        _hear(heard);
+        if (heard == null) return _end(_phase == VoicePhase.sending ? _reason(VoiceEnd.dropped) : null);
+        final end = heard.end;
+        // A failure brings no words. It must not take back the last guess.
+        if (end == null || end == VoiceEnd.finished) _hear(heard);
         if (_entry != entry) return;
-        if (heard.end case final end?) return _end(_reason(end));
+        if (end == VoiceEnd.finished && _phase == VoicePhase.sending) return _submit();
+        if (end != null) return _end(_reason(end));
       }
     } catch (_) {
       if (_entry == entry) _end(_failed);
     }
   }
 
-  /// Closes the microphone and waits for the last words.
+  /// Closes the microphone and waits for the last words. Nothing is sent after them, also
+  /// when [send] was asked for before.
   void stop() {
     switch (_phase) {
       case VoicePhase.opening:
-        cancel();
+        close();
       case VoicePhase.listening:
-        _silence();
+        _finish(VoicePhase.finishing);
+      case VoicePhase.sending:
         _set(VoicePhase.finishing);
-        _line?.finish();
       case VoicePhase.off || VoicePhase.finishing:
     }
   }
 
+  /// Closes the microphone, waits for the last words and sends. Without any word nothing is sent.
+  void send() {
+    switch (_phase) {
+      case VoicePhase.listening || VoicePhase.finishing:
+        // From here on a changed text is not what the owner sent.
+        _written ??= text.text;
+        _finish(VoicePhase.sending);
+      case VoicePhase.off || VoicePhase.opening || VoicePhase.sending:
+    }
+  }
+
   /// Ends at once. What already stands in the field stays.
-  void cancel() {
+  void close() {
     if (_phase != VoicePhase.off) _end();
+  }
+
+  /// Ends at once and takes back what was said.
+  void cancel() {
+    final before = _before;
+    close();
+    if (before != null) write(before);
+  }
+
+  void _finish(VoicePhase phase) {
+    final open = _phase == VoicePhase.listening;
+    _silence();
+    _set(phase);
+    if (open) _line?.finish();
+  }
+
+  void _submit() {
+    if (!_spoken) return cancel();
+    _end();
+    submit();
   }
 
   String? _reason(VoiceEnd end) => switch (end) {
@@ -118,9 +166,11 @@ class VoiceInput extends ChangeNotifier {
   void _hear(Heard heard) {
     _settled += heard.settled;
     var words = (_settled + heard.pending).trimLeft();
+    _spoken = words.isNotEmpty;
     if (_around == null) {
       if (words.isEmpty) return;
       final value = text.value;
+      _before = value.copyWith(composing: TextRange.empty);
       final at = value.selection.isValid ? value.selection.end : value.text.length;
       final before = value.text.substring(0, at), after = value.text.substring(at);
       final apart = before.isEmpty || before.trimRight() != before;
@@ -147,7 +197,7 @@ class VoiceInput extends ChangeNotifier {
     if (_written == null || text.text == _written) return;
     // A changed draft can arrive while widgets are built. Nobody may be told then.
     scheduleMicrotask(() {
-      if (_written != null && text.text != _written) cancel();
+      if (_written != null && text.text != _written) close();
     });
   }
 
@@ -162,8 +212,11 @@ class VoiceInput extends ChangeNotifier {
     _line?.close();
     _line = null;
     _around = null;
+    _before = null;
+    _spoken = false;
     _written = null;
     _settled = '';
+    levels.clear();
     _set(VoicePhase.off);
     if (message != null) notice(message);
   }
@@ -180,6 +233,7 @@ class VoiceInput extends ChangeNotifier {
     _entry = null;
     _silence();
     _line?.close();
+    levels.dispose();
     super.dispose();
   }
 }

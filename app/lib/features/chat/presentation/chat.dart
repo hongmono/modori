@@ -41,6 +41,7 @@ import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/chat/presentation/voice_input.dart';
+import 'package:modori/features/chat/presentation/voice_wave.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks_panel.dart';
@@ -1360,17 +1361,33 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
 
   void _focusChanged() {
     // Whoever turns to the keyboard no longer waits for the microphone.
-    if (_focus.hasFocus && _voice.phase == VoicePhase.opening) _voice.cancel();
+    if (_focus.hasFocus && _voice.phase == VoicePhase.opening) _voice.close();
     setState(() => _submitted = false);
   }
 
-  late final _voice = VoiceInput(text: _c, write: _hear, notice: _notice);
+  late final _voice = VoiceInput(text: _c, write: _hear, submit: _sendHeard, notice: _notice);
+
+  /// The hub and the room that are spoken to.
+  (Object, String)? _spokenTo;
+  (Object, String) _place(AppState s) => (s.repository, s.chat.roomId);
+
+  void _listen(AppState s) {
+    _spokenTo = _place(s);
+    unawaited(_voice.start(s.repository as VoiceApi));
+  }
+
+  // The last words can come between a change of the room and the next frame.
+  void _sendHeard() {
+    final s = readApp(context);
+    if (_spokenTo == _place(s) && _ready(s)) _send();
+  }
 
   bool get _hasVoice => (isMac || _android) && context.assistant.voice && readApp(context).repository is VoiceApi;
 
   void _voiceChanged() => setState(() {});
 
   void _hear(TextEditingValue next) {
+    if (_spokenTo != _place(readApp(context))) return _voice.close();
     _c.value = next;
     readApp(context).chat.setDraft(_c.plain, linked: _c.text);
     setState(() => _submitted = false);
@@ -1694,7 +1711,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   void _send({bool hardware = false}) {
-    _voice.cancel();
+    _voice.close();
     final sent = _c.value;
     _commands.currentState?.close();
     if (sent.text.startsWith('/model ') || sent.text.startsWith('/thinking ')) _commands.currentState?.settingSent();
@@ -1918,24 +1935,56 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
 
   bool _ready(AppState s) => (s.chat.draft.trim().isNotEmpty || s.chat.attachments.isNotEmpty) && !s.chat.sending && !_importing;
 
-  Widget _controls(AppState s, Widget? chip, double chipWidth) {
+  /// What the microphone does, beside its two buttons.
+  Widget _hearing(double height) {
+    final words = switch (_voice.phase) {
+      VoicePhase.opening => '마이크를 켜고 있어요',
+      VoicePhase.finishing => '마저 받아쓰고 있어요…',
+      VoicePhase.sending => '마저 듣고 보낼게요…',
+      VoicePhase.off || VoicePhase.listening => '듣고 있어요',
+    };
+    final waits = _voice.phase == VoicePhase.finishing || _voice.phase == VoicePhase.sending;
+    return Semantics(
+      key: const ValueKey('hearing'),
+      container: true,
+      liveRegion: true,
+      label: words,
+      excludeSemantics: true,
+      child: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.quick),
+        child: waits
+            ? Align(
+                key: const ValueKey('last-words'),
+                alignment: Alignment.centerRight,
+                child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+              )
+            : Padding(
+                key: const ValueKey('wave'),
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: height / 7),
+                child: VoiceWave(levels: _voice.levels),
+              ),
+      ),
+    );
+  }
+
+  Widget _controls(AppState s, Widget? chip, double chipWidth, double controls, double opened) {
+    final speaking = _voice.phase != VoicePhase.off;
     final size = isMac
         ? 30.0
-        : widget.compact
+        : widget.compact && !speaking
         ? 36.0
         : 40.0;
     final ready = _ready(s);
     final voice = _hasVoice;
     final empty = s.chat.draft.trim().isEmpty && s.chat.attachments.isEmpty;
     final (role, act) = switch (_voice.phase) {
-      VoicePhase.listening => (SendRole.stop, _voice.stop),
       VoicePhase.off when voice && empty && !_focus.hasFocus && !s.chat.sending && !_importing => (
         SendRole.listen,
-        () => unawaited(_voice.start(s.repository as VoiceApi)),
+        () => _listen(s),
       ),
       VoicePhase.off => (SendRole.send, ready ? _send : null),
-      VoicePhase.opening => (SendRole.listen, null),
-      VoicePhase.finishing => (SendRole.stop, null),
+      VoicePhase.listening || VoicePhase.finishing => (SendRole.send, _voice.send),
+      VoicePhase.opening || VoicePhase.sending => (SendRole.send, null),
     };
     return Row(
       children: [
@@ -1944,18 +1993,33 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           onPressed: s.chat.sending || _importing || s.chat.attachments.length >= 10 ? null : () => _import(picker: true),
           icon: Icon(Symbols.add, size: isMac ? 21 : 26),
         ),
-        if (chip != null)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: chipWidth),
-            child: chip,
+        if (speaking) ...[
+          // The empty field still stands here until it has its own line.
+          Expanded(
+            child: IgnorePointer(
+              child: Opacity(opacity: (opened * 2 - 1).clamp(0, 1), child: _hearing(controls)),
+            ),
           ),
-        const Spacer(),
+          IconButton(
+            key: const ValueKey('cancel-voice'),
+            tooltip: '음성 입력 취소',
+            onPressed: _voice.cancel,
+            icon: Icon(Symbols.close, size: isMac ? 21 : 26),
+          ),
+        ] else ...[
+          if (chip != null)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: chipWidth),
+              child: chip,
+            ),
+          const Spacer(),
+        ],
         if (_android && !voice) IconButton(tooltip: '음성 입력', onPressed: _dictate, icon: const Icon(Symbols.mic, size: 24)),
         const SizedBox(width: 6),
         SendButton(
           inkKey: const ValueKey('send'),
           size: size,
-          busy: s.chat.sending && widget.sendingFlight == null || act == null && role != SendRole.send,
+          busy: s.chat.sending && widget.sendingFlight == null || speaking && act == null,
           role: role,
           onTap: act,
         ),
@@ -1968,9 +2032,12 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final s = readApp(context);
     final p = context.palette;
     _c.sync(s.chat.draft, s.chat.sending ? const [] : s.chat.attachments, linked: s.chat.linkedDraft);
+    final speaking = _voice.phase != VoicePhase.off;
+    // Nobody may hear on in another room.
+    if (speaking && _spokenTo != _place(s)) scheduleMicrotask(_voice.close);
     final controls = isMac
         ? 34.0
-        : widget.compact
+        : widget.compact && !speaking
         ? 38.0
         : 44.0;
     final duration = Motion.of(context, const Duration(milliseconds: 210));
@@ -2018,7 +2085,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                 final left = (isMac ? 42.0 : 48.0) + (chip == null ? 0.0 : chipWidth + 6);
                 final right = isMac ? 42.0 : 99.0;
                 // Keep drafts above the controls even when the keyboard is dismissed.
-                final expanded = _focus.hasFocus || editing.text.isNotEmpty || widget.tray != null;
+                final expanded = speaking || _focus.hasFocus || editing.text.isNotEmpty || widget.tray != null;
                 const inset = 12.0;
                 final gap = widget.compact ? 0.0 : 6.0;
                 var target = controls;
@@ -2081,7 +2148,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                             left: 3 * (1 - t),
                             right: 2 * (1 - t),
                             height: controls,
-                            child: _controls(s, chip, chipWidth + (available.clamp(0.0, 126.0) - chipWidth) * t),
+                            child: _controls(s, chip, chipWidth + (available.clamp(0.0, 126.0) - chipWidth) * t, controls, t),
                           ),
                         ],
                       ),

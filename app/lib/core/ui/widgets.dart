@@ -192,8 +192,7 @@ class UsageLine extends StatelessWidget {
 /// What the round button of a composer does now.
 enum SendRole {
   send(Symbols.arrow_upward, '보내기'),
-  listen(Symbols.mic, '음성 입력'),
-  stop(Symbols.stop, '듣기 멈추기');
+  listen(Symbols.mic, '음성 입력');
 
   const SendRole(this.icon, this.label);
   final IconData icon;
@@ -235,7 +234,7 @@ class SendButton extends StatelessWidget {
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2, color: p.onSend),
                         )
-                      : Icon(role.icon, key: ValueKey(role), color: p.onSend, size: isMac ? 18 : 22, fill: role == SendRole.stop ? 1 : 0),
+                      : Icon(role.icon, key: ValueKey(role), color: p.onSend, size: isMac ? 18 : 22),
                 ),
               ),
             ),
