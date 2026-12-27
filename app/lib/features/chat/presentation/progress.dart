@@ -6,7 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
+import 'package:modori/features/tasks/domain/board.dart';
+import 'package:modori/features/tasks/domain/tasks.dart';
+import 'package:modori/features/tasks/presentation/tasks_panel.dart' show MinuteTicker;
 
 Widget _pop(Widget child, Animation<double> animation) => FadeTransition(
   opacity: animation,
@@ -99,14 +103,38 @@ TextStyle progressStyle(BuildContext context) =>
     Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 12, height: 18 / 12, color: context.palette.textMuted);
 
 /// A small white capsule above the composer, so work in progress never reads as another message.
-class ProgressCapsule extends StatelessWidget {
-  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false});
+/// It says what the assistant does now and, while its background helpers run, what they do.
+class ProgressCapsule extends StatefulWidget {
+  const ProgressCapsule(this.status, {super.key, this.helpers = const [], this.onHelpers, this.anchor, this.character = false});
   final bool character;
   final GlobalKey? anchor;
   final String? status;
 
+  /// The helpers that run now, the longest running first.
+  final List<WorkSession> helpers;
+
+  /// Opens the list of the work, while there are helpers.
+  final VoidCallback? onHelpers;
+
+  @override
+  State<ProgressCapsule> createState() => _ProgressCapsuleState();
+}
+
+class _ProgressCapsuleState extends State<ProgressCapsule> with MinuteTicker {
+  /// How long the longest helper has run and how many there are. It is never cut off.
+  String? _helped(DateTime now) {
+    final first = widget.helpers.firstOrNull;
+    if (first == null) return null;
+    final time = BoardItem(null, first).ongoing(now), count = widget.helpers.length;
+    if (widget.status != null) return ' · 뒤에서 $count개 · $time';
+    return count == 1 ? ' · $time' : ' · $time 외 ${count - 1}개';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final ProgressCapsule(:character, :anchor, :helpers, :onHelpers) = widget;
+    final status = widget.status ?? helpers.firstOrNull?.step;
+    final helped = _helped(readApp(context).now());
     final p = context.palette;
     final duration = Motion.of(context, Motion.standard);
     final content = AnimatedSwitcher(
@@ -121,44 +149,72 @@ class ProgressCapsule extends StatelessWidget {
       ),
       child: status == null
           ? null
-          : Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (character)
-                    Consumer(
-                      builder: (_, ref, child) => ref.watch(petOutProvider) ? const SizedBox.shrink() : child!,
-                      child: const Padding(
-                        padding: EdgeInsets.only(right: 6),
-                        child: Character(CharacterMood.thinking, size: 30, still: true),
+          : GestureDetector(
+              // With helpers the room around the capsule belongs to it, so that a finger finds it.
+              behavior: helpers.isEmpty ? HitTestBehavior.deferToChild : HitTestBehavior.opaque,
+              onTap: helpers.isEmpty ? null : onHelpers,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (character)
+                      Consumer(
+                        builder: (_, ref, child) => ref.watch(petOutProvider) ? const SizedBox.shrink() : child!,
+                        child: const Padding(
+                          padding: EdgeInsets.only(right: 6),
+                          child: Character(CharacterMood.thinking, size: 30, still: true),
+                        ),
                       ),
-                    ),
-                  Flexible(
-                    child: KeyedSubtree(
-                      key: anchor,
-                      child: Container(
-                        key: const ValueKey('progress-pill'),
-                        padding: progressInsets,
-                        decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: AnimatedSwitcher(
-                            duration: Motion.of(context, Motion.quick),
-                            layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                            child: Text(
-                              status!,
-                              key: ValueKey(status),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: progressStyle(context),
+                    Flexible(
+                      child: KeyedSubtree(
+                        key: anchor,
+                        child: Container(
+                          key: const ValueKey('progress-pill'),
+                          padding: progressInsets,
+                          decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
+                          child: Semantics(
+                            // Helpers change their step every few seconds. Only the assistant's own state is read out.
+                            liveRegion: widget.status != null,
+                            button: helpers.isNotEmpty && onHelpers != null,
+                            child: LayoutBuilder(
+                              builder: (context, box) => Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: AnimatedSwitcher(
+                                      duration: Motion.of(context, Motion.quick),
+                                      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                                      child: Text(
+                                        status,
+                                        key: ValueKey(status),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: progressStyle(context),
+                                      ),
+                                    ),
+                                  ),
+                                  if (helped != null)
+                                    ConstrainedBox(
+                                      // Only very large text on a narrow screen reaches this.
+                                      constraints: BoxConstraints(maxWidth: box.maxWidth * .8),
+                                      child: Text(
+                                        helped,
+                                        key: const ValueKey('progress-helpers'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: progressStyle(context),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
     );

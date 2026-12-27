@@ -296,6 +296,38 @@ class _ScrollEdgeState extends State<ScrollEdge> {
   );
 }
 
+/// Dims what scrolls on to the top or bottom edge of the screen with the page's own colour.
+/// It is strongest at the edge and never covers: the content stays faintly visible there.
+class EdgeShade extends StatelessWidget {
+  const EdgeShade.top({super.key}) : _edge = Alignment.topCenter;
+  const EdgeShade.bottom({super.key}) : _edge = Alignment.bottomCenter;
+  final Alignment _edge;
+
+  static const strength = .88;
+  static const _steps = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.background;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: _edge,
+            end: -_edge,
+            // Eased at both ends, so neither shows as a line.
+            colors: [
+              for (var i = 0; i <= _steps; i++)
+                color.withValues(alpha: strength * (1 - Curves.easeInOut.transform(i / _steps))),
+            ],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
 /// Hairline inside a white group, starting where the label starts.
 class InsetLine extends StatelessWidget {
   const InsetLine({super.key, this.indent = 0});

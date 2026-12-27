@@ -28,7 +28,6 @@ class ForumList extends StatelessWidget {
     // A board seen before in this session is kept, so only its first visit waits.
     final waiting = screen != null && s.boards.detail(screen.id) == null && s.boards.spaceError == null;
     return SafeArea(
-      bottom: false,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),

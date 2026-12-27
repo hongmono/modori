@@ -57,7 +57,7 @@ String workMeta(BoardItem item, DateTime now) {
 bool asksOwner(BoardItem item) => item.session?.state == SessionState.needsInput || (item.session == null && item.task!.needsInput);
 
 /// Reads the elapsed times again once a minute. Never a network request.
-mixin _MinuteTicker<T extends StatefulWidget> on State<T> {
+mixin MinuteTicker<T extends StatefulWidget> on State<T> {
   Timer? _minute;
 
   @override
@@ -94,7 +94,7 @@ class TasksPanel extends ConsumerStatefulWidget {
   ConsumerState<TasksPanel> createState() => _TasksPanelState();
 }
 
-class _TasksPanelState extends ConsumerState<TasksPanel> with _MinuteTicker {
+class _TasksPanelState extends ConsumerState<TasksPanel> with MinuteTicker {
   String? _place, _expanded;
   bool _showDone = false, _showAll = false;
 

@@ -44,6 +44,7 @@ import 'package:modori/features/chat/presentation/voice_input.dart';
 import 'package:modori/features/chat/presentation/voice_wave.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
+import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
@@ -61,9 +62,6 @@ class ChatScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
-
-/// How far above the composer messages start to fade out.
-const chatFadeBand = 36.0;
 
 class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProviderStateMixin {
   // Absent around conversations opened outside the shell, which have no face.
@@ -177,15 +175,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   // qualify: opening a room or paging backwards never animates history.
   void _arrivals(AppState s) {
     _delays.clear();
+    _helpers = s.chat.roomId == 'chat' ? s.workState.helpers : const [];
     _readArrivals(s);
     // A previous capsule may still be fading out in AnimatedSwitcher.
-    if (_shownCapsule == null && _capsule != null) _pill = GlobalKey();
+    if (!_shownCapsule && _capsule) _pill = GlobalKey();
     _shownCapsule = _capsule;
   }
 
   // Stays above the composer, also while older messages are read.
-  String? get _capsule => _status;
-  String? _shownCapsule;
+  bool get _capsule => _status != null || _helpers.isNotEmpty;
+  bool _shownCapsule = false;
+  // The assistant's own helpers in the background of the main conversation.
+  List<WorkSession> _helpers = const [];
 
   void _readArrivals(AppState s) {
     if (s.chat.loadingRoom) {
@@ -237,7 +238,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final replies = fresh.reversed.where((m) => !m.mine);
     // Both morphs share the clock. A fast reply can use its normal entrance
     // without restarting an outgoing paragraph mid-flight.
-    final morph = _flight?.mine != true && prior != null && _status == null && !_away && replies.isNotEmpty;
+    // While helpers run the capsule stays, so the reply does not grow out of it.
+    final morph = _flight?.mine != true && prior != null && !_capsule && !_away && replies.isNotEmpty;
     final from = morph ? bubbleBounds(_surface, _pill) : null;
     final now = WidgetsBinding.instance.currentFrameTimeStamp;
     for (final m in replies) {
@@ -471,6 +473,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   Widget build(BuildContext context) {
     ref.watch(foregroundProvider);
     ref.watch(chatProvider);
+    // Reading the work again changes its state often, the helpers only now and then.
+    ref.watch(taskProvider.select((work) => Object.hashAll(work.helpers)));
     ref.watch(overviewProvider);
     ref.watch(updateProvider.select(showsBanner));
     ref.watch(serverUpdateProvider.select((v) => v.notify));
@@ -479,7 +483,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
 
   Widget _buildChat(BuildContext context, BoxConstraints bounds) {
     final s = readApp(context);
-    final p = context.palette;
     final layout = widget.layout;
     _alertsList = s.chat.alerts;
     final visible = TickerMode.valuesOf(context).enabled;
@@ -496,7 +499,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final status = MediaQuery.paddingOf(context).top;
     // The scaffold has already removed the IME and tab bar. On a short landscape
     // window let the keyboard temporarily take the floating header's space.
-    final available = bounds.maxHeight - status;
+    // The conversation runs on under the system's navigation, the composer stays above it.
+    final navigation = MediaQuery.paddingOf(context).bottom;
+    final available = bounds.maxHeight - status - navigation;
     final hasTray = !s.chat.sending && s.chat.attachments.isNotEmpty;
     final cramped = available < 230 + (hasTray ? 82 : 0) + (s.chat.quote != null ? 48 : 0);
     // Ordinary Mac channels share the window toolbar. Embedded conversations
@@ -549,7 +554,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                 builder: (context, panel) => Column(
                   children: [
                     if (visible) _timeline(s, panel.maxHeight, banner ? () => 8 : header, motion, edge) else const Spacer(),
-                    _composerArea(s, cramped, panel.maxHeight, edge),
+                    _composerArea(s, cramped, panel.maxHeight - navigation, edge, navigation),
                   ],
                 ),
               ),
@@ -564,22 +569,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
           top: 0,
           left: 0,
           right: 0,
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: motion,
-              builder: (_, child) => SizedBox(height: header() * .78, child: child),
-              child: DecoratedBox(
-                key: const ValueKey('chat-top-fade'),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [p.background, if (home) p.background.withValues(alpha: .92), p.background.withValues(alpha: 0)],
-                    stops: home ? const [0, .5, 1] : null,
-                  ),
-                ),
-              ),
-            ),
+          child: AnimatedBuilder(
+            animation: motion,
+            builder: (_, child) => SizedBox(height: header() * .78, child: child),
+            child: const EdgeShade.top(key: ValueKey('chat-top-fade')),
           ),
         ),
         if (isMac && thread)
@@ -590,19 +583,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             child: Container(
               height: 48,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              color: p.background,
               child: Row(
                 children: [
-                  IconButton(tooltip: '목록으로', onPressed: onMenu, icon: const Icon(Symbols.arrow_back, size: 20)),
+                  FloatCircle(size: 34, tooltip: '목록으로', onTap: onMenu, child: const Icon(Symbols.arrow_back, size: 18)),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      s.chat.roomId == 'chat'
-                          ? context.assistant.name
-                          : s.chat.room?.title ?? s.boards.currentSpace?.title ?? context.assistant.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
+                  Flexible(
+                    child: _Capsule(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                      child: Text(
+                        s.chat.roomId == 'chat'
+                            ? context.assistant.name
+                            : s.chat.room?.title ?? s.boards.currentSpace?.title ?? context.assistant.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                   ),
                 ],
@@ -632,7 +627,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         if (widget.tasks case final tasks? when !isMac && !cramped && !tasks.docked)
           Positioned(
             top: status + 76,
-            bottom: 140,
+            bottom: 140 + navigation,
             right: 0,
             width: 20,
             child: TasksEdgeSwipe(onOpen: tasks.onTap),
@@ -819,20 +814,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     );
   }
 
-  Widget _composerArea(AppState s, bool cramped, double height, double edge) {
+  Widget _composerArea(AppState s, bool cramped, double height, double edge, double navigation) {
     final p = context.palette;
     final layout = widget.layout;
     if (s.chat.readOnly) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Symbols.lock, size: 14, color: p.textMuted),
-            const SizedBox(width: 5),
-            Text('읽기 전용', style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+      return Stack(
+        children: [
+          if (!s.chat.alerts) const Positioned.fill(child: EdgeShade.bottom(key: ValueKey('chat-bottom-fade'))),
+          Padding(
+            padding: EdgeInsets.only(top: 6, bottom: 6 + navigation),
+            child: Center(
+              heightFactor: 1,
+              child: _Capsule(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Symbols.lock, size: 14, color: p.textMuted),
+                    const SizedBox(width: 5),
+                    Text('읽기 전용', style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
     final bottomSpace = isMac
@@ -852,7 +857,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final launching = s.chat.sending || _flight?.mine == true;
     // Reserve room for the fixed controls and the newest message even above a landscape IME.
     final working = !s.chat.alerts && s.chat.conversations != null;
-    final capsuleHeight = working && _capsule != null
+    final capsuleHeight = working && _capsule
         ? math.max(MediaQuery.textScalerOf(context).scale(18) + progressInsets.vertical, compact ? 0.0 : 30.0) + 10
         : 0.0;
     final space = height - trayHeight - quoteHeight - capsuleHeight - (cramped ? 106 : 174);
@@ -860,63 +865,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Messages fade out over a band above the composer, as they do under the header.
-        // The band appears only once the newest message has scrolled away from the composer.
-        if (!s.chat.alerts)
-          Positioned(
-            top: -chatFadeBand,
-            height: chatFadeBand,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _scroll,
-                builder: (context, _) => DecoratedBox(
-                  key: const ValueKey('chat-fade-band'),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        p.background.withValues(alpha: 0),
-                        p.background.withValues(
-                          alpha: .92 * (_scroll.hasClients && _scroll.positions.length == 1 ? (_scroll.offset / chatFadeBand).clamp(0.0, 1.0) : 0.0),
-                        ),
-                      ],
-                    ),
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-          ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: LayoutBuilder(
-              builder: (context, box) => DecoratedBox(
-                key: const ValueKey('chat-bottom-fade'),
-                decoration: BoxDecoration(
-                  gradient: s.chat.alerts
-                      ? null
-                      : LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [p.background.withValues(alpha: .92), p.background],
-                          stops: [0, (24 / box.maxHeight).clamp(0.0, 1.0)],
-                        ),
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-        ),
+        if (!s.chat.alerts) const Positioned.fill(child: EdgeShade.bottom(key: ValueKey('chat-bottom-fade'))),
         NoticeAnchor(
           covered: DrawerCover.of(context),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Unfold(
-                child: s.chat.alerts || s.error != null || s.chat.chatError != null || s.dashboard == null ? _Footer(state: s) : null,
+                child: s.chat.alerts
+                    ? Padding(padding: EdgeInsets.only(bottom: navigation), child: _Footer(state: s))
+                    : s.error != null || s.chat.chatError != null || s.dashboard == null
+                    ? _Footer(state: s)
+                    : null,
               ),
               Unfold(
                 instant: launching,
@@ -929,19 +889,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                         padding: EdgeInsets.symmetric(horizontal: edge),
                         child: SizedBox(
                           height: quoteHeight,
-                          child: Row(
-                            children: [
-                              Icon(Symbols.reply, color: p.accent),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text(parent.preview, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              IconButton(
-                                constraints: cramped ? const BoxConstraints.tightFor(width: 36, height: 28) : null,
-                                padding: EdgeInsets.zero,
-                                tooltip: '답장 취소',
-                                onPressed: () => s.chat.replyTo(null),
-                                icon: const Icon(Symbols.close),
-                              ),
-                            ],
+                          child: _Capsule(
+                            padding: const EdgeInsets.only(left: 14),
+                            child: Row(
+                              children: [
+                                Icon(Symbols.reply, color: p.accent),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(parent.preview, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                IconButton(
+                                  constraints: cramped ? const BoxConstraints.tightFor(width: 36, height: 28) : null,
+                                  padding: EdgeInsets.zero,
+                                  tooltip: '답장 취소',
+                                  onPressed: () => s.chat.replyTo(null),
+                                  icon: const Icon(Symbols.close),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -957,9 +920,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                     constraints: const BoxConstraints(maxWidth: 760),
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: edge),
-                      child: _flight?.mine == false && _status == null
+                      child: _flight?.mine == false && !_capsule
                           ? const SizedBox(width: double.infinity)
-                          : ProgressCapsule(_capsule, anchor: _pill, character: s.chat.roomId == 'chat' && !compact),
+                          : ProgressCapsule(
+                              _status,
+                              helpers: _helpers,
+                              onHelpers: switch (widget.tasks) {
+                                // The list is beside the conversation already.
+                                final tasks? when !tasks.open => tasks.onTap,
+                                _ => null,
+                              },
+                              anchor: _pill,
+                              character: s.chat.roomId == 'chat' && !compact,
+                            ),
                     ),
                   ),
                 ),
@@ -968,7 +941,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 760),
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(edge, 4, edge, cramped ? 2 : bottomSpace),
+                      padding: EdgeInsets.fromLTRB(edge, 4, edge, (cramped ? 2 : bottomSpace) + navigation),
                       child: Composer(
                         shellKey: _composer,
                         sendingFlight: _flight?.mine == true ? _flight : null,
@@ -1274,15 +1247,34 @@ class _Footer extends StatelessWidget {
         : d == null
         ? '${context.assistant.name} 허브 연결 중'
         : '${context.assistant.name} 허브 · ${kstTime(d.generatedAt)} 갱신';
+    final line = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(text, style: t.bodySmall),
+        Icon(Symbols.keyboard_arrow_down, size: 16, color: context.palette.textMuted),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(text, style: t.bodySmall),
-          Icon(Symbols.keyboard_arrow_down, size: 16, color: context.palette.textMuted),
-        ],
-      ),
+      // Only the alerts end above this line. A conversation scrolls on behind it.
+      child: Center(heightFactor: 1, child: state.chat.alerts ? line : _Capsule(child: line)),
+    );
+  }
+}
+
+/// Words that messages scroll behind stand on a surface of their own.
+class _Capsule extends StatelessWidget {
+  const _Capsule({required this.child, this.padding = progressInsets});
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      padding: padding,
+      decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
+      child: child,
     );
   }
 }

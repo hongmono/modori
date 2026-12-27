@@ -5,6 +5,7 @@ import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/tasks/presentation/tasks.dart';
 
 import 'conversations_test.dart' show ChatHub, messageTile, scrollToFirst;
 import 'support/fake_hub.dart';
@@ -89,7 +90,7 @@ void main() {
         final header = status + (size.height < 480 ? 76 : 104);
         // The fade covers the top of the header only, so more of the conversation shows.
         expect(rect.bottom, closeTo(header * .78, 0.01));
-        final box = tester.widget<DecoratedBox>(fade).decoration as BoxDecoration;
+        final box = tester.widget<DecoratedBox>(find.descendant(of: fade, matching: find.byType(DecoratedBox))).decoration as BoxDecoration;
         final gradient = box.gradient! as LinearGradient;
         final background = tester.element(fade).palette.background;
         final controls = status + 48;
@@ -98,12 +99,42 @@ void main() {
         expect((tester.widget<ListView>(list).padding! as EdgeInsets).top, header);
         expect(gradient.begin, Alignment.topCenter);
         expect(gradient.end, Alignment.bottomCenter);
-        expect(gradient.colors.first, background);
+        // Strongest at the edge, but messages stay faintly visible behind the status bar.
+        expect(gradient.colors.first.a, inInclusiveRange(.7, .9));
+        expect(gradient.colors.first.withValues(alpha: 1), background);
         expect(gradient.colors.last, background.withValues(alpha: 0));
         await scrollToFirst(tester);
         expect(tester.getTopLeft(messageTile('m1')).dy, greaterThanOrEqualTo(controls));
       }
     }
+  });
+
+  testWidgets('the conversation runs on behind the navigation, dimmed and never covered, and rests above the composer', (tester) async {
+    const navigation = 48.0;
+    tester.view.padding = const FakeViewPadding(top: status, bottom: navigation);
+    addTearDown(tester.view.resetPadding);
+    final state = await pumpApp(tester, const Size(410, 920), hub: ChatHub()..fillChat(32));
+    final list = find.byKey(const PageStorageKey('chat'));
+    final fade = find.byKey(const ValueKey('chat-bottom-fade'));
+    final composer = tester.getRect(find.byType(Composer));
+    expect(tester.getBottomLeft(list).dy, 920);
+    expect(tester.getBottomLeft(fade).dy, 920);
+    expect(composer.bottom, lessThanOrEqualTo(920 - navigation));
+    // At rest nothing dims the newest message.
+    expect(tester.getBottomLeft(messageTile('m32')).dy, lessThanOrEqualTo(tester.getTopLeft(fade).dy + .1));
+    final box = tester.widget<DecoratedBox>(find.descendant(of: fade, matching: find.byType(DecoratedBox))).decoration as BoxDecoration;
+    final gradient = box.gradient! as LinearGradient;
+    expect(gradient.begin, Alignment.bottomCenter);
+    expect(gradient.colors.first.a, inInclusiveRange(.7, .9));
+    expect(gradient.colors.last.a, 0);
+    tester.widget<ListView>(list).controller!.jumpTo(110);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(messageTile('m32')).top, inInclusiveRange(composer.bottom - 30, 920));
+
+    // The other panes still end above the navigation.
+    state.selectTab(AppTab.tasks);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.byType(TaskWorkspace)).dy, 920 - navigation);
   });
 
   testWidgets('Mac keeps the first message below the toolbar in both themes', (tester) async {

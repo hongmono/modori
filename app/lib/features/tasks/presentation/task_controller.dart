@@ -48,6 +48,15 @@ abstract class WorkState with _$WorkState {
   List<BoardItem> handoffs(DateTime now) =>
       openHandoffs(sessions: sessions, archivedIds: archivedIds, now: now, unsure: sessionError);
 
+  /// The assistant's own helpers that surely run now, the longest running first.
+  /// What the hub could not check, or cannot be asked about, is not claimed.
+  List<WorkSession> get helpers => sessionError
+      ? const []
+      : ([
+          for (final row in sessions)
+            if (row.helper && row.state == SessionState.working && !row.stale && !row.pending) row,
+        ]..sort((a, b) => a.startedAt.compareTo(b.startedAt)));
+
   /// The same beside the conversation, with the plain tasks that are going on.
   List<BoardItem> besides(DateTime now) {
     final board = buildBoard(
@@ -121,11 +130,16 @@ class TaskController extends Notifier<WorkState> {
   Future<void>? _taskLoad;
   bool _sessionPending = false, _panel = false;
   int _generation = 0;
+  Timer? _recheck;
   @override
-  WorkState build() => const WorkState();
+  WorkState build() {
+    ref.onDispose(() => _recheck?.cancel());
+    return const WorkState();
+  }
 
   void reset() {
     _generation++;
+    _recheck?.cancel();
     for (final note in _notes.values) {
       note.write('');
     }
@@ -225,6 +239,9 @@ class TaskController extends Notifier<WorkState> {
       state = state.copyWith(sessionError: true, loadingSessions: false, sessionsRead: true);
     }
     _sessionPending = false;
+    // The conversation says that helpers run. A hub that is gone cannot tell when they end.
+    _recheck?.cancel();
+    if (state.sessions.any((row) => row.helper)) _recheck = Timer(const Duration(minutes: 1), () => unawaited(syncSessions(quiet: true)));
   }
 
   void setTaskScope(TaskScope scope) => state = state.copyWith(taskScope: scope);

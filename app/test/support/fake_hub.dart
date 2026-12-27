@@ -104,9 +104,9 @@ ImageProvider partnerImage(String id) => MemoryImage(extensionPicture(exampleExt
 
 final fixedNow = DateTime.utc(2026, 12, 11, 3);
 
-Future<AppState> makeState({ThemeMode theme = ThemeMode.light, String draft = '', DateTime? now, FixtureHub? hub, AppInstaller? installer}) async {
+Future<AppState> makeState({ThemeMode theme = ThemeMode.light, String draft = '', DateTime? now, DateTime Function()? clock, FixtureHub? hub, AppInstaller? installer}) async {
   final seed = jsonEncode({'serverUrl': 'http://hub.test:17861', 'themeMode': theme.name, 'draft': draft});
-  final state = AppState(prefs: await PreferencesStore.load(await Store.open(path: ':memory:', legacy: seed)), connect: (_) => hub ?? FixtureHub(), now: () => now ?? fixedNow, installer: installer);
+  final state = AppState(prefs: await PreferencesStore.load(await Store.open(path: ':memory:', legacy: seed)), connect: (_) => hub ?? FixtureHub(), now: clock ?? () => now ?? fixedNow, installer: installer);
   await state.refresh();
   final base = Assistant.installation;
   if (identical(state.assistant.value, base)) {
@@ -120,9 +120,9 @@ Future<AppState> makeState({ThemeMode theme = ThemeMode.light, String draft = ''
   return state;
 }
 
-Future<AppState> pumpApp(WidgetTester tester, Size size, {ThemeMode theme = ThemeMode.light, String draft = '', DateTime? now, FixtureHub? hub, AppInstaller? installer}) async {
+Future<AppState> pumpApp(WidgetTester tester, Size size, {ThemeMode theme = ThemeMode.light, String draft = '', DateTime? now, DateTime Function()? clock, FixtureHub? hub, AppInstaller? installer}) async {
   setSize(tester, size);
-  final state = await tester.runAsync(() => makeState(theme: theme, draft: draft, now: now, hub: hub, installer: installer));
+  final state = await tester.runAsync(() => makeState(theme: theme, draft: draft, now: now, clock: clock, hub: hub, installer: installer));
   await tester.pumpWidget(ModoriApp(state: state!));
   // The native player is optional in widget tests. Wait for its bundled still
   // so the first golden in a suite cannot capture an empty profile.

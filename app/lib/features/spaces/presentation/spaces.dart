@@ -75,7 +75,6 @@ class SpaceBoard extends StatelessWidget {
     final screen = doc?.screen;
     if (screen?['schemaVersion'] == 1 && (onChat != null || s.chat.showingForum)) readRoomOnOpen(context, space.id);
     return SafeArea(
-      bottom: false,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 840),

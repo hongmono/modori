@@ -18,7 +18,6 @@ import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
-import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
@@ -280,7 +279,6 @@ class _AppShellState extends ConsumerState<AppShell> {
                 ? s.settings.showTasksPanel(!dock)
                 : openTasksSheet(context),
           );
-    final p = context.palette;
     // Read above the Scaffold: it strips the keyboard inset from what its body sees.
     final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     final useDrawer =
@@ -352,7 +350,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
           statusBarColor: Colors.transparent,
-          systemNavigationBarColor: p.background,
+          // The conversation runs on behind the navigation, which adds no band of its own.
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
+          systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
         ),
         child: Scaffold(
           body: RevealDrawer(
@@ -365,8 +366,10 @@ class _AppShellState extends ConsumerState<AppShell> {
               AppTab.tasks => s.workState.selectedTaskId == null,
             },
             toggleDock: s.settings.toggleSidebar,
+            // Each pane keeps clear of the top and bottom edge itself.
             child: SafeArea(
               top: false,
+              bottom: false,
               child: FaceScope(
                 compact: keyboardUp || layout.lowHeight,
                 panel: false,
@@ -392,10 +395,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         final forum = s.chat.room?.forum;
         return PlaceSwitcher(id: id, group: forum ?? id, detail: forum != null, child: _place(s, layout, openMenu, resting));
       default:
-        return Padding(
-          padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-          child: _pane(s, layout, openMenu),
-        );
+        return SafeArea(child: _pane(s, layout, openMenu));
     }
   }
 

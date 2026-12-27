@@ -27,6 +27,8 @@ import 'package:modori/core/runtime.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeCore();
+  // Android 15 and later always draw behind the system bars. Older ones have to be asked.
+  if (Platform.isAndroid) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final state = AppState(
     desktop: isDesktop,
     prefs: await PreferencesStore.load(),

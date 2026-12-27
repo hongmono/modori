@@ -50,7 +50,6 @@ class HtmlSpaceBoard extends StatelessWidget {
       ),
     );
     return SafeArea(
-      bottom: false,
       child: Column(
         children: [
           if (!isMac) SizedBox(

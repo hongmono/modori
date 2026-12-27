@@ -82,6 +82,13 @@ String span(Duration time) => switch (time.inMinutes) {
 const _running = '일하는 중';
 
 extension SessionWords on WorkSession {
+  /// A helper the assistant runs in the background of the main conversation itself, by the
+  /// id its hub gives such work. Sessions in other tools have other ids.
+  bool get helper => id.startsWith('omo:');
+
+  /// The step it is at, else the work as a whole.
+  String get step => progress.trim().isEmpty ? title : progress.trim();
+
   /// Who has the work: the name the row gives, else its id as written.
   String? get who => switch ((assigneeName?.trim(), assignee?.trim())) {
     (final name?, _) when name.isNotEmpty => name,
@@ -113,8 +120,10 @@ extension SessionWords on WorkSession {
   String ago(DateTime now) {
     if (stale) return '마지막 확인 ${relative(progressAt ?? updatedAt, now)}';
     final turn = turnStartedAt;
-    if (doing != _running || turn == null) return relative(updatedAt, now);
-    // Nobody said what it does, so only how long this turn runs is known.
+    final runs = doing == _running || helper && state == SessionState.working;
+    if (!runs || turn == null) return relative(updatedAt, now);
+    // Nobody said what it does, so only how long this turn runs is known. A helper's
+    // steps change all the time: how long it runs says more, as in the capsule.
     final value = span(now.difference(turn));
     return value == '방금' ? '방금 시작' : '$value째';
   }
