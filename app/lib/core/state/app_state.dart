@@ -136,6 +136,7 @@ class AppState {
       final profile = await api.assistant();
       if (_disposed || generation != _identityGeneration || !identical(api, repository)) return;
       assistant.value = profile;
+      CallController.offerPhone(profile.phone);
       unawaited(container.read(settingsSyncProvider).check(profile.settings));
       if (Platform.isAndroid || Platform.isMacOS || Platform.isIOS) {
         unawaited(_alerts.invokeMethod<void>('profile', {'name': profile.name}).catchError((Object _) {}));
@@ -337,6 +338,7 @@ class AppState {
     _identity = null;
     character.reset();
     assistant.value = Assistant.installation;
+    CallController.offerPhone(false);
     serverUrl = url.trim();
     if (repository case final HttpHubRepository previous) previous.close();
     final api = repository = _connect(serverUrl);

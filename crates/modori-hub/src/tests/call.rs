@@ -95,6 +95,24 @@ async fn a_call_is_offered_only_while_its_settings_work() {
 }
 
 #[tokio::test]
+async fn a_phone_is_operated_only_when_asked_for_and_only_with_calls() {
+    for (settings, offered) in [
+        (json!({}), None),
+        (json!({"phone":true}), Some(json!(true))),
+        (json!({"phone":false}), None),
+        (json!({"phone":"true"}), None),
+        (json!({"phone":true,"call":null}), None),
+    ] {
+        let (_tmp, mut st) = configured();
+        for (key, value) in settings.as_object().unwrap() {
+            st.c.settings[key] = value.clone();
+        }
+        let capabilities = req(&hub(st), "capabilities", USER, true, None).await.1;
+        assert_eq!(capabilities.get("phone").cloned(), offered, "{settings}");
+    }
+}
+
+#[tokio::test]
 async fn only_the_owners_app_starts_a_call() {
     let (_tmp, st) = configured();
     let h = hub(st);

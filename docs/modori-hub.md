@@ -227,6 +227,8 @@ mkdir -p ~/.config/modori
 
 이전 앱은 `call`을 무시하고 통화 기록을 보통 메시지로 보여 준다. 이전 허브의 답에는 `call`이 없다.
 
+`settings.json`에 `"phone": true`도 적고 통화가 되면 `/v1/capabilities`에 `phone: true`가 있다. 그때만 Android 14 이상의 앱이 접근성 서비스와 디지털 어시스턴트를 폰 설정에 내놓고, 통화 중에 에이전트가 LiveKit RPC(`phone.open`, `read`, `tap`, `type`, `scroll`, `back`, `prepare_send`, `send`, `stop`)로 삼성 메시지, 카카오톡, 네이버 지도를 조작할 수 있다. 허브는 이 RPC를 보거나 저장하지 않는다. 없으면 앱에 아무것도 나타나지 않는다.
+
 ### 채널 목록
 
 메인 대화(`chat`)는 고정입니다. 나머지 채널은 `GET /v1/capabilities`의 `extensions` 순서로 표시합니다. 각 항목은 `id`, `name`, `description`, `enabled`와 `surfaces`를 제공합니다. `surfaces`의 각 대상은 `kind`(chat, alerts, space, forum, tasks, watchers, screen), 기존 방 또는 화면 `id`, 선택적인 `title`로 구성합니다. `surfaces: []`는 목록에 표시하지 않습니다. 끈 채널도 등록 정보와 구버전용 `channels`, `spaces`, `commands`, `features`를 유지합니다.

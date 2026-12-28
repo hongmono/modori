@@ -25,13 +25,15 @@ class FakeCall implements CallLine {
   CallTicket? ticket;
   bool muted = false, loud = false, hearing = false, closed = false;
   Object? refuses;
+  PhoneHand? phone;
 
   void tell(CallEvent event) => _events.add(event);
   @override
   Stream<CallEvent> get events => _events.stream;
   @override
-  Future<void> open(CallTicket ticket, {required bool speaker}) async {
+  Future<void> open(CallTicket ticket, {required bool speaker, PhoneHand? phone}) async {
     this.ticket = ticket;
+    this.phone = phone;
     if (refuses case final error?) throw error;
   }
 
@@ -113,7 +115,7 @@ void main() {
     devices = null;
     CallController.connect = () => line = FakeCall();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(CallController.channel, (call) async {
-      native.add(call.method == 'ear' ? 'ear ${call.arguments}' : call.method);
+      native.add(const {'ear', 'shown'}.contains(call.method) ? '${call.method} ${call.arguments}' : call.method);
       if (!handled().contains(call.method)) {
         unanswered.add(call.method);
         // The test messenger sends this as the reply of a handler that does not know the method.
@@ -128,7 +130,7 @@ void main() {
   });
   tearDown(() => expect(unanswered, isEmpty, reason: 'the app asks for what the native side does not know'));
 
-  void offer(AppState s, {bool call = true}) {
+  void offer(AppState s, {bool call = true, bool phone = false}) {
     final a = s.assistant.value;
     s.assistant.value = Assistant(
       id: a.id,
@@ -139,6 +141,7 @@ void main() {
       registry: a.registry,
       voice: true,
       call: call,
+      phone: phone,
     );
   }
 
@@ -214,6 +217,50 @@ void main() {
     expect(hub.calls, 1);
     expect(t.takeException(), isNull);
   }, variant: both);
+
+  testWidgets('the phone is operated only for a hub that asks for it', (t) async {
+    final sent = <String>[];
+    const phone = MethodChannel('modori/phone');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      sent.add('${call.method} ${call.arguments}');
+      return '{"code":"ok"}';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
+    final (s, _) = await open(t);
+    await talk(t);
+    expect(line.phone, isNull);
+    s.call.hangUp();
+    await run(t);
+    offer(s, phone: true);
+    await talk(t);
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      expect(line.phone, isNull);
+    } else {
+      expect(await line.phone!('read', '{"turn":1}'), '{"code":"ok"}');
+      expect(sent.last, 'run {op: read, args: {"turn":1}}');
+    }
+    s.call.hangUp();
+    await run(t);
+  }, variant: both);
+
+  testWidgets('the assistant button of the phone starts a call once the hub is known', (t) async {
+    final (s, hub) = await open(t);
+    offer(s, call: false);
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('modori/call', const StandardMethodCodec().encodeMethodCall(const MethodCall('assist')), (_) {});
+    await run(t);
+    expect(hub.calls, 0);
+    offer(s);
+    await run(t);
+    expect(hub.calls, 1);
+    expect(screen, findsOneWidget);
+    expect(native, contains('shown true'));
+    await t.tap(toChat);
+    await t.pumpAndSettle();
+    expect(native, contains('shown false'));
+    s.call.hangUp();
+    await run(t);
+  }, variant: phone);
 
   testWidgets('the owner reads the chat during the call and comes back', (t) async {
     final (s, _) = await open(t);

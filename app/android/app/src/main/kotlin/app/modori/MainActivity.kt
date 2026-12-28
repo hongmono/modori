@@ -140,6 +140,7 @@ class MainActivity : FlutterActivity() {
         composer = ComposerBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         microphone = Microphone(this, flutterEngine.dartExecutor.binaryMessenger)
         calls = Calls(this, flutterEngine.dartExecutor.binaryMessenger)
+        Phone(this, flutterEngine.dartExecutor.binaryMessenger)
         Haptics(this, flutterEngine.dartExecutor.binaryMessenger)
         // A receiving app can open the URI after the chooser closes.
         Thread {

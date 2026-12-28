@@ -2,6 +2,7 @@ package app.modori
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,6 +38,7 @@ internal class Calls(private val activity: Activity, messenger: BinaryMessenger)
                 // Only a Mac has devices that keep the app waiting.
                 "devices" -> result.success(true)
                 "start" -> {
+                    PhoneControl.calling = true
                     CallService.start(activity, call.argument<String>("name")!!)
                     result.success(null)
                 }
@@ -46,7 +48,18 @@ internal class Calls(private val activity: Activity, messenger: BinaryMessenger)
                 }
                 // At the ear the screen goes dark, so that a cheek presses nothing.
                 "ear" -> {
-                    if (call.arguments == true) screen.acquire(3 * 60 * 60 * 1000L) else screen.release()
+                    ear = call.arguments == true
+                    dark()
+                    result.success(null)
+                }
+                "assisted" -> {
+                    if (assisted) locked = keyguard()
+                    result.success(assisted)
+                    assisted = false
+                }
+                // Over the lock there is only the call, and only one that the assistant button began.
+                "shown" -> {
+                    overLock(call.arguments == true)
                     result.success(null)
                 }
                 "settings" -> {
@@ -91,8 +104,39 @@ internal class Calls(private val activity: Activity, messenger: BinaryMessenger)
 
     fun tell(method: String) = channel.invokeMethod(method, null)
 
+    private var ear = false
+    private var operating = false
+    private fun dark() = if (ear && !operating) screen.acquire(3 * 60 * 60 * 1000L) else screen.release()
+
+    /** While the phone is operated its screen stays on, also at the ear. */
+    fun operating(on: Boolean) {
+        operating = on
+        dark()
+    }
+
+    /** Back to the call, from the app that was operated. */
+    fun front() = activity.startActivity(Intent(activity, MainActivity::class.java).putExtra("call", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    private var locked = false
+    private fun assist() {
+        locked = keyguard()
+        tell("assist")
+    }
+
+    private fun keyguard() = activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun overLock(shown: Boolean) {
+        if (Build.VERSION.SDK_INT < 27) return
+        activity.setShowWhenLocked(shown && locked)
+        activity.setTurnScreenOn(shown && locked)
+    }
+
     private fun stop() {
+        PhoneControl.calling = false
+        ear = false
         screen.release()
+        overLock(false)
+        locked = false
         activity.stopService(Intent(activity, CallService::class.java))
     }
 
@@ -107,6 +151,13 @@ internal class Calls(private val activity: Activity, messenger: BinaryMessenger)
         private const val MORE = 17867
         var current: Calls? = null
             private set
+        private var assisted = false
+
+        /** The assistant button was pressed. An app that is just starting asks for it with "assisted". */
+        fun assist() {
+            val calls = current
+            if (calls == null) assisted = true else calls.assist()
+        }
     }
 }
 

@@ -15,6 +15,8 @@ class LiveKitLine implements CallLine {
   Timer? _missing;
   bool _hearing = false, _closed = false;
 
+  static const _phoneOps = ['open', 'read', 'tap', 'type', 'scroll', 'back', 'prepare_send', 'send', 'stop'];
+
   /// How long the agent may be gone while the room stays.
   static const _patience = Duration(seconds: 10);
 
@@ -38,13 +40,14 @@ class LiveKitLine implements CallLine {
   }
 
   @override
-  Future<void> open(CallTicket ticket, {required bool speaker}) async {
+  Future<void> open(CallTicket ticket, {required bool speaker, PhoneHand? phone}) async {
     _heard
       ..on<ParticipantConnectedEvent>((e) => _talk(e.participant.attributes))
       ..on<ParticipantAttributesChanged>((e) {
         if (e.participant is RemoteParticipant) _talk(e.participant.attributes);
       })
       ..on<ParticipantDisconnectedEvent>((_) {
+        if (phone != null) unawaited(phone('stop', '{}').catchError((Object _) => ''));
         _missing?.cancel();
         _missing = Timer(_patience, () => _tell(const CallOver(ended: false)));
       })
@@ -58,6 +61,15 @@ class LiveKitLine implements CallLine {
         if (!_closed) _tell(CallOver(ended: ended));
       });
     _room.registerTextStreamHandler('lk.transcription', _caption);
+    if (phone != null) {
+      for (final op in _phoneOps) {
+        _room.registerRpcMethod('phone.$op', (data) {
+          // Only the server gives out the kind of a participant.
+          if (_closed || _room.remoteParticipants[data.callerIdentity]?.kind != ParticipantKind.AGENT) throw RpcError.builtIn(RpcError.unsupportedMethod);
+          return phone(op, data.payload);
+        });
+      }
+    }
     if (Platform.isAndroid) await this.speaker(speaker);
     await _room.connect(ticket.url, ticket.token);
     if (_closed) return;
@@ -136,6 +148,9 @@ class LiveKitLine implements CallLine {
     if (_closed) return;
     _closed = true;
     _missing?.cancel();
+    for (final op in _phoneOps) {
+      _room.unregisterRpcMethod('phone.$op');
+    }
     try {
       await _release();
       await _room.disconnect();

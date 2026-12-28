@@ -31,11 +31,15 @@ class CallController extends ChangeNotifier {
     channel.setMethodCallHandler((call) async {
       if (call.method == 'hangUp') hangUp();
       if (call.method == 'open' && active) show();
+      if (call.method == 'assist') _assist();
     });
+    app.assistant.addListener(_offered);
+    if (hasEarpiece) unawaited(channel.invokeMethod<bool>('assisted').then((yes) => yes == true ? _assist() : null).catchError((Object _) {}));
   }
 
   /// Asks for the microphone and keeps the call going outside the app.
   static const channel = OptionalMethodChannel('modori/call');
+  static const _phone = OptionalMethodChannel('modori/phone');
   static CallLine Function() connect = LiveKitLine.new;
 
   /// How long the assistant may take to come into the room.
@@ -72,6 +76,27 @@ class CallController extends ChangeNotifier {
       app.assistant.value.call &&
       app.repository is CallApi;
 
+  /// The assistant button of the phone. An app that is just starting calls once it knows its hub.
+  void _assist() {
+    _wanted = DateTime.now();
+    _offered();
+  }
+
+  DateTime? _wanted;
+  void _offered() {
+    final wanted = _wanted;
+    if (wanted == null || !available && !active) return;
+    _wanted = null;
+    if (DateTime.now().difference(wanted) < _answer) unawaited(start());
+  }
+
+  /// Tells Android whether this hub operates the phone. Without one, no list of the phone names it.
+  static void offerPhone(bool offered) {
+    if (hasEarpiece) unawaited(_phone.invokeMethod<void>('offer', offered).catchError((Object _) {}));
+  }
+
+  Future<String> _operate(String op, String args) async => await _phone.invokeMethod<String>('run', {'op': op, 'args': args}) ?? '{"code":"off"}';
+
   static bool get hasEarpiece => defaultTargetPlatform == TargetPlatform.android;
 
   /// The call that runs. A late answer to an earlier one finds another object here.
@@ -105,7 +130,7 @@ class CallController extends ChangeNotifier {
       _events = line.events.listen(_heard);
       _waiting = Timer(_answer, () => _fail(CallFailure.unavailable));
       _ear();
-      await line.open(ticket, speaker: _speaker);
+      await line.open(ticket, speaker: _speaker, phone: hasEarpiece && app.assistant.value.phone ? _operate : null);
       if (_run == run) _hear();
     } catch (_) {
       if (_run == run) _fail(CallFailure.unavailable);
@@ -219,10 +244,23 @@ class CallController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _seen = false;
+
+  @override
+  void notifyListeners() {
+    // The end of a call clears it on the other side.
+    if (_seen != (_shown && active)) {
+      _seen = !_seen;
+      if (hasEarpiece && active) unawaited(channel.invokeMethod<void>('shown', _seen).catchError((Object _) {}));
+    }
+    super.notifyListeners();
+  }
+
   @override
   void dispose() {
     if (_phase != CallPhase.off) _end();
     channel.setMethodCallHandler(null);
+    app.assistant.removeListener(_offered);
     seconds.dispose();
     mine.dispose();
     theirs.dispose();

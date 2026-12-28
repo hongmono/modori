@@ -127,11 +127,12 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
     <string name="push_relay" translatable="false">{b['pushRelay'].rstrip('/')}</string>
 </resources>
 """)
-    for suffix, name, usage in [('', ko, '남은 사용량'), ('-ko', ko, '남은 사용량'), ('-en', en, 'Usage')]:
+    for suffix, name, usage, phone in [('', ko, '남은 사용량', '폰 조작'), ('-ko', ko, '남은 사용량', '폰 조작'), ('-en', en, 'Usage', 'Phone Control')]:
         name = escape(name).replace("'", r"\'").replace('@', r'\@').replace('?', r'\?')
         write(f'{res}/values{suffix}/strings.xml', f"""<resources>
     <string name="app_name">{name}</string>
     <string name="usage_widget_name">{name} {usage}</string>
+    <string name="phone_control_name">{name} {phone}</string>
 </resources>
 """)
     for os in ('macos', 'ios'):

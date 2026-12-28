@@ -142,6 +142,7 @@ class HttpHubRepository
       settings: caps?['settings']?['revision'],
       voice: caps?['voice'] == true,
       call: caps?['call'] == true,
+      phone: caps?['phone'] == true,
     );
   }
 

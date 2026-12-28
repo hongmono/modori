@@ -14,6 +14,13 @@ read -r team bundle < <(python3 -c 'import json,sys; b=json.load(open(sys.argv[1
 cd "$source_dir"
 # shellcheck disable=SC1091
 source scripts/ios-xcode.sh
+# From April 2027 App Store Connect takes iPhone apps built with the iOS 27 SDK or later only
+# (ITMS-90725). Stop before an upload Apple warns about or refuses.
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+(( ${sdk%%.*} >= 27 )) || {
+  echo "The iOS $sdk SDK is too old: App Store Connect needs the iOS 27 SDK or later (Xcode 27)." >&2
+  exit 1
+}
 bash scripts/build-ios.sh --release --config-only --no-codesign --dart-define=MODORI_DEFAULT_SERVER=
 cd app
 # Profiles come from the xcconfig of each target. Swift packages reject one on the command line.

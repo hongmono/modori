@@ -213,7 +213,9 @@ Durations and curves come only from app/lib/core/ui/motion.dart: 150ms for a fad
 
 The chat stays in reach during a call. "채팅 보기" or the back gesture leaves a green capsule (CallCapsule) right above the composer, with the time and a round button to hang up. The capsule opens the call again. The conversation keeps room for it, and the capsule of running helpers stands above it, never over it. Voice input is off during a call. In the conversation, what was said looks like any other message with a small muted mark below it: "통화", or "통화 · 끊김" when the answer was interrupted and only the heard part is written. The start and the end of a call are muted lines in the middle, like a day.
 
-Green (#37773F) means a call and nothing else: the capsule and "다시 걸기". Red (#C0453A) is the button that hangs up. Both are the same in light and dark, with white signs.
+While the assistant works the owner's phone during a call, a green capsule stands at the top of the screen over the other app: "모도리가 조작 중 · 멈추기". A touch on it or anywhere else stops the work, and the capsule goes.
+
+Green (#37773F) means a call and nothing else: the capsules and "다시 걸기". Red (#C0453A) is the button that hangs up. Both are the same in light and dark, with white signs.
 
 **Diagrams.** Boxes and arrows in one white card, laid out from top to bottom by the app. Boxes have the input fill, no outline and 12px corners, with the name in 14px and a muted note below it. Arrows and their words are muted. Boxes narrow before the card scrolls sideways, and text is never cut.
 

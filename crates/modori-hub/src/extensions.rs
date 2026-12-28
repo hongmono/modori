@@ -146,6 +146,9 @@ impl Store {
         if call::available(&self.c) {
             out["call"] = json!(true)
         }
+        if call::operates_phone(&self.c) {
+            out["phone"] = json!(true)
+        }
         Ok(out)
     }
 

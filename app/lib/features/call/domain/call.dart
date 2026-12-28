@@ -48,12 +48,16 @@ class CallOver extends CallEvent {
   final bool ended;
 }
 
+/// Does one thing on this phone for the assistant and answers with JSON.
+typedef PhoneHand = Future<String> Function(String op, String args);
+
 /// One call. Nothing is sent before [open].
 abstract interface class CallLine {
   Stream<CallEvent> get events;
 
-  /// Throws when the room cannot be reached.
-  Future<void> open(CallTicket ticket, {required bool speaker});
+  /// Throws when the room cannot be reached. With [phone] the assistant may operate this phone
+  /// until the line closes.
+  Future<void> open(CallTicket ticket, {required bool speaker, PhoneHand? phone});
   Future<void> mute(bool muted);
   Future<void> speaker(bool on);
 

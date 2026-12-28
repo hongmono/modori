@@ -35,6 +35,11 @@ pub fn available(c: &Config) -> bool {
     !c.dev && server(c).is_some()
 }
 
+/// `phone: true` in the settings: the agent of the calls may operate the owner's Android phone.
+pub fn operates_phone(c: &Config) -> bool {
+    c.settings["phone"] == true && available(c)
+}
+
 /// What an app needs to start one call.
 pub fn session(c: &Config) -> Result<V> {
     let Server { url, key, secret } = server(c).ok_or_else(|| fail(404, "call unavailable"))?;

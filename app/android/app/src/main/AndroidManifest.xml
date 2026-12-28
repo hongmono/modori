@@ -50,6 +50,24 @@
         </activity>
         <service android:name=".HubSync" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <service android:name=".CallService" android:foregroundServiceType="microphone" android:exported="false"/>
+        <!-- Off as installed. Phone.offer turns these on for a hub that operates the phone. -->
+        <service android:name=".PhoneControl" android:label="@string/phone_control_name" android:enabled="false" android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/phone_control"/>
+        </service>
+        <service android:name=".AssistantService" android:label="@string/app_name" android:enabled="false" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/assistant"/>
+        </service>
+        <service android:name=".AssistantSessions" android:enabled="false" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+        <service android:name=".AssistantRecognizer" android:label="@string/app_name" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <activity android:name=".UnlockActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <receiver android:name=".RemainingWidget" android:label="@string/usage_widget_name" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/remaining_widget" />
@@ -92,6 +110,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- The apps the assistant may operate in a call. -->
+        <package android:name="com.samsung.android.messaging"/>
+        <package android:name="com.kakao.talk"/>
+        <package android:name="com.nhn.android.nmap"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

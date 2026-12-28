@@ -1,0 +1,5 @@
+<resources>
+    <string name="phone_control_about">During a call the assistant reads and presses in Messages, KakaoTalk and Naver Map. It reads no other app. It sends a message only after you agree to it in the call.</string>
+    <string name="phone_control_on">%1$s is operating</string>
+    <string name="phone_control_stop">Stop</string>
+</resources>

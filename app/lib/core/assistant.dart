@@ -26,6 +26,7 @@ class Assistant {
     this.settings,
     this.voice = false,
     this.call = false,
+    this.phone = false,
   });
 
   // Bundled settings are only used before discovery or by legacy hubs.
@@ -54,6 +55,9 @@ class Assistant {
 
   /// The hub can start a voice call.
   final bool call;
+
+  /// In a voice call the assistant may operate this Android phone.
+  final bool phone;
   final Set<String> hiddenSpaces, hiddenCommands;
   bool hasSpace(String? id) => id != null && !hiddenSpaces.contains(id) && (supports('spaces') || spaces.contains(id));
   final Set<String> channels, spaces;
@@ -138,7 +142,7 @@ class Assistant {
     return HubImage(value);
   }
 
-  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today, int? settings, bool voice = false, bool call = false}) {
+  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today, int? settings, bool voice = false, bool call = false, bool phone = false}) {
     Set<String> ids(Object? values) => {
       if (values is List)
         for (final item in values)
@@ -211,6 +215,7 @@ class Assistant {
       settings: settings,
       voice: voice,
       call: call,
+      phone: phone,
     );
   }
 }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="phone_control_about">통화 중에 비서가 메시지, 카카오톡, 네이버 지도의 화면을 읽고 누릅니다. 다른 앱은 읽지 않습니다. 메시지는 통화에서 확인한 뒤에만 보냅니다.</string>
+    <string name="phone_control_on">%1$s가 조작 중</string>
+    <string name="phone_control_stop">멈추기</string>
+</resources>
