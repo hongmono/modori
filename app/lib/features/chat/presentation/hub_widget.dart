@@ -915,7 +915,7 @@ class _HubWidgetBlockState extends State<HubWidgetBlock> {
     final data = feed?.widget(id);
     final title = '${data?['title'] ?? widget.block['title'] ?? '위젯'}';
     if (data != null) _follow(data);
-    final editable = widget.message != null && _app?.chat.readOnly != true && _app?.chat.alerts != true;
+    final editable = widget.message != null && _app?.chat.writable != false;
     return LayoutBuilder(
       builder: (context, bounds) {
         final size = Size(math.min(bounds.maxWidth, HubWidgetBlock.size.width), HubWidgetBlock.size.height);

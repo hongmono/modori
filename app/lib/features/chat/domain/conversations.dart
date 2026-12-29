@@ -32,6 +32,9 @@ abstract class Room with _$Room {
     required String? version,
     required List<String> tags,
     @Default(false) bool readOnly,
+
+    /// Whether there is a place to write. Buttons in messages work without it.
+    @Default(true) bool input,
     @Default(0) int activity,
     @JsonKey(readValue: _status) required String? status,
     @Default(0) int lastReply,

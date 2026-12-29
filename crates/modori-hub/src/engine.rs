@@ -965,14 +965,19 @@ pub fn standing(c: &Config, program: &str, room: &str, fresh: bool) -> String {
 }
 /// What the user set up for this room, its slash command and its post.
 pub async fn context(h: &Hub, event: &V) -> Result<String> {
+    let spoken = if event["call"].is_object() {
+        call::SPOKEN
+    } else {
+        ""
+    };
     let event = event.clone();
     let context = h.run(move |st| st.room_context(&event)).await?;
     Ok(if context.as_object().is_some_and(|o| !o.is_empty()) {
         format!(
-            "\nThis room, set up by the user: {context}. Follow `instructions` here. `commandPrompt` is what the slash command asks for. `postFile` is the file of this post. `handoffs` is work you noted in data/handoffs.json as handed over and have not closed: check it and correct the file when something has changed."
+            "\nThis room, set up by the user: {context}. Follow `instructions` here. `commandPrompt` is what the slash command asks for. `postFile` is the file of this post. `handoffs` is work you noted in data/handoffs.json as handed over and have not closed: check it and correct the file when something has changed.{spoken}"
         )
     } else {
-        String::new()
+        spoken.to_owned()
     })
 }
 /// `live` engines can ask for a permission while they work.
@@ -1376,6 +1381,17 @@ async fn try_deliver(
         ));
     }
     let mut notes = notes.join("\n\n");
+    let words = match s(&action["action"]) {
+        "ask" => s(&action["question"]).to_owned(),
+        "file" => s(&action["text"]).to_owned(),
+        "react" => String::new(),
+        _ => plain.clone(),
+    };
+    let mut body = body;
+    // Its place in the chat is among the lines of the call.
+    if cmd == "send" && files.is_empty() && event["call"].is_object() {
+        body["call"] = json!({"id":event["call"]["id"],"kind":"turn"});
+    }
     // An answer to the other side of a conversation is not the place for notes.
     let talk = flag(&event["reply"]).then(|| s(&event["extensionId"]).to_owned());
     let place = room.clone();
@@ -1400,7 +1416,6 @@ async fn try_deliver(
                 }
                 return Ok(V::Null);
             }
-            let mut body = body;
             if cmd == "send" && !notes.is_empty() {
                 let text = format!("{}\n\n{notes}", s(&body["text"]));
                 body["text"] = json!(text.trim());
@@ -1433,6 +1448,9 @@ async fn try_deliver(
         })
         .await?;
     h.writing.over(&place, posted.as_str());
+    if !silent {
+        h.calls.tell(event, "said", &words);
+    }
     h.notify();
     Ok(())
 }

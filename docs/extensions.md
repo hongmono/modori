@@ -35,7 +35,8 @@
 }
 ```
 
-- `channels[]`: `id`, `title`, `kind`(`chat` 또는 `forum`, 기본 `chat`), `instructions`(이 채널에서 비서가 따를 말, 8000자), `readOnly`, `notify`(비서가 쓴 글을 폰에도 알림), `transcript`(다른 프로그램과 나눈 대화), `fixed`(앱에서 이름을 바꿀 수 없음). `title`의 `{name}`은 비서 이름으로 바뀝니다. 이미 다른 대화가 쓰는 id는 `"replaces": true`일 때만 쓸 수 있습니다.
+- `channels[]`: `id`, `title`, `kind`(`chat` 또는 `forum`, 기본 `chat`), `instructions`(이 채널에서 비서가 따를 말, 8000자), `input`(`false`면 입력창이 없음. 버튼과 질문은 그대로 눌림), `readOnly`(버튼도 없음), `notify`(비서가 쓴 글을 폰에도 알림), `transcript`(다른 프로그램과 나눈 대화), `fixed`(앱에서 이름을 바꿀 수 없음). `title`의 `{name}`은 비서 이름으로 바뀝니다. 이미 다른 대화가 쓰는 id는 `"replaces": true`일 때만 쓸 수 있습니다.
+- 채널에 무엇이 보일지는 채널마다 정합니다. 말을 주고받을 채널에만 입력창을 두고, 알림이나 기록을 보는 채널은 `"input": false`로 씁니다. 화면을 통째로 그리려면 `"kind":"page"`나 `screens/<id>.json`을 씁니다. 작업 목록의 입력창은 `"surfaces":[{"kind":"tasks","id":"tasks","input":false}]`로 없앱니다. 답을 기다리는 작업에는 답할 자리가 남습니다.
 - `ai`: 이 채널에서 답할 AI입니다. `"codex"`처럼 이름만 쓰거나 `{"program":"codex","model":"…","effort":"high","folder":"~/project"}`로 씁니다. 이름은 `claude`, `codex`, `agy`, `omo`, `pi`입니다. 그 AI는 비서 역할과 기억 없이 그 컴퓨터의 CLI 설정과 권한으로 일하고, `folder`가 없으면 작업 폴더에서 일합니다. `chat` 채널에만 쓸 수 있습니다.
 - `"kind":"page"`와 `"page":"pages/문서.html"`을 쓰면 작업 폴더의 HTML 한 파일이 채널 화면이 됩니다. 파일을 다시 쓰면 화면이 바뀌고, 링크를 누르면 바로 열 주소를 확인합니다.
 - `commands[]`: 이름만 쓰거나 `{"name","description","prompt"}`를 씁니다. 한글 이름도 되며 공백 없이 30자까지입니다. `/이름 내용`을 보내면 비서가 `prompt`대로 합니다. 명령 문자열을 셸에서 실행하지 않습니다.

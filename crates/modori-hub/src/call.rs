@@ -3,9 +3,53 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::hmac;
+use tokio::sync::mpsc;
 
 /// How long an app may take to join with its token. A call that is on goes on after it.
 const JOIN_SECONDS: i64 = 600;
+
+/// The call that is on, kept in memory only: it lasts as long as the agent holds `GET /calls/<id>`
+/// open. What the owner says in it is a message to the assistant, and the answer goes back there.
+#[derive(Clone, Default)]
+pub struct Calls(Arc<Mutex<Option<On>>>);
+struct On {
+    id: String,
+    out: mpsc::UnboundedSender<V>,
+}
+impl Calls {
+    fn now(&self) -> std::sync::MutexGuard<'_, Option<On>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// There is one owner, so a new call ends the one before.
+    pub fn open(&self, id: &str) -> mpsc::UnboundedReceiver<V> {
+        let (out, heard) = mpsc::unbounded_channel();
+        let id = id.to_owned();
+        if let Some(old) = self.now().replace(On { id, out }) {
+            let _ = old.out.send(json!({"type":"replaced"}));
+        }
+        heard
+    }
+    pub fn on(&self, id: &str) -> bool {
+        self.now()
+            .as_ref()
+            .is_some_and(|c| c.id == id && !c.out.is_closed())
+    }
+    /// What the assistant says to `event`. `kind` is writing, said or over.
+    pub fn tell(&self, event: &V, kind: &str, text: &str) {
+        let answer = event["call"].is_object();
+        if !answer && event["kind"] != "work" {
+            return;
+        }
+        if let Some(call) = self.now().as_ref()
+            && (!answer || event["call"]["id"] == *call.id)
+        {
+            let to = answer.then(|| &event["id"]);
+            let _ = call.out.send(json!({"type":kind,"for":to,"text":text}));
+        }
+    }
+}
+/// Added to the event when the owner says it in a call.
+pub const SPOKEN: &str = "\nThe user said this on a phone call with you, and your reply is read aloud to them at once. A computer wrote down what it heard, so read past words that it got wrong. Reply as one speaks: one or two short sentences without lists, links, emoji or signs, and no JSON object other than {\"action\":\"none\"}. Ask a question in words, not with buttons. When they want to hang up, only say goodbye: the call ends by itself after it. `call.heard`, when it is there, is all they heard of your last reply before they cut in.";
 
 struct Server {
     url: String,
@@ -64,7 +108,7 @@ pub fn session(c: &Config) -> Result<V> {
 
 /// The `call` of a message that the agent wrote down: which call, and what of it.
 pub fn record(v: &V) -> Result<V> {
-    fields(v, "id kind seconds interrupted")?;
+    fields(v, "id kind seconds interrupted heard")?;
     label(&v["id"], 100)?;
     let kind = s(&v["kind"]);
     check(matches!(kind, "turn" | "start" | "end"), 400)?;
@@ -73,6 +117,10 @@ pub fn record(v: &V) -> Result<V> {
     }
     if let Some(interrupted) = v.get("interrupted") {
         check(kind == "turn" && interrupted.is_boolean(), 400)?
+    }
+    if let Some(heard) = v.get("heard") {
+        check(kind == "turn" && heard.is_string(), 400)?;
+        check(s(heard).chars().count() <= 4000, 400)?
     }
     Ok(v.clone())
 }

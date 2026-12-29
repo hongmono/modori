@@ -293,7 +293,11 @@ impl Store {
                     .or_else(|| navigation.get(id).and_then(|r| r["label"].as_str()))
                     .or_else(|| surface["title"].as_str())
                     .unwrap_or(s(&ext["name"]));
-                *surface = json!({"kind":surface["kind"],"id":id,"title":title});
+                let mut told = json!({"kind":surface["kind"],"id":id,"title":title});
+                if surface["input"] == false {
+                    told["input"] = json!(false);
+                }
+                *surface = told;
                 true
             });
             ext["surfaces"] = V::Array(surfaces);

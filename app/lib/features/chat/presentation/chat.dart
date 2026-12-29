@@ -954,7 +954,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                     child: Padding(padding: EdgeInsets.symmetric(horizontal: edge), child: const CallCapsule()),
                   ),
                 ),
-              if (!s.chat.alerts)
+              if (!s.chat.writable && !s.chat.alerts) SizedBox(height: 12 + navigation),
+              if (s.chat.writable)
                 Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 760),
@@ -1032,7 +1033,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                       : s.chat.readOnly
                       ? '아직 대화 기록이 없어요'
                       : '${context.assistant.name}에게 말을 걸어 보세요',
-                  detail: s.chat.alerts || s.chat.readOnly ? null : '보낸 말은 ${context.assistant.subject} 받아서 여기에 답해요',
+                  detail: !s.chat.writable ? null : '보낸 말은 ${context.assistant.subject} 받아서 여기에 답해요',
                 ),
               )
             : s.chat.readOnly
@@ -1585,7 +1586,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   void _shortcut(bool attach) {
     if (!mounted || _importing || !_c.value.composing.isCollapsed) return;
     final s = readApp(context);
-    if (s.chat.sending || s.chat.readOnly || s.chat.alerts) return;
+    if (s.chat.sending || !s.chat.writable) return;
     if (attach) {
       if (s.chat.attachments.length < 10) _import(picker: true);
     } else if (s.atHome && _commands.currentState != null && _c.text.isEmpty && s.chat.attachments.isEmpty) {
@@ -1602,7 +1603,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   bool _focusCurrentComposer({bool force = false}) {
     if (!mounted) return false;
     final s = readApp(context);
-    if (s.chat.readOnly || s.chat.alerts) return false;
+    if (!s.chat.writable) return false;
     if (!_focus.hasPrimaryFocus) {
       _focus.requestFocus();
     } else if (force) {
@@ -1678,8 +1679,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     if (_android) {
       _setDropTarget(
         state.tab == AppTab.chat &&
-            !state.chat.readOnly &&
-            !state.chat.alerts &&
+            state.chat.writable &&
             ModalRoute.isCurrentOf(context) == true &&
             !DrawerCover.of(context),
       );

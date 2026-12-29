@@ -969,17 +969,20 @@ impl Room {
         }
         if !text.is_empty() {
             self.h.writing.show(&self.name, &text);
+            self.h.calls.tell(&event, "writing", &text);
         }
     }
     /// What was said before a tool is whole now, so the app shows all of it.
     fn spoken(&self) {
-        let Some(before) = self.work.as_ref().and_then(|w| w.before.as_ref()) else {
-            return;
-        };
+        let Some(work) = &self.work else { return };
+        let Some(before) = &work.before else { return };
         if assistant::checked(&self.h.c, &self.name) {
             let sources = self.h.turns.known(&self.name);
             let text = guess::judge(before, true, &sources, guess::Mode::Answer).text;
             self.h.writing.show(&self.name, &text);
+            if let Some(event) = work.events.get(work.answered).or(work.events.last()) {
+                self.h.calls.tell(event, "writing", &text);
+            }
         }
     }
     /// The reply with only what the chat can know, see `guess.rs`.
@@ -1093,6 +1096,10 @@ impl Room {
         work.capsule.clear(!work.replied).await;
         for event in &work.events {
             self.ledger.finish(n(&event["seq"]));
+            // Nothing more comes, also when it was not answered at all.
+            if event["call"].is_object() {
+                self.h.calls.tell(event, "over", "");
+            }
         }
         drop(work);
         self.idle = Instant::now();

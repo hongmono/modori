@@ -385,6 +385,7 @@ struct Store {
     programs: std::collections::HashMap<String, programs::Status>,
     /// A change of the profile that waits for the end of a transaction, see prefs.rs.
     later: std::cell::RefCell<Option<V>>,
+    calls: call::Calls,
 }
 impl std::ops::Deref for Store {
     type Target = Connection;
@@ -429,6 +430,7 @@ impl Store {
             post_problems: vec![],
             programs: Default::default(),
             later: Default::default(),
+            calls: Default::default(),
         };
         st.base = (st.c.channels.clone(), st.c.extensions.clone());
         if !st.c.dev {
@@ -536,6 +538,8 @@ struct Hub {
     writing: writing::Writing,
     /// What keeps the assistant from answering, see `care.rs`.
     care: care::Care,
+    /// The voice call that is on, see `call.rs`.
+    calls: call::Calls,
 }
 impl Hub {
     async fn run<T: Send + 'static>(
@@ -589,8 +593,10 @@ async fn main() -> Result<()> {
             if args[0] == "serve-worker" {
                 update::watch_parent()?;
             }
+            let store = Store::open(c.clone())?;
             let hub = Hub {
-                store: Arc::new(Mutex::new(Store::open(c.clone())?)),
+                calls: store.calls.clone(),
+                store: Arc::new(Mutex::new(store)),
                 c: Arc::new(c),
                 wake: tokio::sync::watch::channel(0).0,
                 writes: Default::default(),

@@ -77,6 +77,11 @@ impl Store {
             if channel["kind"] == "chat" {
                 r["title"] = channel["title"].clone();
             }
+            // A post is written in like its board.
+            let place = r["forum"].as_str().unwrap_or(s(&r["id"]));
+            if self.c.channel(place)["input"] == false {
+                r["input"] = json!(false);
+            }
             if self.c.transcript(s(&r["id"])) {
                 merge(r, json!({"readOnly":true,"unreadCount":0,"lastReply":0}));
             }
@@ -838,7 +843,11 @@ impl Store {
             if self.reaches_phone(room, question)? {
                 self.emit("phone", event)?
             }
-        } else {
+        }
+        let asked = m["author"] == "owner"
+            && m["call"]["kind"] == "turn"
+            && self.calls.on(s(&m["call"]["id"]));
+        if !engine || asked {
             merge(
                 &mut event,
                 json!({"kind":"message","id":id,"text":m["text"],"content":m["text"],"attachments":u.meta}),
@@ -848,6 +857,9 @@ impl Store {
             }
             if let Some(r) = replying {
                 event["replyingTo"] = r
+            }
+            if asked {
+                event["call"] = m["call"].clone()
             }
             if let Some(first) = s(&m["text"])
                 .split_whitespace()
@@ -873,6 +885,9 @@ impl Store {
         let mut result = json!({"status":200,"id":id,"attachments":u.meta.len()});
         if question && !m["blocks"].is_null() {
             result["question"] = json!(true)
+        }
+        if asked {
+            result["asked"] = json!(true)
         }
         Ok(result)
     }

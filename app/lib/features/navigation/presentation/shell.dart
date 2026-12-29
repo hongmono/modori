@@ -235,7 +235,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   bool _isReadOnlyChat(AppState s) {
-    if (s.tab != AppTab.chat || !(s.chat.readOnly || s.chat.alerts)) return false;
+    if (s.tab != AppTab.chat || s.chat.writable) return false;
     if (s.assistant.value.screenTitle(s.chat.roomId) != null && s.repository is ScreensApi) return false;
     if (s.boards.currentSpace != null && !s.chat.showingForum) return false;
     if (s.chat.showingForum) return false;

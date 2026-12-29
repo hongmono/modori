@@ -241,7 +241,7 @@ class _TaskListState extends ConsumerState<TaskList> {
             ),
           ),
         ),
-        Padding(
+        if (context.assistant.tasksInput) Padding(
           padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
           child: NoticeAnchor(child: ReplyField(lines: _low(room) ? 1 : 5)),
         ),
@@ -547,7 +547,8 @@ class TaskDetailView extends ConsumerWidget {
                 )),
           ),
         ),
-        Padding(
+        // A task that waits for an answer can always be answered.
+        if (context.assistant.tasksInput || summary?.needsInput == true) Padding(
           padding: EdgeInsets.fromLTRB(edge, 4, edge, 12),
           child: NoticeAnchor(child: ReplyField(id: id, task: summary, lines: _low(room) ? 1 : 5)),
         ),

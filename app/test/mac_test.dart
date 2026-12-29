@@ -746,6 +746,7 @@ void main() {
       state.chat.messages.first,
       'test-hero',
       const Text('위쪽 메시지'),
+      reply: true,
     );
     await tester.pumpAndSettle();
     expectClear(find.byKey(const ValueKey('react-❤️')), 'message_menu reaction bar');

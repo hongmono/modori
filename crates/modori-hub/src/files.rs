@@ -61,6 +61,9 @@ pub(super) struct Channel {
     pub kind: Kind,
     #[serde(default)]
     read_only: bool,
+    /// Whether the app has a place to write below it.
+    #[serde(default = "yes")]
+    input: bool,
     #[serde(default)]
     transcript: bool,
     #[serde(default)]
@@ -103,6 +106,12 @@ struct Surface {
     kind: String,
     id: String,
     title: Option<String>,
+    /// The same as for a channel. Only the list of tasks has one of its own.
+    #[serde(default = "yes")]
+    input: bool,
+}
+fn yes() -> bool {
+    true
 }
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -244,6 +253,7 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
             title: m.name.clone().unwrap_or("알림".into()),
             kind: Kind::Chat,
             read_only: true,
+            input: false,
             transcript: false,
             notify: false,
             fixed: false,
@@ -263,6 +273,7 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
             kind: "alerts".into(),
             id: "alerts".into(),
             title: None,
+            input: false,
         }]);
     }
     let mut ids = HashSet::new();
@@ -397,7 +408,7 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
         .filter(|c| c.kind != Kind::Page)
         .map(|c| {
             json!({"id":c.id,"title":c.title.trim(),"kind":if c.kind==Kind::Forum{"forum"}else{"chat"},
-                "readOnly":c.read_only,"transcript":c.transcript,"notify":c.notify,"fixed":c.fixed})
+                "readOnly":c.read_only,"input":c.input,"transcript":c.transcript,"notify":c.notify,"fixed":c.fixed})
         })
         .collect();
     let mut manifest = json!({"id":id,"name":name.trim(),"description":m.description.unwrap_or_default(),
@@ -421,7 +432,14 @@ fn parse(id: &str, raw: &[u8]) -> Result<Entry, String> {
     if let Some(list) = m.surfaces {
         manifest["surfaces"] = list
             .iter()
-            .map(|x| json!({"kind":x.kind,"id":x.id,"title":x.title.as_ref().unwrap_or(&name)}))
+            .map(|x| {
+                let mut v =
+                    json!({"kind":x.kind,"id":x.id,"title":x.title.as_ref().unwrap_or(&name)});
+                if !x.input {
+                    v["input"] = json!(false)
+                }
+                v
+            })
             .collect()
     }
     Ok(Entry {

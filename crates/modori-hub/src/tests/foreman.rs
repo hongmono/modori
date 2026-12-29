@@ -537,3 +537,53 @@ async fn work_started_for_one_message_does_not_stand_for_the_next() {
     assert!(h.turns.handed("chat"));
     assert!(!h.turns.handed("chat"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_talks_with_the_same_chat_as_long_as_it_is_on() {
+    let (tmp, h) = setup();
+    let say = |text: &str| {
+        let call = json!({"id":"c1","kind":"turn","heard":"오후부터"});
+        let b = json!({"text":text,"author":"owner","call":call});
+        on(&h, |st| st.command(true, "chat", "send", &b, vec![]))
+    };
+    // Nobody listens yet, so it is only written down.
+    assert!(say("먼저 한 말")["asked"].is_null());
+    let mut heard = h.calls.open("c1");
+    let asked = say("내 생일 WHOSE-DAY");
+    assert_eq!(asked["asked"], true);
+    let mut told = vec![];
+    while told.last().is_none_or(|v: &V| v["type"] != "over") {
+        let next = tokio::time::timeout(Duration::from_secs(10), heard.recv());
+        told.push(next.await.unwrap().unwrap());
+    }
+    assert!(told.iter().all(|v| v["for"] == asked["id"]));
+    let said = told.iter().find(|v| v["type"] == "said").unwrap();
+    let reply = newest(&h);
+    assert_eq!(reply["text"], said["text"]);
+    assert_eq!(reply["call"], json!({"id":"c1","kind":"turn"}));
+    let asked = prompts(&tmp);
+    let asked: Vec<_> = asked.iter().filter(|p| p.contains("read aloud")).collect();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("오후부터"));
+    // What the foreman finds meanwhile is said too. A typed message is not.
+    start(&h, "표를 찾는다");
+    let next = async {
+        loop {
+            let v = heard.recv().await.unwrap();
+            if v["type"] == "said" && v["for"].is_null() {
+                break v;
+            }
+        }
+    };
+    let news = tokio::time::timeout(Duration::from_secs(10), next)
+        .await
+        .unwrap();
+    assert!(!s(&news["text"]).is_empty());
+    // A second call ends the first, and a call that is over is only written down.
+    drop(h.calls.open("c2"));
+    let next = async { while heard.recv().await.unwrap()["type"] != "replaced" {} };
+    tokio::time::timeout(Duration::from_secs(10), next)
+        .await
+        .unwrap();
+    assert!(say("끊긴 뒤")["asked"].is_null());
+}

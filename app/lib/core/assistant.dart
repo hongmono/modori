@@ -107,6 +107,9 @@ class Assistant {
   Map? get _tasks => _surface((s) => s['kind'] == 'tasks');
   String get tasksId => _tasks?['id'] ?? 'tasks';
 
+  /// Whether the list of tasks has a place to write.
+  bool get tasksInput => _tasks?['input'] != false;
+
   /// What the owner called it. Earlier hubs send a longer name that no row ever showed.
   String get tasksTitle => deletes ? (_tasks?['title'] ?? '작업') : '작업';
 

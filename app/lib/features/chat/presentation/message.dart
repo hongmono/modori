@@ -98,7 +98,7 @@ class _MessageTileState extends State<MessageTile> {
   Future<void> menu([Offset? at]) async {
     final s = readApp(context);
     if (!isMac) Haptics.play(Touch.hold, Impact.heavy);
-    final action = await showMessageMenu(context, m, _hero, MessageTile(m, aboveComposer: true, preview: true), at: at);
+    final action = await showMessageMenu(context, m, _hero, reply: s.chat.writable, MessageTile(m, aboveComposer: true, preview: true), at: at);
     if (!mounted || action == null) return;
     switch (action) {
       case 'reply':

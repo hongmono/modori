@@ -178,6 +178,9 @@ class ChatController extends Notifier<ChatState> {
   bool get alerts => roomId == 'alerts';
   bool get readOnly => room?.readOnly == true || app.assistant.value.extensionFor(roomId)?['speaker'] != null;
 
+  /// A channel can do without the composer and still have buttons to press.
+  bool get writable => !readOnly && !alerts && room?.input != false;
+
   int _generation = 0;
 
   /// Nothing of the room to show yet: not in the page cache, nor read before in this session.
@@ -498,7 +501,7 @@ class ChatController extends Notifier<ChatState> {
   /// Snapshot the outgoing draft so the next one can be typed while the request is in flight.
   Future<String?> sendDraft() async {
     final text = draft.trim();
-    if ((text.isEmpty && attachments.isEmpty) || sending || alerts || readOnly) return null;
+    if ((text.isEmpty && attachments.isEmpty) || sending || !writable) return null;
     final id = roomId;
     final hub = repository;
     final outgoing = draft;

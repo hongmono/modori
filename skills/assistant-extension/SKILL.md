@@ -14,6 +14,7 @@ Extensions are files in the assistant's working folder, which is the folder you 
 | Something at a time or every so often | an entry in `schedules.json` |
 | A screen with tables, charts, inputs, a to-do list | `screens/<id>.json` |
 | A new chat channel with its own way of answering | `extensions/<id>.json` with a `chat` channel and `instructions` |
+| A channel that only shows news or buttons, with nothing to talk about | the same with `"input": false`, which leaves out the box to write in. Buttons still work |
 | One HTML document as a channel | `extensions/<id>.json` with a `page` channel, and the file in `pages/` |
 | A button at the bottom of the menu, beside the settings, that opens a window (예 "사용량 버튼 아래에 놔 줘") | `buttons.json`, an array of `hub`, `usage`, `plans`, `knowledge` or the id of a screen in `screens/` |
 | A slash command | `extensions/<id>.json` with `commands` |
@@ -29,7 +30,7 @@ Read `references/extensions.md` next to this file for every field before writing
 
 ## Build
 
-1. Say in one line what you will make. Ask only when the answer changes the result.
+1. Say in one line what you will make. Ask only when the answer changes the result. Ask before you add a channel or a screen that the user did not ask for. Each channel looks the way its use needs: leave the box to write in out unless the user will talk there.
 2. Pick an id of letters, digits, `-` and `_`. Look at `extensions/`, `screens/` and `schedules.json` so that it does not collide. Keep what is already there. Set `"replaces": true` only when the user wants your file to take over an extension, channel or board that exists. Its conversations, name and place stay, and deleting the file gives it back.
 3. Write programs first and the extension file last. It starts as soon as your reply is done.
 4. Write each file as a whole, as valid JSON.

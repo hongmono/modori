@@ -45,6 +45,7 @@ pub(crate) fn fixture() -> (tempfile::TempDir, Store) {
 pub(crate) fn hub(st: Store) -> Hub {
     Hub {
         c: Arc::new(st.c.clone()),
+        calls: st.calls.clone(),
         store: Arc::new(Mutex::new(st)),
         wake: tokio::sync::watch::channel(0).0,
         writes: Default::default(),

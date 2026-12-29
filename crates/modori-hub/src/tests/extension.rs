@@ -622,3 +622,45 @@ done
         assert!(took < Duration::from_secs(5), "{took:?}");
     }
 }
+
+#[test]
+fn a_channel_and_the_list_of_tasks_can_do_without_a_place_to_write() {
+    let (_tmp, mut st) = fixture();
+    let channel = |id: &str, input: V| {
+        let mut c = json!({"id":id,"title":id,"kind":if id == "board" {"forum"} else {"chat"}});
+        if !input.is_null() {
+            c["input"] = input
+        }
+        json!({"name":id,"channels":[c]})
+    };
+    add(&st, "news", channel("news", json!(false)));
+    add(&st, "talk", channel("talk", V::Null));
+    add(&st, "board", channel("board", json!(false)));
+    put(&st, "posts/board/one.json", r#"{"title":"하나"}"#);
+    add(
+        &st,
+        "tasks",
+        json!({"name":"작업","surfaces":[{"kind":"tasks","id":"tasks","input":false}]}),
+    );
+    st.poll_files().unwrap();
+    assert_eq!(st.file_problems(), Vec::<String>::new());
+    let input = |st: &Store, id: &str| {
+        let rooms = st.rooms().unwrap();
+        let r = rooms.iter().find(|r| r["id"] == id || r["forum"] == id);
+        r.unwrap()["input"].clone()
+    };
+    assert_eq!(input(&st, "news"), json!(false));
+    assert_eq!(input(&st, "talk"), V::Null);
+    assert_eq!(input(&st, "board"), json!(false));
+    assert_eq!(
+        extension(&mut st, "tasks")["surfaces"][0]["input"],
+        json!(false)
+    );
+    // Its buttons work all the same.
+    let ask =
+        json!({"key":"k","question":"넣을까요?","options":["네"],"multi":false,"other":false});
+    let asked = st.command(true, "news", "ask", &ask, vec![]).unwrap();
+    let answer = json!({"messageId":asked["id"],"indices":[0]});
+    st.command(false, "news", "answer", &answer, vec![])
+        .unwrap();
+}

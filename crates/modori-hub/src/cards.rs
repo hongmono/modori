@@ -1,5 +1,5 @@
 //! What the foreman found, drawn in the chat instead of told: a day in the
-//! calendar, a table, a list. The chat says one sentence and the hub puts the
+//! calendar, a table, a chart. The chat says one sentence and the hub puts the
 //! card and the buttons under it, so a question never comes without them.
 //!
 //! - A card is made of the blocks of `content.rs`, which the hub checks. It comes
@@ -10,28 +10,18 @@
 use super::*;
 
 const KEY: &str = "modori-hub-task-";
-const KINDS: [&str; 10] = [
-    "calendar",
-    "key_value",
-    "table",
-    "checklist",
-    "progress",
-    "bar_chart",
-    "line_chart",
-    "diagram",
-    "heading",
-    "text",
-];
+/// What words cannot show as well. Everything else is said in the words above.
+const KINDS: [&str; 4] = ["calendar", "table", "bar_chart", "line_chart"];
 
-/// The blocks of a card, or nothing when one of them cannot be drawn.
+/// The one block of a card, or nothing when it cannot be drawn.
 pub fn checked(card: &V) -> V {
     let list = items(card);
     if list.is_empty() {
         return V::Null;
     }
-    let known = list.iter().all(|b| KINDS.contains(&s(&b["type"])));
+    let known = list.len() == 1 && KINDS.contains(&s(&list[0]["type"]));
     let mut m = json!({});
-    if !known || list.len() > 12 || content::blocks(&mut m, card, &|_| Ok(String::new())).is_err() {
+    if !known || content::blocks(&mut m, card, &|_| Ok(String::new())).is_err() {
         eprintln!("a card of the foreman cannot be drawn");
         return V::Null;
     }
@@ -152,13 +142,16 @@ mod tests {
         }
     }
     #[test]
-    fn a_card_has_only_blocks_that_can_be_drawn() {
+    fn a_card_is_one_block_that_shows_what_words_cannot() {
         let day = json!([{"type":"calendar","days":[{"date":"2027-01-08","events":[]}]}]);
         assert_eq!(checked(&day)[0]["day"], "2027-01-08");
         for bad in [
             json!([]),
             json!([{"type":"buttons","key":"k","options":["네"]}]),
             json!([{"type":"image","file":0}]),
+            json!([{"type":"key_value","key":"상태","value":"켜짐"}]),
+            json!([{"type":"checklist","items":[{"text":"확인","done":true}]}]),
+            json!([day[0], day[0]]),
             json!([{"type":"calendar","days":[{"date":"내일","events":[]}]}]),
             json!([{"type":"calendar","days":[{"date":"2027-01-08","events":[{"title":"치과","start":"세 시"}]}]}]),
         ] {

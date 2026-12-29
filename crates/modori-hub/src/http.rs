@@ -481,6 +481,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 };
                 return Ok(stream(h, last, latest));
             }
+            ["calls", id] if engine => {
+                check(valid_id(id), 400)?;
+                return Ok(call_stream(&h, id));
+            }
             ["files", id] if id.starts_with("character-") => {
                 check(!engine && !c.dev, 404)?;
                 let id = id.to_string();
@@ -773,6 +777,22 @@ async fn deliver(
         return h.run(read).await;
     }
     Ok(batch)
+}
+/// Holds a voice call open for its agent, see `call.rs`.
+fn call_stream(h: &Hub, id: &str) -> Response {
+    let mut heard = h.calls.open(id);
+    let output = async_stream::stream! {
+        yield Ok::<_,Infallible>(Event::default().data(json!({"type":"open"}).to_string()));
+        loop {
+            match timeout(Duration::from_secs(5), heard.recv()).await {
+                Ok(Some(v)) => yield Ok(Event::default().data(v.to_string())),
+                Ok(None) => break,
+                // Writing is how an agent that is gone is noticed.
+                Err(_) => yield Ok(Event::default().comment("")),
+            }
+        }
+    };
+    Sse::new(output).into_response()
 }
 fn stream(h: Hub, mut last: i64, latest: bool) -> Response {
     let mut wake = h.wake.subscribe();

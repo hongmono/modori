@@ -13,6 +13,7 @@ _Room _$RoomFromJson(Map<String, dynamic> json) => _Room(
   version: json['version'] as String?,
   tags: (json['tags'] as List<dynamic>).map((e) => e as String).toList(),
   readOnly: json['readOnly'] as bool? ?? false,
+  input: json['input'] as bool? ?? true,
   activity: (json['activity'] as num?)?.toInt() ?? 0,
   status: _status(json, 'status') as String?,
   lastReply: (json['lastReply'] as num?)?.toInt() ?? 0,
