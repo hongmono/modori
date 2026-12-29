@@ -327,6 +327,8 @@ pub enum Step {
     Withdrawn(String),
     /// What the CLI is doing now, for the capsule.
     Doing(String),
+    /// What the AI itself says it does now.
+    Told(String),
     /// The reply as far as it is written. A tool call after it starts it anew.
     Writing(String),
     /// What the assistant read with a tool of the CLI's own.
@@ -750,6 +752,9 @@ impl Client {
             "agent_message_chunk" => u.get("messageId").is_some_and(|m| *m != turn.message),
             _ => false,
         };
+        if kind == "tool_call" {
+            steps.extend(capsule::line(&turn.text).map(Step::Told));
+        }
         if new && !turn.text.trim().is_empty() {
             turn.last = std::mem::take(&mut turn.text);
         }
@@ -792,7 +797,23 @@ impl Client {
             }
             _ => (),
         }
-        steps.extend(capsule::doing(u).map(Step::Doing));
+        // pi names a tool only when it announces it, not when the tool starts.
+        let mut whole = u.clone();
+        if kind == "tool_call_update"
+            && let Some(first) = turn.announced.get_mut(&id)
+        {
+            // Its input is complete once it starts. What it prints comes without.
+            if status == "in_progress" && u["rawInput"].is_object() {
+                first["rawInput"] = u["rawInput"].clone();
+            }
+            for key in ["title", "kind", "rawInput", "_meta"] {
+                if whole[key].is_null() {
+                    whole[key] = first[key].clone();
+                }
+            }
+        }
+        steps.extend(capsule::told(&whole).map(Step::Told));
+        steps.extend(capsule::doing(&whole).map(Step::Doing));
         steps
     }
     /// What the CLI asks of the hub. It reads and runs everything itself, so
@@ -1287,6 +1308,56 @@ mod tests {
         assert!(matches!(&steps[..], [Step::Reply(Ok(a))] if a.text == assistant::REFUSED));
     }
     /// As codex-acp 2.16.1 asks.
+    #[test]
+    fn a_tool_that_pi_names_only_once_keeps_its_label_while_it_runs() {
+        let mut c = client("omo", Choice::default());
+        opened(&mut c, None, json!({}), json!({"sessionId":"s-1"}));
+        c.say("해 줘".into());
+        let mut shown = |v: V| {
+            c.read(&update(v)).into_iter().find_map(|s| match s {
+                Step::Doing(text) => Some(text),
+                _ => None,
+            })
+        };
+        // As pi-acp 0.0.36 writes them for omo.
+        let told = "지난 기록의 시각을 확인합니다";
+        for (v, text) in [
+            (
+                json!({"sessionUpdate":"tool_call","toolCallId":"a","kind":"other","title":"eval","status":"pending"}),
+                Some("명령 실행 중이에요"),
+            ),
+            (
+                json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"pending","rawInput":{"partialArgs":"{\"summary\":\"지난"}}),
+                Some("명령 실행 중이에요"),
+            ),
+            (
+                json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"in_progress","rawInput":{"language":"js","summary":told,"code":"1"}}),
+                Some(told),
+            ),
+            (
+                json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"in_progress","content":[],"rawOutput":{}}),
+                Some(told),
+            ),
+            (
+                json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed"}),
+                None,
+            ),
+            (
+                json!({"sessionUpdate":"tool_call","toolCallId":"b","kind":"other","title":"web_search","status":"pending"}),
+                Some("웹 검색 중이에요"),
+            ),
+            (
+                json!({"sessionUpdate":"tool_call_update","toolCallId":"b","status":"in_progress","rawInput":{"query":"x"}}),
+                Some("웹 검색 중이에요"),
+            ),
+        ] {
+            assert_eq!(shown(v.clone()).as_deref(), text, "{v}");
+        }
+        // A line before a tool says what it is for.
+        c.read(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"일정 겹치는지 보는 중\n"}})));
+        let steps = c.read(&update(json!({"sessionUpdate":"tool_call","toolCallId":"c","kind":"other","title":"x","status":"pending"})));
+        assert!(matches!(&steps[0], Step::Told(t) if t == "일정 겹치는지 보는 중"));
+    }
     #[test]
     fn a_permission_without_a_name_is_for_the_tool_announced_before() {
         let mut c = as_assistant("codex");

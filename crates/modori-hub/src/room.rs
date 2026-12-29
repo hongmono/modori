@@ -857,7 +857,12 @@ impl Room {
                         self.spoken();
                     }
                     if let Some(work) = &mut self.work {
-                        work.capsule.show(text).await;
+                        work.capsule.does(text).await;
+                    }
+                }
+                Step::Told(text) => {
+                    if let Some(work) = &mut self.work {
+                        work.capsule.says(text).await;
                     }
                 }
                 Step::Writing(text) => self.writing(&text).await,

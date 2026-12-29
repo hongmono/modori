@@ -49,6 +49,9 @@ pub fn doing(u: &V) -> Option<String> {
         _ => {
             // Claude Code's adapter names the tool beside its title.
             let named = s(&u["_meta"]["claudeCode"]["toolName"]);
+            if let Some(told) = told(u) {
+                return Some(told);
+            }
             let text = label(if named.is_empty() { title } else { named });
             // The bare name of a tool tells the user nothing.
             let told = title.contains(|c: char| c.is_whitespace() || !c.is_ascii());
@@ -60,6 +63,23 @@ pub fn doing(u: &V) -> Option<String> {
         }
     };
     Some(label(tool))
+}
+/// The sentence omo writes about what it does with a tool, once it is whole.
+pub fn told(u: &V) -> Option<String> {
+    let key = match s(&u["title"]) {
+        "eval" => "summary",
+        "task" => "task_summary",
+        _ => return None,
+    };
+    (u["status"] == "in_progress")
+        .then(|| short(s(&u["rawInput"][key])))
+        .filter(|t| !t.is_empty())
+}
+/// The same as a line of its own, which an AI writes before it goes on with a
+/// tool. An action for the hub is none.
+pub fn line(text: &str) -> Option<String> {
+    let first = text.trim().lines().next().unwrap_or_default();
+    Some(short(first)).filter(|t| !t.is_empty() && !t.starts_with(['{', '`']))
 }
 /// A plain label for a tool of any of the CLIs.
 pub fn label(tool: &str) -> String {
@@ -82,7 +102,9 @@ pub fn label(tool: &str) -> String {
         | "write_to_file"
         | "apply_patch"
         | "create_file" => "파일 수정 중이에요",
-        "run_command" | "bash" | "shell" | "exec_command" | "local_shell" => "명령 실행 중이에요",
+        "run_command" | "bash" | "eval" | "shell" | "exec_command" | "local_shell" => {
+            "명령 실행 중이에요"
+        }
         "grep" | "glob" | "ls" | "find" | "list_dir" | "grep_search" | "find_by_name"
         | "codebase_search" => "파일 찾는 중이에요",
         "task" | "agent" | "spawn_agent" | "browser_subagent" => "다른 에이전트와 일하는 중이에요",
@@ -112,6 +134,13 @@ fn short(text: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// The name of what was asked for. A program's news has only the name of the program.
+fn about(event: &V) -> Option<String> {
+    matches!(s(&event["kind"]), "task" | "work" | "schedule")
+        .then(|| short(s(&event["title"])))
+        .filter(|t| !t.is_empty())
+}
+
 /// The capsule of one request. Every way out takes it away: `clear` at the
 /// end of the work, and dropping it when the work is cut short. Clearing only
 /// reaches up to this request, so it never takes away a later one's.
@@ -128,8 +157,11 @@ pub struct Capsule {
     at: Option<Instant>,
     /// Something was shown since the capsule was last taken away.
     open: bool,
-    /// What the foreman does is shown in the channel it does it for.
+    /// What the foreman does is shown in the channel it does it for, in words
+    /// about the work and never about a tool.
     foreman: bool,
+    /// What the foreman was asked for, until it says more.
+    about: Option<String>,
     silent: bool,
 }
 impl Capsule {
@@ -148,6 +180,7 @@ impl Capsule {
             at: None,
             open: false,
             foreman: false,
+            about: None,
             silent: false,
         }
     }
@@ -155,6 +188,7 @@ impl Capsule {
     pub fn foreman(h: &Hub, event: &V) -> Self {
         let mut capsule = Self::new(h, event["from"].as_str().unwrap_or(room::MAIN), Some(event));
         capsule.foreman = true;
+        capsule.about = about(event);
         capsule.silent = matches!(s(&event["kind"]), "note" | "brief");
         capsule.through = None;
         capsule
@@ -163,6 +197,7 @@ impl Capsule {
     pub fn joined(&mut self, event: &V) {
         self.through = self.through.max(Some(n(&event["seq"])));
         self.patient &= !engine::acknowledged(event);
+        self.about = about(event);
         if let Some(text) = self.shown.take() {
             self.waiting.get_or_insert(text);
         }
@@ -170,10 +205,27 @@ impl Capsule {
     fn held(&self) -> bool {
         self.patient && self.since.elapsed() < BEAT
     }
+    /// What a tool or a thought looks like from outside.
+    pub async fn does(&mut self, label: String) {
+        if !self.foreman {
+            self.show(label).await;
+        }
+    }
+    /// What the foreman says it does now. It stands until it says something else.
+    pub async fn says(&mut self, text: String) {
+        if self.foreman {
+            self.show(text).await;
+        }
+    }
     pub async fn show(&mut self, text: impl Into<String>) {
-        let text = text.into();
+        let mut text = text.into();
         if self.silent {
             return;
+        }
+        if text == THINKING
+            && let Some(about) = &self.about
+        {
+            text = about.clone();
         }
         if self.shown.as_ref() == Some(&text) {
             self.waiting = None;
@@ -302,7 +354,27 @@ mod tests {
                 "폴더 목록 보기",
             ),
             (json!({"kind":"other","title":""}), "도구 쓰는 중이에요"),
-            (json!({"kind":"other","title":"eval"}), "도구 쓰는 중이에요"),
+            (
+                json!({"kind":"other","title":"other"}),
+                "도구 쓰는 중이에요",
+            ),
+            (
+                json!({"kind":"other","title":"eval","status":"in_progress","rawInput":{"summary":" 달력을\n봅니다 ","code":"1"}}),
+                "달력을 봅니다",
+            ),
+            (
+                json!({"kind":"other","title":"eval","status":"in_progress","rawInput":{"code":"1"}}),
+                "명령 실행 중이에요",
+            ),
+            (
+                json!({"kind":"other","title":"task","status":"in_progress","rawInput":{"task_summary":"자료를 모읍니다"}}),
+                "자료를 모읍니다",
+            ),
+            // The words of any other tool are not about the work.
+            (
+                json!({"kind":"other","title":"mcp_n8n_search_workflows","status":"in_progress","rawInput":{"summary":"x"}}),
+                "도구 쓰는 중이에요",
+            ),
         ] {
             assert_eq!(doing(&call(v.clone())).as_deref(), Some(text), "{v}");
         }

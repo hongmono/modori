@@ -83,7 +83,8 @@ async fn the_capsule_shows_only_what_the_foreman_does_itself() {
         chat["status"].as_str().map(str::to_owned)
     };
     let id = start(&h, "SLOW-ONE");
-    until("capsule", shown).await;
+    // The name of the task, until the foreman says more.
+    assert_eq!(until("capsule", shown).await, "찾기");
     // The chat says something meanwhile, and the foreman goes on.
     on(&h, |st| {
         st.command(true, "chat", "send", &json!({"text":"찾고 있어요"}), vec![])
@@ -97,6 +98,30 @@ async fn the_capsule_shows_only_what_the_foreman_does_itself() {
     assert_eq!(shown(), None);
     // Nor is it a row of the list of work.
     assert!(on(&h, |st| st.own_work()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_capsule_of_the_foreman_is_about_the_work_and_never_about_a_tool() {
+    use crate::capsule::{Capsule, GAP, THINKING, label};
+    let (_tmp, h) = setup();
+    let shown = || on(&h, |st| st.foreman_does("chat"));
+    let task = json!({"kind":"task","from":"chat","title":"일정 확인"});
+    let mut capsule = Capsule::foreman(&h, &task);
+    capsule.show(THINKING).await;
+    capsule.does(label("web_search")).await;
+    assert_eq!(shown(), "일정 확인");
+    tokio::time::sleep(GAP).await;
+    capsule.says("놓친 글 찾는 중".into()).await;
+    tokio::time::sleep(GAP).await;
+    capsule.does(label("eval")).await;
+    capsule.tick().await;
+    assert_eq!(shown(), "놓친 글 찾는 중");
+    capsule.clear(false).await;
+    // News of a program has no name of its own.
+    let mut capsule = Capsule::foreman(&h, &json!({"kind":"program","title":"mail"}));
+    capsule.show(THINKING).await;
+    capsule.tick().await;
+    assert_eq!(shown(), V::Null);
 }
 
 #[tokio::test(flavor = "multi_thread")]
