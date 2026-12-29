@@ -196,6 +196,15 @@ async fn a_task_stays_open_until_the_work_behind_it_has_ended() {
     let work = on(&h, |st| st.hand_over(&args, Some(&id)));
     let started = heard(&h, 1).await.remove(0);
     assert_eq!(started["state"], "started");
+    assert_eq!(started["handed"][0]["title"], "조사");
+    let said = until("the hand-over", || {
+        Some(newest(&h)).filter(|m| s(&m["text"]).contains("맡겼어요"))
+    })
+    .await;
+    assert!(s(&said["text"]).contains("조사"), "{said}");
+    // It is said once.
+    foreman::report(&h, &json!({"task":id}), "done", "하나 더".into()).await;
+    assert!(heard(&h, 2).await[1]["handed"].is_null());
     // The end of the work wakes the foreman, not the chat.
     on(&h, |st| {
         st.work_send(&json!({"id":work["id"],"text":"이제 끝내"}))?;
@@ -586,4 +595,15 @@ async fn a_call_talks_with_the_same_chat_as_long_as_it_is_on() {
         .await
         .unwrap();
     assert!(say("끊긴 뒤")["asked"].is_null());
+}
+
+#[test]
+fn a_hand_over_is_said_also_when_the_chat_leaves_it_out() {
+    let event = json!({"handed":[{"id":"w1","title":"자료 조사","ai":"Claude Code"}]});
+    let line = "'자료 조사' 작업은 Claude Code에 맡겼어요. 끝나면 알려 드릴게요.";
+    let with = |words: &str| foreman::with_handed(&event, words);
+    assert_eq!(with(""), line);
+    assert_eq!(with("찾고 있어요."), format!("찾고 있어요.\n\n{line}"));
+    let own = "자료 조사는 Claude Code에 맡겼어요.";
+    assert_eq!(with(own), own);
 }

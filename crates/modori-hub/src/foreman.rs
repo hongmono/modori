@@ -269,6 +269,23 @@ impl Store {
             [task],
         )
     }
+    /// Work of the foreman that another AI has begun and the user has not heard of.
+    fn just_handed(&self) -> Result<Vec<V>> {
+        let rows = self.rows(
+            "SELECT id,title,program FROM works w WHERE room=?1 AND state='working' AND NOT EXISTS
+             (SELECT 1 FROM deliveries d, json_each(d.data,'$.handed') h WHERE d.audience='engine' AND json_extract(h.value,'$.id')=w.id)
+             ORDER BY created",
+            [ROOM],
+        )?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let program = s(&r["program"]);
+                let ai = engine::named(&self.c, program).ok().flatten();
+                json!({"id":r["id"],"title":r["title"],"ai":ai.map_or(program.to_owned(), |a| a.name().to_owned())})
+            })
+            .collect())
+    }
     /// Whether more waits for this task behind the event.
     fn goes_on(&self, task: &str, event: &V) -> Result<bool> {
         let more = self.rows(
@@ -418,12 +435,36 @@ impl Store {
                 }
             }
         }
-        if text.is_empty() {
+        let handed = self.just_handed()?;
+        if text.is_empty() && handed.is_empty() {
             return Ok(());
+        }
+        if !handed.is_empty() {
+            if text.is_empty() {
+                state = "working";
+            }
+            out["handed"] = json!(handed);
         }
         out["state"] = json!(if state == "working" { "started" } else { state });
         self.emit("engine", out)
     }
+}
+
+/// `words` with every hand-over of the event in them. The chat may find that it
+/// has said enough, and then the user would think that nothing goes on.
+pub fn with_handed(event: &V, words: &str) -> String {
+    let mut out = words.trim().to_owned();
+    for work in items(&event["handed"]) {
+        let ai = s(&work["ai"]);
+        if !words.contains(ai) {
+            let line = format!(
+                "'{}' 작업은 {ai}에 맡겼어요. 끝나면 알려 드릴게요.",
+                s(&work["title"])
+            );
+            out = format!("{out}\n\n{line}").trim().to_owned();
+        }
+    }
+    out
 }
 
 pub async fn report(h: &Hub, event: &V, state: &'static str, text: String) {

@@ -1326,6 +1326,10 @@ async fn try_deliver(
         };
         (event.clone(), plain.clone())
     });
+    if !items(&event["handed"]).is_empty() && matches!(s(&action["action"]), "" | "none") {
+        plain = foreman::with_handed(event, if silent { "" } else { &plain });
+        silent = false;
+    }
     let (cmd, body, files) = match s(&action["action"]) {
         "ask" => (
             "ask",
