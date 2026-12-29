@@ -221,13 +221,16 @@ pub fn tidy(c: &Config) {
         return;
     }
     let dir = directory(c);
+    // The launcher accepts this version a moment later. Until then this is the one before.
+    let before = pointed(&dir, "active.json").ok().flatten();
     tokio::spawn(async move {
         // The launcher needs the version before until it has accepted this one.
         for _ in 0..60 {
             sleep(Duration::from_secs(1)).await;
             let Ok(_guard) = JOB.try_lock() else { continue };
-            let dir = dir.clone();
-            match tokio::task::spawn_blocking(move || prune(&dir, &env::current_exe()?)).await {
+            let (dir, before) = (dir.clone(), before.clone());
+            let work = move || prune(&dir, &env::current_exe()?, before.as_deref());
+            match tokio::task::spawn_blocking(work).await {
                 Ok(Ok(true)) => return,
                 Ok(Ok(false)) => (),
                 other => return eprintln!("cannot delete old versions: {other:?}"),
@@ -246,7 +249,7 @@ fn pointed(dir: &Path, name: &str) -> Result<Option<String>> {
     Ok(Some(s(&doc["assets"][asset()?]["sha256"]).to_owned()))
 }
 /// False while the launcher has not accepted the running version yet.
-fn prune(dir: &Path, own: &Path) -> Result<bool> {
+fn prune(dir: &Path, own: &Path, before: Option<&str>) -> Result<bool> {
     let dir = &dir.canonicalize()?;
     let hash = |exe: &Path| {
         let name = exe.strip_prefix(dir).ok()?.components().next()?;
@@ -284,6 +287,7 @@ fn prune(dir: &Path, own: &Path) -> Result<bool> {
     let file = dir.join("versions.json");
     let previous = match read_json(&file) {
         Ok(known) if known["current"] == own.as_str() => s(&known["previous"]).to_owned(),
+        _ if before.is_some_and(|name| name != own) => before.unwrap_or_default().to_owned(),
         Ok(known) => s(&known["current"]).to_owned(),
         // Earlier versions did not note this. The latest download is the best guess.
         Err(_) => versions
@@ -521,31 +525,38 @@ mod tests {
         let four = add("4", b"x");
         point("active.json", "3");
         // Still a trial of the launcher, which goes back to 3 when it fails.
-        assert!(!prune(&dir, &four).unwrap());
+        assert!(!prune(&dir, &four, None).unwrap());
         assert_eq!(left(), "1234o");
         point("active.json", "4");
-        assert!(prune(&dir, &four).unwrap());
+        assert!(prune(&dir, &four, None).unwrap());
         assert_eq!(left(), "34o");
         // 5 was downloaded and never ran, so 4 stays the one before 6.
         add("5", b"x");
         let six = add("6", b"x");
         point("active.json", "6");
-        assert!(prune(&dir, &six).unwrap());
+        assert!(prune(&dir, &six, None).unwrap());
         assert_eq!(left(), "46o");
-        assert!(prune(&dir, &six).unwrap());
+        assert!(prune(&dir, &six, None).unwrap());
         assert_eq!(left(), "46o");
         {
             let old = dir.join(name("7")).join(BIN);
             fs::create_dir_all(old.parent().unwrap()).unwrap();
             fs::copy("/bin/sleep", &old).unwrap();
             let mut busy = std::process::Command::new(&old).arg("60").spawn().unwrap();
-            prune(&dir, &six).unwrap();
+            prune(&dir, &six, None).unwrap();
             let kept = left();
             busy.kill().unwrap();
             busy.wait().unwrap();
             assert_eq!(kept, "467o");
-            prune(&dir, &six).unwrap();
+            prune(&dir, &six, None).unwrap();
             assert_eq!(left(), "46o");
         }
+        // 8 was tried after 6 and failed, so 6 stays the one before 9.
+        fs::remove_file(dir.join("versions.json")).unwrap();
+        add("8", b"x");
+        let nine = add("9", b"x");
+        point("active.json", "9");
+        assert!(prune(&dir, &nine, Some(&name("6"))).unwrap());
+        assert_eq!(left(), "69o");
     }
 }
