@@ -111,7 +111,9 @@ def main(new, manifest):
         for name in ("tailscale", "claude", "claude-agent-acp"):
             made.append(kit["stand_in"](name))
         os.environ["PATH"] = str(TOOLS) + os.pathsep + os.environ["PATH"]
-        subprocess.run(["sh", "-c", f"curl -fsSL {LATEST}install.sh | sh"], check=True, timeout=180, stdout=subprocess.DEVNULL)
+        # Named, so that the hub uses the stand-in and fetches no AI of its own.
+        env = {**os.environ, "MODORI_ENGINE": "claude"}
+        subprocess.run(["sh", "-c", f"curl -fsSL {LATEST}install.sh | sh"], env=env, check=True, timeout=180, stdout=subprocess.DEVNULL)
         if not HUB.exists():
             data, hub = use(*FORMER)
         before = kit["status"]()
