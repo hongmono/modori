@@ -133,7 +133,24 @@ impl Store {
             "SELECT status FROM progress WHERE room=?",
             [format!("{ROOM}/{room}")],
         )?;
-        Ok(row.first().map_or(V::Null, |r| r["status"].clone()))
+        if let Some(row) = row.first() {
+            return Ok(row["status"].clone());
+        }
+        // While it does nothing itself, what it handed over goes on.
+        if room != room::MAIN {
+            return Ok(V::Null);
+        }
+        let works = self.rows(
+            "SELECT title FROM works WHERE state='working' ORDER BY begun",
+            [],
+        )?;
+        Ok(works.first().map_or(V::Null, |r| {
+            let title = capsule::short(s(&r["title"]));
+            json!(match works.len() - 1 {
+                0 => format!("{title} 진행 중"),
+                more => format!("{title} 외 {more}개 진행 중"),
+            })
+        }))
     }
     /// The foreman's hidden channel. Without the setting nothing of it is there.
     pub(super) fn seat_foreman(&self) -> Result<()> {

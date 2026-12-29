@@ -115,7 +115,7 @@ pub fn label(tool: &str) -> String {
     .into()
 }
 /// One line without characters that hide or move text, cut to `LONGEST`.
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     let words: Vec<_> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| !w.is_empty())

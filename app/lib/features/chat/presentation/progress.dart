@@ -99,7 +99,7 @@ TextStyle progressStyle(BuildContext context) =>
     Theme.of(context).textTheme.bodySmall!.copyWith(fontSize: 12, height: 18 / 12, color: context.palette.textMuted);
 
 /// A small white capsule above the composer, so work in progress never reads as another message.
-/// It says what the assistant itself does now. Work it handed over is in the list of the work.
+/// It says what the assistant itself does now, or else the name of the work it handed over.
 class ProgressCapsule extends StatelessWidget {
   const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false});
   final bool character;

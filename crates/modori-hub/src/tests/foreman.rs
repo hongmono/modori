@@ -74,7 +74,7 @@ async fn a_task_carries_the_owners_words_and_its_end_comes_to_the_chat() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_capsule_shows_only_what_the_foreman_does_itself() {
+async fn the_capsule_shows_what_the_foreman_does_and_else_what_it_handed_over() {
     let (_tmp, h) = setup();
     let shown = || {
         let rooms = on(&h, |st| st.rooms());
@@ -98,6 +98,21 @@ async fn the_capsule_shows_only_what_the_foreman_does_itself() {
     assert_eq!(shown(), None);
     // Nor is it a row of the list of work.
     assert!(on(&h, |st| st.own_work()).is_empty());
+    let hand = |title: &str| {
+        let args = json!({"title":title,"task":"SLOW-ONE"});
+        s(&on(&h, |st| st.hand_over(&args, None))["id"]).to_owned()
+    };
+    let (one, two) = (hand("자료 조사"), hand("표 만들기"));
+    assert_eq!(shown().unwrap(), "자료 조사 외 1개 진행 중");
+    let last = |st: &mut Store| st.scalar("SELECT max(id) FROM events", []);
+    let seen = on(&h, last);
+    on(&h, |st| st.work_send(&json!({"id":one,"stop":true})));
+    assert_eq!(shown().unwrap(), "표 만들기 진행 중");
+    // The app hears of it by the chat.
+    let news = on(&h, |st| st.events(seen));
+    assert!(news.iter().any(|e| e.kind == "chat.updated"));
+    on(&h, |st| st.work_send(&json!({"id":two,"stop":true})));
+    assert_eq!(shown(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

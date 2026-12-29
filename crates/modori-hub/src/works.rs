@@ -160,7 +160,7 @@ impl Store {
                 "engine",
                 json!({"kind":"halt","channelId":id,"timestamp":now(),"wake":true}),
             )?;
-            self.change("sessions", "session.changed")?;
+            self.works_moved()?;
             return Ok(json!({"stopped":true,"title":row["title"]}));
         }
         let text = short(&b["text"], "text", TEXT)?;
@@ -170,7 +170,7 @@ impl Store {
             params![time, id],
         )?;
         self.order(id, text)?;
-        self.change("sessions", "session.changed")?;
+        self.works_moved()?;
         Ok(json!({"sent":true,"title":row["title"],"note":if busy {
             "it is taken into account while the work goes on"
         } else {
@@ -258,6 +258,11 @@ impl Store {
         })
         .collect()
     }
+    /// The list of work and the capsule of the chat both show it.
+    fn works_moved(&self) -> Result<()> {
+        self.change("sessions", "session.changed")?;
+        self.change(room::MAIN, "chat.updated")
+    }
     /// The app shows the list once an extension asks for it.
     fn show_works(&self) -> Result<()> {
         if !self.lists_work() && !self.provided("sessions") {
@@ -270,7 +275,7 @@ impl Store {
                 )?;
             }
         }
-        self.change("sessions", "session.changed")
+        self.works_moved()
     }
     /// The end of a turn of the work. Only the first one counts: after a stop
     /// nothing is told any more.
@@ -304,7 +309,7 @@ impl Store {
             event["task"] = json!(task);
         }
         self.emit("engine", event)?;
-        self.change("sessions", "session.changed")
+        self.works_moved()
     }
 }
 
