@@ -10,7 +10,6 @@ import 'package:modori/features/chat/data/chat_remote.dart';
 import 'package:modori/features/chat/data/voice_remote.dart';
 import 'package:modori/features/chat/data/widget_feed.dart';
 import 'package:modori/features/knowledge/data/knowledge_remote.dart';
-import 'package:modori/features/library/data/library_remote.dart';
 import 'package:modori/features/plans/data/plans_remote.dart';
 import 'package:modori/features/settings/data/settings_remote.dart';
 import 'package:modori/features/settings/domain/settings_api.dart';
@@ -22,7 +21,6 @@ import 'package:modori/features/today/data/today_remote.dart';
 import 'hub_client.dart';
 
 export 'package:modori/features/knowledge/domain/knowledge.dart';
-export 'package:modori/features/library/domain/library_api.dart';
 export 'package:modori/features/plans/domain/plans.dart';
 export 'package:modori/features/settings/domain/settings_api.dart';
 export 'package:modori/features/tasks/domain/tasks_api.dart';
@@ -34,6 +32,13 @@ enum ScreenChange { spaces, chat, tasks, requests, sessions }
 
 abstract interface class ScreenEvents {
   Stream<ScreenChange> screenChanges();
+}
+
+/// Replies while they are written: `room`, the whole `text` so far or none at the
+/// end, and the `message` that takes its place. Without a room all of them are over.
+/// They come while [ScreenEvents.screenChanges] is listened to.
+abstract interface class WritingEvents {
+  Stream<Map<String, dynamic>> get writing;
 }
 
 abstract class HubRepository implements TasksApi, UpdatesApi {
@@ -76,13 +81,11 @@ abstract interface class OwnerManagement {
 
   /// Off the list with its messages kept, or back on it.
   Future<void> deleteExtension(String id, bool deleted);
-  Future<List<Map<String, dynamic>>> watchers();
-  Future<void> updateWatcher(String id, {bool? enabled});
 }
 
 class HttpHubRepository
-    with KnowledgeRemote, PlansRemote, LibraryRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, VoiceRemote, CallRemote, WidgetsRemote, TodayRemote
-    implements HubRepository, ScreenEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
+    with KnowledgeRemote, PlansRemote, TasksRemote, SettingsRemote, SpacesRemote, ChatRemote, VoiceRemote, CallRemote, WidgetsRemote, TodayRemote
+    implements HubRepository, ScreenEvents, WritingEvents, OwnerManagement, ScreensApi, ProfileApi, LooksApi, CharacterApi, ServerUpdates {
   HttpHubRepository(this.baseUrl, {this.mac = false}) : client = HubClient(baseUrl, mac: mac);
   final String baseUrl;
   final bool mac;
@@ -123,11 +126,6 @@ class HttpHubRepository
   @override
   Future<void> setExtension(String id, bool enabled) => client.call(client.core.setExtension(id: id, enabled: enabled));
   @override
-  Future<void> updateWatcher(String id, {bool? enabled}) => client.call(client.core.updateWatcher(id: id, enabled: enabled));
-  @override
-  Future<List<Map<String, dynamic>>> watchers() async =>
-      ((await client.fetch(Resource.watchers))['items'] as List).cast<Map<String, dynamic>>();
-  @override
   Future<Assistant> assistant() async {
     final caps = await client.fetch(Resource.capabilities);
     final profile = caps?['profile'] ?? await client.fetch(Resource.profile);
@@ -137,6 +135,7 @@ class HttpHubRepository
       profile,
       caps?['extensions'],
       deletes: caps?['channelDelete'] == true,
+      buttons: caps?['buttons'],
       waiting: caps?['knowledge']?['waiting'],
       today: caps?['commitments']?['today'],
       settings: caps?['settings']?['revision'],
@@ -145,6 +144,10 @@ class HttpHubRepository
       phone: caps?['phone'] == true,
     );
   }
+
+  final _writing = StreamController<Map<String, dynamic>>.broadcast(sync: true);
+  @override
+  Stream<Map<String, dynamic>> get writing => _writing.stream;
 
   @override
   Stream<ScreenChange> screenChanges() => Stream.multi((output) {
@@ -161,7 +164,12 @@ class HttpHubRepository
         while (!closed) {
           final event = await source.nextEvent();
           if (event == null) break;
-          if (!closed) output.add(ScreenChange.values.byName(event));
+          if (closed) break;
+          if (event.startsWith('writing ')) {
+            _writing.add(jsonDecode(event.substring(8)));
+          } else {
+            output.add(ScreenChange.values.byName(event));
+          }
         }
       } catch (error, stack) {
         if (!closed) output.addError(error, stack);

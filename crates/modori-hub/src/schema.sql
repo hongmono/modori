@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS works(
   id TEXT PRIMARY KEY, title TEXT NOT NULL, program TEXT NOT NULL, model TEXT, effort TEXT, folder TEXT NOT NULL,
   room TEXT NOT NULL, message TEXT, state TEXT NOT NULL, result TEXT, begun TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL
 );
+-- What the chat asked the foreman for, see foreman.rs, and the work that is done for it.
+CREATE TABLE IF NOT EXISTS tasks(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, room TEXT NOT NULL, message TEXT, state TEXT NOT NULL, result TEXT,
+  created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_works(work TEXT PRIMARY KEY, task TEXT NOT NULL);
 -- What the owner has to press a button for before it is done, see kit.rs.
 CREATE TABLE IF NOT EXISTS actions(
   id TEXT PRIMARY KEY, room TEXT NOT NULL, message TEXT, title TEXT NOT NULL, what TEXT NOT NULL,

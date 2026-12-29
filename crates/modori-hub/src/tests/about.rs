@@ -91,7 +91,7 @@ async fn the_owner_sees_and_changes_what_is_known() {
     let past = notes();
     assert!(find(&past["memories"], "text", "사용자는 바다를 좋아했다.")["until"].is_string());
 
-    // The app hears of a new guess, and of nothing else.
+    // The app hears of a new guess, and of nothing else once it offers the screen.
     let heard = |b: V, told: bool| {
         let last = st
             .scalar("SELECT coalesce(max(id),0) FROM events", [])
@@ -182,4 +182,70 @@ async fn the_owner_sees_and_changes_what_is_known() {
     assert_eq!(req(&h, "knowledge", USER, true, Some(add)).await.0, 200);
     assert_eq!(h.turns.changes(), before + 1);
     assert_eq!(req(&h, "knowledge", USER, false, None).await.0, 200);
+}
+
+#[test]
+fn a_new_hub_offers_neither_screen_until_it_has_something_on_it() {
+    let (_tmp, mut st) = fixture();
+    st.c.settings = json!({"assistant":true});
+    let caps = st.capabilities().unwrap();
+    assert_eq!(
+        (&caps["knowledge"], &caps["commitments"]),
+        (&V::Null, &V::Null)
+    );
+    let last = st
+        .scalar("SELECT coalesce(max(id),0) FROM events", [])
+        .unwrap();
+    st.counting(|| {
+        Ok(tool(
+            &st,
+            true,
+            "memory_save",
+            json!({"text":"사용자는 차를 마신다."}),
+        ))
+    })
+    .unwrap();
+    assert_eq!(
+        st.events(last).unwrap().len(),
+        1,
+        "the app hears of the first"
+    );
+    assert_eq!(st.capabilities().unwrap()["knowledge"]["waiting"], 0);
+}
+
+#[test]
+fn menu_buttons_come_from_a_file_and_name_what_is_wrong() {
+    let (_tmp, mut st) = fixture();
+    let shown = |st: &mut Store| st.capabilities().unwrap()["buttons"].clone();
+    assert_eq!(shown(&mut st), json!([]));
+    let put = |st: &Store, name: &str, text: &str| {
+        let file = st.c.workspace().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    put(
+        &st,
+        "screens/ledger.json",
+        include_str!("../../../../hub/examples/ledger.json"),
+    );
+    st.poll_screens().unwrap();
+    let last = st
+        .scalar("SELECT coalesce(max(id),0) FROM events", [])
+        .unwrap();
+    put(
+        &st,
+        "buttons.json",
+        r#"["usage",{"id":"ledger","icon":"payments"},"usage","nothing",{"id":"hub","url":"x"}]"#,
+    );
+    st.poll_screens().unwrap();
+    assert_eq!(st.events(last).unwrap().len(), 1);
+    assert_eq!(
+        shown(&mut st),
+        json!([{"id":"usage"},{"id":"ledger","title":"가계부","icon":"payments"}])
+    );
+    let wrong = buttons::load(&st.c).1;
+    assert_eq!(wrong.len(), 3, "{wrong:?}");
+    put(&st, "buttons.json", "{");
+    assert_eq!(shown(&mut st), json!([]));
+    assert_eq!(buttons::load(&st.c).1.len(), 1);
 }

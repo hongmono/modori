@@ -14,7 +14,7 @@ import 'package:modori/features/tasks/presentation/reply_field.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
-import 'package:modori/features/library/presentation/library.dart';
+import 'package:modori/features/plans/presentation/plans.dart';
 import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -40,15 +40,12 @@ class _OfflineHub extends ChatHub {
   Future<RoomDirectory> directory() async => offline ? throw const HubUnreachable('offline') : super.directory();
 }
 
-class _LibraryHub extends ChatHub implements LibraryApi {
-  Completer<List<Json>> answer = Completer();
-  Completer<String> body = Completer();
+class _PlansHub extends ChatHub implements PlansApi {
+  Completer<Plans> answer = Completer();
   @override
-  Future<List<Json>> schedules() => answer.future;
+  Future<Plans> plans() => answer.future;
   @override
-  Future<List<Json>> memories(String query) => answer.future;
-  @override
-  Future<String> memory(String file) => body.future;
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void _reduceMotion(WidgetTester t) {
@@ -315,54 +312,53 @@ void main() {
   });
 
   group('loading', () {
-    Future<_LibraryHub> open(WidgetTester t) async {
-      final hub = _LibraryHub()..fillChat(2);
-      await pumpApp(t, phone, hub: hub);
-      Navigator.of(t.element(find.byType(Composer)))
-          .push<void>(MaterialPageRoute(builder: (_) => LibraryScreen(api: hub, memories: true)))
-          .ignore();
-      await t.pump();
-      return hub;
+    final spinner = find.byType(CircularProgressIndicator);
+    Future<ValueNotifier<LoadPhase>> wait(WidgetTester t) async {
+      final phase = ValueNotifier(LoadPhase.loading);
+      addTearDown(phase.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: ValueListenableBuilder(
+            valueListenable: phase,
+            builder: (_, now, _) => PhaseSwitcher(phase: now, child: const Text('본문')),
+          ),
+        ),
+      );
+      return phase;
     }
 
-    final spinner = find.byType(CircularProgressIndicator);
-    final item = [
-      {'file': 'a.md', 'title': '첫 기억', 'snippet': '내용'},
-    ];
-
     testWidgets('a quick answer never shows a spinner', (t) async {
-      final hub = await open(t);
+      final phase = await wait(t);
       await t.pump(ms * 299);
       expect(spinner, findsNothing);
-      hub.answer.complete(item);
+      phase.value = LoadPhase.content;
       await t.pump();
       await t.pump(ms * 120);
       expect(spinner, findsNothing);
-      expect(opacityOf(t, find.byType(ListTile).last), inExclusiveRange(0, 1));
+      expect(opacityOf(t, find.text('본문')), inExclusiveRange(0, 1));
       await t.pump(ms * 150);
-      expect(opacityOf(t, find.byType(ListTile).last), 1);
-      await t.pumpAndSettle();
+      expect(opacityOf(t, find.text('본문')), 1);
     });
 
-    testWidgets('a page without grey places of its own does after 300 ms', (t) async {
-      final hub = await open(t);
-      hub.answer.complete(item);
-      await t.pumpAndSettle();
-      await t.tap(find.text('첫 기억'));
-      await t.pump();
+    testWidgets('a page without grey places of its own shows one after 300 ms', (t) async {
+      final phase = await wait(t);
       await t.pump(ms * 299);
       expect(spinner, findsNothing);
       await t.pump(ms * 20);
       await t.pump();
       expect(spinner, findsOneWidget);
-      hub.body.complete('본문');
+      phase.value = LoadPhase.content;
       await t.pumpAndSettle();
       expect(spinner, findsNothing);
       expect(find.text('본문'), findsOneWidget);
     });
 
-    testWidgets('grey places cross to the error and to nothing found', (t) async {
-      final hub = await open(t);
+    testWidgets('grey places cross to the error and to what a retry brings', (t) async {
+      final hub = _PlansHub()..fillChat(2);
+      await pumpApp(t, phone, hub: hub);
+      Navigator.of(t.element(find.byType(Composer))).push<void>(MaterialPageRoute(builder: (_) => const PlansScreen())).ignore();
+      await t.pump();
       final places = find.byType(Skeleton);
       await t.pump(ms * 16);
       expect(places, findsOneWidget);
@@ -376,14 +372,11 @@ void main() {
       expect(retry, findsOneWidget);
       await t.pumpAndSettle();
       expect(places, findsNothing);
-      hub.answer = Completer()..complete([]);
+      hub.answer = Completer()..complete(Plans({'open': [], 'past': []}));
       await t.tap(retry);
-      await t.pump();
-      await t.pump(ms * 100);
-      expect(retry, findsOneWidget);
-      expect(find.text('일치하는 기억이 없어요.'), findsOneWidget);
       await t.pumpAndSettle();
       expect(retry, findsNothing);
+      expect(find.textContaining('아직 약속이 없어요.'), findsOneWidget);
     });
   });
 

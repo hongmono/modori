@@ -10,6 +10,7 @@ mod assistant;
 mod capsule;
 mod commitments;
 mod extension;
+mod foreman;
 mod handoffs;
 mod keep;
 mod kit;
@@ -51,6 +52,8 @@ pub(crate) fn hub(st: Store) -> Hub {
         assistants: Default::default(),
         tailnet: tailnet::tests::fake(),
         turns: Default::default(),
+        writing: Default::default(),
+        care: Default::default(),
     }
 }
 fn send(st: &mut Store, engine: bool, t: &str) -> String {

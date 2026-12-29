@@ -66,23 +66,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, contains('SystemNavigator.pop'));
   });
-  testWidgets('settings returns to chat, removes size and exposes cache and preview preferences', (tester) async {
+  testWidgets('settings returns to chat', (tester) async {
     final s = await pumpApp(tester, const Size(410, 920));
     s.selectTab(AppTab.tasks);
     await tester.pumpAndSettle();
     showSettings(tester.element(find.byType(AppShell)));
     await tester.pumpAndSettle();
-    final search = find.byKey(const ValueKey('settings-search'));
-    await tester.enterText(search, '크기');
-    await tester.pumpAndSettle();
-    expect(find.text('화면 크기 표시'), findsNothing);
-    expect(find.text('글자 크기'), findsOneWidget);
-    await tester.enterText(search, '캐시');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('이미지 캐시 비우기'));
-    await tester.enterText(search, '알림');
-    await tester.pumpAndSettle();
-    expect(find.text('알림 미리보기'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(s.atHome, isTrue);

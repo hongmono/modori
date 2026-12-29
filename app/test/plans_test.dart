@@ -86,6 +86,7 @@ class PlansHub extends ChatHub implements PlansApi, OwnerManagement, ProfileApi 
       },
     ],
     today: 2,
+    buttons: const [{'id': 'plans'}, {'id': 'knowledge'}],
   );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

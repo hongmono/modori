@@ -3,7 +3,7 @@ use super::*;
 use crate::{assistant, engine, works};
 
 /// `ASK-ME` wants a permission, `WHICH-ONE` asks the user, `SLOW-ONE` takes
-/// until it is stopped. It notes each prompt and where it runs.
+/// until it is stopped. In the chat `WHOSE-DAY` makes something up. It notes each prompt and where it runs.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys, threading
 here = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,13 @@ def note(x):
 def end(id, sid, text):
     out({"method": "session/update", "params": {"sessionId": sid, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}}})
     out({"id": id, "result": {"stopReason": "end_turn"}})
+if sys.argv[1:] == ["login"]:
+    print(json.dumps({"type": "url", "url": "https://example.com/login"}), flush=True)
+    ok = sys.stdin.readline().strip() == "good"
+    if ok:
+        os.remove(os.path.join(here, "signed-out"))
+    print(json.dumps({"type": "end", "ok": ok, "error": "bad code"}), flush=True)
+    sys.exit()
 waiting = {}
 for line in sys.stdin:
     v = json.loads(line)
@@ -33,21 +40,43 @@ for line in sys.stdin:
         sid = v["params"]["sessionId"]
         note({"prompt": text, "cwd": os.getcwd()})
         task = text.rsplit("Task: ", 1)[-1]
-        if "ASK-ME" in task:
+        full = os.path.join(here, "full")
+        if os.path.exists(full):
+            out({"id": v["id"], "error": {"code": -32603, "message": "429: usage limit reached"}})
+        elif "ASK-ME" in task:
             waiting["p1"] = (v["id"], sid)
             out({"id": "p1", "method": "session/request_permission", "params": {"sessionId": sid, "toolCall": {"toolCallId": "t1", "title": "rm old.txt", "kind": "execute"}, "options": [{"optionId": "yes", "kind": "allow_once", "name": "Yes"}, {"optionId": "no", "kind": "reject_once", "name": "No"}]}})
         elif "WHICH-ONE" in task:
             end(v["id"], sid, json.dumps({"action": "ask", "question": "어느 쪽으로 할까요?", "options": ["파랑", "빨강"]}, ensure_ascii=False))
+        elif ("PICK-A-DAY" in task or "The user answered" in task) and "foreman" in os.getcwd():
+            days = [{"date": "2027-01-08", "events": [{"start": "15:00", "title": "치과", "state": "new"}]}]
+            card = [{"type": "calendar", "days": days}]
+            if "The user answered" in task:
+                days[0]["events"][0].pop("state")
+                end(v["id"], sid, json.dumps({"action": "report", "text": "등록했어요", "card": card}, ensure_ascii=False))
+            else:
+                end(v["id"], sid, json.dumps({"action": "ask", "question": "등록할까요?", "options": ["등록", "무시"], "card": card}, ensure_ascii=False))
+        elif "WHOSE-DAY" in task and "foreman" not in os.getcwd():
+            end(v["id"], sid, "fact\n생일은 5월 3일이에요.")
         elif "SLOW-ONE" in task:
-            pass
+            waiting[sid] = v["id"]
+        elif "HOLD" in task:
+            threading.Timer(1.5, end, (v["id"], sid, "시작했어요")).start()
+        elif "QUIET" in task:
+            end(v["id"], sid, '{"action":"none"}')
         else:
             end(v["id"], sid, "다 했어요: " + task.strip()[:40])
+    elif m == "session/cancel" and v["params"]["sessionId"] in waiting:
+        out({"id": waiting.pop(v["params"]["sessionId"]), "result": {"stopReason": "cancelled"}})
     elif v.get("id") in waiting:
         id, sid = waiting.pop(v["id"])
         end(id, sid, "권한 " + v["result"]["outcome"].get("optionId", "none"))
 "#;
 fn setup() -> (tempfile::TempDir, Hub) {
-    let (tmp, st) = fixture();
+    setup_with(|_, _| ())
+}
+pub(super) fn setup_with(before: impl FnOnce(&mut Store, &str)) -> (tempfile::TempDir, Hub) {
+    let (tmp, mut st) = fixture();
     let path = tmp.path().join("agent/fake-acp");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, AGENT).unwrap();
@@ -57,18 +86,19 @@ fn setup() -> (tempfile::TempDir, Hub) {
     }
     *st.c.engine.lock().unwrap() = path.to_string_lossy().into();
     fs::write(tmp.path().join("engine.notice"), "1").unwrap();
+    before(&mut st, &path.to_string_lossy());
     let h = hub(st);
     engine::start(h.clone()).unwrap();
     (tmp, h)
 }
-fn log(tmp: &tempfile::TempDir) -> Vec<V> {
+pub(super) fn log(tmp: &tempfile::TempDir) -> Vec<V> {
     fs::read_to_string(tmp.path().join("agent/log"))
         .unwrap_or_default()
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect()
 }
-async fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+pub(super) async fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     for _ in 0..600 {
         if let Some(v) = ready() {
             return v;
@@ -85,7 +115,7 @@ async fn ends(h: &Hub, id: &str, state: &str) -> V {
     until(state, || Some(row(h, id)).filter(|r| r["state"] == state)).await
 }
 /// Reports that wake the assistant.
-fn reports(h: &Hub) -> Vec<V> {
+pub(super) fn reports(h: &Hub) -> Vec<V> {
     let st = h.store.lock().unwrap();
     st.rows("SELECT data FROM deliveries WHERE audience='engine' AND json_extract(data,'$.kind')='work' ORDER BY seq", [])
         .unwrap()
@@ -189,7 +219,12 @@ async fn work_can_be_stopped_and_says_nothing_afterwards() {
     .await;
     assert_eq!(row(&h, &id)["state"], "stopped");
     assert!(reports(&h).is_empty());
-    let list = h.store.lock().unwrap().work_list(&json!({})).unwrap();
+    let list = h
+        .store
+        .lock()
+        .unwrap()
+        .work_list(&json!({}), "chat")
+        .unwrap();
     assert_eq!(list["works"][0]["state"], "stopped");
 }
 

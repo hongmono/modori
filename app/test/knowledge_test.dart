@@ -116,9 +116,9 @@ class KnowledgeHub extends ChatHub implements KnowledgeApi, OwnerManagement, Pro
           {'kind': 'chat', 'id': 'english', 'title': '영어-공부'},
         ],
       },
-      {'id': 'library', 'name': '기억', 'surfaces': []},
     ],
     waiting: waiting.length,
+    buttons: const [{'id': 'plans'}, {'id': 'knowledge'}],
   );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -183,7 +183,6 @@ void main() {
       await tester.tap(find.byTooltip('메뉴'));
       await tester.pumpAndSettle();
     }
-    expect(find.text('기억 보기'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('확인할 기억 2개')), findsOneWidget);
     await menu?.call();
     await tester.tap(find.byKey(const ValueKey('sidebar-knowledge')));

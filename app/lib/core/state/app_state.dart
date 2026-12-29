@@ -223,16 +223,22 @@ class AppState {
 
   AlertSocket? _socket;
   StreamSubscription<ScreenChange>? _events;
+  StreamSubscription<Map<String, dynamic>>? _writing;
 
   void _stopEvents() {
     _events?.cancel();
     _events = null;
+    _writing?.cancel();
+    _writing = null;
+    if (!_disposed) chat.writing(const {});
   }
 
   void _listen() {
     final api = repository;
     if (_disposed || _events != null || api is! ScreenEvents || !_receiveChat) return;
 
+    _writing?.cancel();
+    _writing = api is WritingEvents ? (api as WritingEvents).writing.listen(chat.writing) : null;
     _events = (api as ScreenEvents).screenChanges().listen(
       (event) {
         if (_disposed || !_receiveChat || api != repository) return;

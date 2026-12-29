@@ -4,7 +4,7 @@ The hub must be built with --features test-serve, which trusts the login header
 that Tailscale Serve would have written.
 """
 from pathlib import Path
-import hashlib, json, os, shutil, signal, socket, subprocess, sys, tempfile, time
+import contextlib, hashlib, json, os, shutil, signal, socket, sqlite3, subprocess, sys, tempfile, time
 from http.client import HTTPConnection
 
 sys.dont_write_bytecode = True
@@ -225,6 +225,12 @@ def check(engine):
             (workspace/"programs/ticker/main.py").write_text("import os,time\nwhile True:\n open(os.environ['MODORI_DATA']+'/ticks','a').write('x')\n time.sleep(.1)\n")
             (workspace/"extensions/ticker.json").write_text(json.dumps({"name":"Ticker","program":{"run":[sys.executable,"main.py"],"deliver":"none"}}))
             wait_for(ticks.exists,20)
+            # The assistant switches it by command, also what the owner turned off in an earlier app.
+            row=lambda:json.loads(cli("watchers"))["items"][0]
+            assert api("watchers",{"id":row()["id"],"enabled":False})["ok"]
+            wait_for(lambda:not row()["running"] and not row()["enabled"])
+            cli("watchers",row()["id"],"on")
+            wait_for(lambda:row()["running"] and row()["enabled"],10)
             (workspace/"extensions/ticker.json").unlink()
             def quiet():
                 size=ticks.stat().st_size
@@ -277,6 +283,10 @@ def desktop():
             tool=tools/shim_name
             tool.write_text("#!"+sys.executable+"\n"+shim)
             tool.chmod(0o700)
+        # Nothing is fetched here. The hub says in the chat that it could not.
+        for tool,body in {"node":"echo v24.0.0","npm":"exit 1"}.items():
+            (tools/tool).write_text("#!/bin/sh\n"+body+"\n")
+            (tools/tool).chmod(0o700)
         # The GUI's PATH has no AI CLI. A user-installed CLI must still be found.
         local=home/".local/bin"
         local.mkdir(parents=True)
@@ -318,7 +328,16 @@ def desktop():
             assert not (home/"pid").exists() and not launcher.exists()
             (home/"refuse").unlink()
             active=call("install")
-            assert active["installed"] and active["running"] and active["engine"]=="claude"
+            assert active["installed"] and active["running"] and active["engine"]=="pi"
+            settings=json.loads((data/"settings.json").read_text())
+            assert settings["foreman"] and settings["assistant"]
+            def said():
+                with contextlib.closing(sqlite3.connect(data/"hub.sqlite")) as db:
+                    return [json.loads(m) for (m,) in db.execute("SELECT data FROM messages ORDER BY seq")]
+            for _ in range(200):
+                if any("question" in m for m in said()): break
+                time.sleep(.05)
+            assert ["다시 시도"] in [m.get("question",{}).get("options") for m in said()],said()
             assert active["url"]==f"https://example.test.ts.net:{port}"
             assert active==call("status")==call("start")
             call("install","conflict")
@@ -341,7 +360,7 @@ def desktop():
             assert active==call("start")
             conn=HTTPConnection("127.0.0.1",port,timeout=5)
             conn.request("GET","/v1/rooms/chat/messages",headers={"Tailscale-User-Login":"owner@example.invalid"})
-            assert json.loads(conn.getresponse().read())["messages"][0]["text"]=="retained"
+            assert "retained" in [m["text"] for m in json.loads(conn.getresponse().read())["messages"]]
             conn.close()
             assert empty==call("uninstall")==call("uninstall")==call("status")
             assert (data/"hub.sqlite").exists() and not launcher.exists()
@@ -459,7 +478,7 @@ def switching():
             return run
         record="continuing a conversation"
         try:
-            subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
+            subprocess.run([binary,"install"],env={**env,"MODORI_ENGINE":"claude"},check=True,capture_output=True,timeout=40)
             # A new installation has the assistant.
             assert json.loads((home/("."+slug)/"settings.json").read_text())["assistant"] is True
             state=call("engines")[1]
@@ -613,9 +632,9 @@ def living(engine):
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
                 except ProcessLookupError: pass
 
-desktop()
-switching()
-for adapter in ["claude","codex","omo","pi","agy"]:
-    living(adapter)
-for adapter in ["claude","codex","omo","pi","agy","custom"]:
-    check(adapter)
+# Each has a home folder and a port of its own.
+from concurrent.futures import ThreadPoolExecutor
+clis=["claude","codex","omo","pi","agy"]
+with ThreadPoolExecutor(4) as pool:
+    for done in [pool.submit(desktop),pool.submit(switching),*(pool.submit(living,x) for x in clis),*(pool.submit(check,x) for x in clis+["custom"])]:
+        done.result()

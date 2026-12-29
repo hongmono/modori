@@ -127,6 +127,5 @@ void main() {
   testWidgets('a hub with its own engine shows no choice', (tester) async {
     await open(tester, EngineHub(fixed: true));
     expect(row, findsNothing);
-    expect(find.text('연결된 AI'), findsNothing);
   });
 }

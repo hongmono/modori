@@ -126,9 +126,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(370, 420);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '화면 모드');
-    await tester.pumpAndSettle();
-    expect(find.text('허브 주소'), findsNothing);
+    await showRow(tester, find.text('화면 모드'));
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
     native(tester, 'desktop', 'rooms');

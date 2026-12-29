@@ -65,6 +65,76 @@ fn diagram(b: &V) -> Result<String> {
     out.extend(arrows);
     Ok(out.join("\n"))
 }
+/// Checks days and what is on them. Returns the same in words.
+fn calendar(b: &mut V) -> Result<String> {
+    fields(b, "type title day days fallback")?;
+    let day = |v: &V| {
+        let date = chrono::NaiveDate::parse_from_str(s(v), "%Y-%m-%d");
+        date.map_err(|_| fail(400, "invalid date"))
+    };
+    let time = |v: &V| {
+        let ok = v.is_null()
+            || s(v).len() == 5 && chrono::NaiveTime::parse_from_str(s(v), "%H:%M").is_ok();
+        check(ok, 400)
+    };
+    let days = items(&b["days"]);
+    check((1..=14).contains(&days.len()), 400)?;
+    let mut out = vec![];
+    if let Some(t) = b.get("title") {
+        out.push(label(t, 240)?.to_owned())
+    }
+    let mut before = None;
+    for d in days {
+        fields(d, "date events")?;
+        let date = day(&d["date"])?;
+        check(before.replace(date).is_none_or(|b| b < date), 400)?;
+        let events = items(&d["events"]);
+        check(d["events"].is_array() && events.len() <= 30, 400)?;
+        if events.is_empty() {
+            continue;
+        }
+        use chrono::Datelike;
+        let name = ["월", "화", "수", "목", "금", "토", "일"]
+            [date.weekday().num_days_from_monday() as usize];
+        out.push(format!("{}월 {}일 ({name})", date.month(), date.day()));
+        for e in events {
+            fields(e, "start end title place state")?;
+            time(&e["start"])?;
+            time(&e["end"])?;
+            check(!e["start"].is_null() || e["end"].is_null(), 400)?;
+            check(
+                e.get("state")
+                    .is_none_or(|v| matches!(s(v), "new" | "clash")),
+                400,
+            )?;
+            let mut line = match (s(&e["start"]), s(&e["end"])) {
+                ("", _) => "하루 종일".to_owned(),
+                (from, "") => from.into(),
+                (from, to) => format!("{from}~{to}"),
+            };
+            line += &format!(" {}", label(&e["title"], 240)?);
+            if let Some(place) = e.get("place") {
+                line += &format!(" ({})", label(place, 240)?)
+            }
+            match s(&e["state"]) {
+                "new" => line += " · 새 일정",
+                "clash" => line += " · 겹침",
+                _ => (),
+            }
+            out.push(line)
+        }
+    }
+    let first = days[0]["date"].clone();
+    if let Some(shown) = b.get("day") {
+        check(days.iter().any(|d| d["date"] == *shown), 400)?;
+    } else {
+        b["day"] = first;
+    }
+    if out.is_empty() {
+        out.push("일정이 없어요".into())
+    }
+    Ok(out.join("\n"))
+}
 /// `widget` names a home-screen widget by ID and returns its title, or fails when there is none.
 pub fn blocks(m: &mut V, input: &V, widget: &dyn Fn(&str) -> Result<String>) -> Result<()> {
     let mut list = items(input).to_vec();
@@ -172,6 +242,11 @@ pub fn blocks(m: &mut V, input: &V, widget: &dyn Fn(&str) -> Result<String>) -> 
             "diagram" => {
                 let text = diagram(b)?;
                 // Apps from before this block show its fallback.
+                b["fallback"] = json!(text);
+                text
+            }
+            "calendar" => {
+                let text = calendar(b)?;
                 b["fallback"] = json!(text);
                 text
             }

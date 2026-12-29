@@ -86,6 +86,16 @@ fn key(id: &str) -> String {
 pub(super) fn reserved(body: &V) -> bool {
     s(&body["key"]).starts_with("program.")
 }
+/// Whether something from outside the hub carries a key that the hub acts on by
+/// itself. The owner would press a button that does something else than it says.
+pub(super) fn forged(body: &V) -> bool {
+    let own = |v: &V| {
+        ["program.", "modori-hub-", room::PERMISSION]
+            .iter()
+            .any(|k| s(&v["key"]).starts_with(k))
+    };
+    own(body) || items(&body["blocks"]).iter().any(own)
+}
 
 #[derive(Default)]
 pub(super) struct Status {

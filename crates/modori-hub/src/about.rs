@@ -118,14 +118,14 @@ impl Store {
         rows.truncate(PAGE);
         Ok(json!({"memories":rows,"more":more}))
     }
-    /// Tells the app to offer the screen. What is known stays open to its owner
-    /// after a change to another engine.
+    /// Tells the app to offer the screen once something is known, so that a new
+    /// hub shows only the conversation.
     pub fn offers_about(&self) -> Result<V> {
         let known = self.scalar(
             "SELECT EXISTS(SELECT 1 FROM memories)+EXISTS(SELECT 1 FROM people)",
             [],
         )?;
-        if self.c.dev || known == 0 && !assistant::on(&self.c) {
+        if self.c.dev || known == 0 {
             return Ok(V::Null);
         }
         Ok(json!({"waiting":self.guesses()?}))
@@ -136,11 +136,12 @@ impl Store {
             [],
         )
     }
-    /// The app shows how many guesses wait. It hears when `f` changes that.
+    /// The app shows the screen and how many guesses wait. It hears when `f`
+    /// changes that.
     pub fn counting(&self, f: impl FnOnce() -> Result<V>) -> Result<V> {
-        let before = self.guesses()?;
+        let before = self.offers_about()?;
         let done = f()?;
-        if self.guesses()? != before {
+        if self.offers_about()? != before {
             self.change("navigation", "space.updated")?;
         }
         Ok(done)

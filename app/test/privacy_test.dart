@@ -15,9 +15,7 @@ Future<void> _settings(WidgetTester tester, Size size, String privacy) async {
   final nav = Navigator.of(tester.element(find.byType(AppShell)));
   nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: SettingsSheet(privacy: privacy))));
   await tester.pumpAndSettle();
-  // The last group is built only once it is near the screen.
-  await tester.enterText(find.byKey(const ValueKey('settings-search')), '개인정보');
-  await tester.pumpAndSettle();
+  await endOfSettings(tester);
 }
 
 void main() {

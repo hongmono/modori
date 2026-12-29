@@ -73,7 +73,11 @@ impl Store {
             })
     }
     /// The turns the assistant is in now, from the line it shows in the chat.
-    fn own_work(&self) -> Result<Vec<V>> {
+    pub(super) fn own_work(&self) -> Result<Vec<V>> {
+        // What the foreman does itself is only in the capsule.
+        if foreman::on(&self.c) {
+            return Ok(vec![]);
+        }
         let now = ms();
         let rows = self.rows(
             "SELECT p.room,p.status,r.title,r.typingUntil,d.data FROM progress p JOIN rooms r ON r.id=p.room
@@ -86,7 +90,7 @@ impl Store {
             .filter(|r| !works::is(s(&r["room"])))
             .map(|r| {
                 let event: V = serde_json::from_str(s(&r["data"])).unwrap_or_default();
-                let title = ["text", "label"]
+                let title = ["title", "text", "label"]
                     .iter()
                     .map(|key| short(s(&event[*key]), 60))
                     .find(|t| !t.is_empty())

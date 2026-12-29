@@ -4,7 +4,7 @@ import 'package:modori/core/ui/haptics.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding;
+import 'package:flutter/widgets.dart' show ValueNotifier, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:modori/core/network/repository.dart';
@@ -30,6 +30,9 @@ abstract class ChatState with _$ChatState {
     @Default([]) List<PlatformFile> attachments,
     @Default('') String draft,
     String? linked,
+
+    /// Rooms where a reply is being written, with the message that will take its place once that is known.
+    @Default({}) Map<String, String?> writing,
   }) = _ChatState;
 }
 
@@ -55,7 +58,48 @@ class ChatController extends Notifier<ChatState> {
   RoomDirectory get directory => state.directory;
   set directory(RoomDirectory value) => state = state.copyWith(directory: value);
   List<ChatMessage> get messages => state.messages;
-  set messages(List<ChatMessage> value) => state = state.copyWith(messages: value);
+  set messages(List<ChatMessage> value) {
+    // The reply and what was shown of it change places in one frame.
+    final whole = state.writing[roomId];
+    final here = whole != null && value.any((m) => m.id == whole);
+    if (here) written.add(whole);
+    state = state.copyWith(messages: value, writing: here ? ({...state.writing}..remove(roomId)) : state.writing);
+  }
+
+  /// Replies that were read while they were written. They are in their place already.
+  final written = <String>{};
+  final _texts = <String, ValueNotifier<String>>{};
+
+  /// What there is so far of the reply in this room. Empty before its first word.
+  ValueNotifier<String> writtenIn(String room) => _texts.putIfAbsent(room, () => ValueNotifier(''));
+
+  /// Takes one event of [WritingEvents].
+  void writing(Json event) {
+    if (_disposed) return;
+    final room = event['room'] as String?;
+    if (room == null) {
+      if (state.writing.isNotEmpty) state = state.copyWith(writing: const {});
+      return;
+    }
+    if (event['text'] case final String text) {
+      writtenIn(room).value = text;
+      if (!state.writing.containsKey(room) || state.writing[room] != null) state = state.copyWith(writing: {...state.writing, room: null});
+      return;
+    }
+    if (!state.writing.containsKey(room)) return;
+    final message = event['message'] as String?;
+    // It stays until the message itself is read, unless nobody looks or that takes too long.
+    if (message == null || room != roomId || messages.any((m) => m.id == message)) return _stopWriting(room);
+    state = state.copyWith(writing: {...state.writing, room: message});
+    Timer(const Duration(seconds: 8), () {
+      if (!_disposed && state.writing[room] == message) _stopWriting(room);
+    });
+  }
+
+  /// A reply is being written in the open room.
+  bool get answering => state.writing.containsKey(roomId);
+
+  void _stopWriting(String room) => state = state.copyWith(writing: {...state.writing}..remove(room));
   String? get chatError => state.error;
   set chatError(String? value) => state = state.copyWith(error: value);
   int? get more => state.more;

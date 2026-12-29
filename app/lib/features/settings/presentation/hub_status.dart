@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/mac_controls.dart';
@@ -14,11 +15,15 @@ import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/settings/presentation/quota_panel.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 
+const hubStatusTitle = '허브 상태', usageTitle = 'AI 남은 사용량';
+
+bool canShowUsage(Assistant assistant, Object api) => api is QuotaApi && assistant.supports('usage');
+
 /// The engine, the hub's version and how its computer is doing.
-Future<void> showHubStatus(BuildContext context) => _show(context, '허브 상태', const HubStatus());
+Future<void> showHubStatus(BuildContext context) => _show(context, hubStatusTitle, const HubStatus());
 
 /// What is left of each AI service.
-Future<void> showUsage(BuildContext context) => _show(context, 'AI 남은 사용량', const SoftCard(child: QuotaPanel()));
+Future<void> showUsage(BuildContext context) => _show(context, usageTitle, const SoftCard(child: QuotaPanel()));
 
 Future<void> _show(BuildContext context, String title, Widget body) {
   final sheet = _Sheet(title, body);

@@ -288,6 +288,25 @@ fn lint(doc: &Definition) -> Vec<String> {
     }
     out
 }
+fn definitions(c: &Config) -> impl Iterator<Item = (Definition, [u8; 32])> {
+    let mut seen = HashSet::new();
+    folders(c)
+        .into_iter()
+        .flat_map(|dir| {
+            fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .filter_map(move |entry| {
+                    let name = entry.ok()?.file_name();
+                    load(&dir, name.to_str()?.strip_suffix(".json")?).ok()
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(move |(d, _)| seen.insert(d.id.clone()))
+}
+pub(super) fn titles(c: &Config) -> std::collections::HashMap<String, String> {
+    definitions(c).map(|(d, _)| (d.id, d.title)).collect()
+}
 /// Screens of the working folder that do not open, or not as meant.
 pub(super) fn problems(c: &Config) -> Vec<String> {
     let mut out = vec![];
@@ -486,37 +505,25 @@ impl Store {
     }
 }
 impl Store {
-    fn definitions(&self) -> impl Iterator<Item = (Definition, [u8; 32])> {
-        let mut seen = HashSet::new();
-        folders(&self.c)
-            .into_iter()
-            .flat_map(|dir| {
-                fs::read_dir(&dir)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(move |entry| {
-                        let name = entry.ok()?.file_name();
-                        load(&dir, name.to_str()?.strip_suffix(".json")?).ok()
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .filter(move |(d, _)| seen.insert(d.id.clone()))
-    }
     pub(super) fn screen_list(&self) -> Vec<V> {
-        let mut screens: Vec<_> = self
-            .definitions()
+        let mut screens: Vec<_> = definitions(&self.c)
             .map(|(d, _)| json!({"id":d.id,"title":d.title,"description":d.description}))
             .collect();
         screens.sort_by(|a, b| s(&a["id"]).cmp(s(&b["id"])));
         screens
     }
     pub(super) fn screen_signatures(&self) -> Hashes {
-        self.definitions()
+        // The menu buttons are not a screen, but the app hears of both alike.
+        let buttons = fs::read(self.c.workspace().join("buttons.json"))
+            .ok()
+            .map(|text| ("navigation".into(), Sha256::digest(text).into()));
+        definitions(&self.c)
             .map(|(d, h)| {
                 let data = fs::read(data::file(&self.c, &d.id)).unwrap_or_default();
                 let hash = Sha256::new().chain_update(h).chain_update(data).finalize();
                 (d.id, hash.into())
             })
+            .chain(buttons)
             .collect()
     }
     pub(super) fn poll_screens(&mut self) -> Result<()> {

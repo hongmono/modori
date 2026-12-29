@@ -129,7 +129,9 @@ def wait(what, ready, seconds):
 
 
 def install(folder):
-    return subprocess.run(["sh", str(folder / "install.sh")], capture_output=True, timeout=120)
+    # Named, so that the hub uses the stand-in and fetches no AI of its own.
+    env = {**os.environ, "MODORI_ENGINE": "claude"}
+    return subprocess.run(["sh", str(folder / "install.sh")], env=env, capture_output=True, timeout=120)
 
 
 def status():

@@ -7,36 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
-import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 
 import 'conversations_test.dart' show ChatHub;
 import 'support/fake_hub.dart';
 
 /// Answers what the menus ask for only while [gate] is open.
-class _Hub extends ChatHub implements KnowledgeApi, PlansApi, LibraryApi, OwnerManagement, ProfileApi {
-  _Hub({this.knows = false, this.library = true});
-  final bool knows, library;
+class _Hub extends ChatHub implements KnowledgeApi, PlansApi, OwnerManagement, ProfileApi {
+  _Hub({this.knows = false});
+  final bool knows;
   Completer<void> gate = Completer();
   String word = '처음';
-
-  @override
-  Future<List<Json>> schedules() async {
-    await gate.future;
-    return [for (var i = 0; i < 8; i++) {'title': '$word 작업 $i', 'kind': 'reminder', 'at': '2026-12-14T10:00:00Z', 'note': '테스트'}];
-  }
-
-  @override
-  Future<List<Json>> memories(String query) async {
-    await gate.future;
-    return [for (var i = 0; i < 8; i++) {'file': 'notes/$i.md', 'title': '$word 기억 $i', 'snippet': '부산 바다'}];
-  }
-
-  @override
-  Future<List<Json>> watchers() async {
-    await gate.future;
-    return [for (var i = 0; i < 8; i++) {'id': 'w$i', 'name': '$word 소식 $i', 'enabled': true}];
-  }
 
   @override
   Future<Plans> plans() async {
@@ -68,11 +49,10 @@ class _Hub extends ChatHub implements KnowledgeApi, PlansApi, LibraryApi, OwnerM
   Future<Assistant> assistant() async => Assistant.fromHub(
     'http://hub.test',
     {'assistantId': 'a', 'name': '모도리', 'address': '사용자님', 'tone': ''},
-    [
-      {'id': library ? 'library' : 'watchers', 'name': '기억', 'surfaces': []},
-    ],
+    const [],
     today: 2,
     waiting: knows ? 0 : null,
+    buttons: const [{'id': 'plans'}, {'id': 'knowledge'}],
   );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -97,9 +77,7 @@ Future<void> _tap(WidgetTester tester, String menu) async {
   tester.state<RevealDrawerState>(find.byType(RevealDrawer).first).open();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
-  final row = find.descendant(of: find.byType(Drawer), matching: find.text(menu));
-  await tester.scrollUntilVisible(row, 80, scrollable: find.descendant(of: find.byType(Drawer), matching: find.byType(Scrollable)).first);
-  await tester.tap(row);
+  await tester.tap(find.descendant(of: find.byType(Drawer), matching: find.byTooltip(menu)));
 }
 
 /// The faintest picture of [length] after the tap, frame by frame.
@@ -116,15 +94,12 @@ Future<int> _faintest(WidgetTester tester, Duration length) async {
 
 void main() {
   const phone = Size(410, 920);
-  for (final (menu, item, knows, library) in [
-    ('자동으로 하는 일', '작업 0', false, true),
-    ('자동으로 하는 일', '소식 0', false, false),
-    ('기억 보기', '기억 0', false, true),
-    ('약속과 할 일', '할 일 0', false, true),
-    ('나에 대해 아는 것', '사람', true, true),
+  for (final (menu, item, knows) in [
+    ('약속과 할 일', '할 일 0', false),
+    ('나에 대해 아는 것', '사람', true),
   ]) {
     testWidgets('$menu ($item) is never blank on the way in, and opens again on what it showed', (tester) async {
-      final hub = _Hub(knows: knows, library: library);
+      final hub = _Hub(knows: knows);
       final AppState s = await pumpApp(tester, phone, hub: hub);
       addTearDown(s.dispose);
       await s.refreshChannels();

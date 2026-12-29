@@ -336,7 +336,11 @@ impl Store {
             };
             conversations.push(json!({"at":day(at),"from":from,"text":text}));
         }
-        let memories: Vec<V> = memories.iter().take(12).map(Self::shown).collect();
+        let memories: Vec<V> = if foreman::on(&self.c) {
+            recall::search(&self.c, &query)
+        } else {
+            memories.iter().take(12).map(Self::shown).collect()
+        };
         Ok(json!({"memories":memories,"conversations":conversations}))
     }
     fn memory_save(&self, b: &V, asked: &Asked) -> Result<V> {

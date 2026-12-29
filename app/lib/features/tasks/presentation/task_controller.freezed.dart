@@ -13,10 +13,10 @@ part of 'task_controller.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
-mixin _$WorkState {
+mixin _$WorkState implements DiagnosticableTreeMixin {
 
  TaskScope get taskScope; String? get selectedTaskId; bool get showingSession; Set<String> get archivedIds; Set<String> get disconnected; String? get taskQuery; List<Task>? get tasks; List<WorkSession> get sessions; Map<String, TaskDetail> get details; String? get taskError; bool get sessionError; bool get loadingTasks; bool get loadingSessions;/// The hub has answered for handed-off work at least once since connecting.
- bool get sessionsRead;/// The list above the composer is open. It stays so while one of its rows is looked at.
+ bool get sessionsRead;/// The phone's sheet of handed-over work is open.
  bool get handoffsOpen;/// The open detail was reached from the conversation, so going back leads there.
  bool get fromChat;
 /// Create a copy of WorkState
@@ -26,6 +26,13 @@ mixin _$WorkState {
 $WorkStateCopyWith<WorkState> get copyWith => _$WorkStateCopyWithImpl<WorkState>(this as WorkState, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as WorkState;
+  properties
+    ..add(DiagnosticsProperty('type', 'WorkState'))
+    ..add(DiagnosticsProperty('taskScope', _this.taskScope))..add(DiagnosticsProperty('selectedTaskId', _this.selectedTaskId))..add(DiagnosticsProperty('showingSession', _this.showingSession))..add(DiagnosticsProperty('archivedIds', _this.archivedIds))..add(DiagnosticsProperty('disconnected', _this.disconnected))..add(DiagnosticsProperty('taskQuery', _this.taskQuery))..add(DiagnosticsProperty('tasks', _this.tasks))..add(DiagnosticsProperty('sessions', _this.sessions))..add(DiagnosticsProperty('details', _this.details))..add(DiagnosticsProperty('taskError', _this.taskError))..add(DiagnosticsProperty('sessionError', _this.sessionError))..add(DiagnosticsProperty('loadingTasks', _this.loadingTasks))..add(DiagnosticsProperty('loadingSessions', _this.loadingSessions))..add(DiagnosticsProperty('sessionsRead', _this.sessionsRead))..add(DiagnosticsProperty('handoffsOpen', _this.handoffsOpen))..add(DiagnosticsProperty('fromChat', _this.fromChat));
+}
 
 @override
 bool operator ==(Object other) {
@@ -41,7 +48,7 @@ int get hashCode {
 }
 
 @override
-String toString() {
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
   final _this = this as WorkState;
   return 'WorkState(taskScope: ${_this.taskScope}, selectedTaskId: ${_this.selectedTaskId}, showingSession: ${_this.showingSession}, archivedIds: ${_this.archivedIds}, disconnected: ${_this.disconnected}, taskQuery: ${_this.taskQuery}, tasks: ${_this.tasks}, sessions: ${_this.sessions}, details: ${_this.details}, taskError: ${_this.taskError}, sessionError: ${_this.sessionError}, loadingTasks: ${_this.loadingTasks}, loadingSessions: ${_this.loadingSessions}, sessionsRead: ${_this.sessionsRead}, handoffsOpen: ${_this.handoffsOpen}, fromChat: ${_this.fromChat})';
 }
@@ -229,7 +236,7 @@ return $default(_that.taskScope,_that.selectedTaskId,_that.showingSession,_that.
 /// @nodoc
 
 
-class _WorkState extends WorkState {
+class _WorkState extends WorkState with DiagnosticableTreeMixin {
   const _WorkState({this.taskScope = TaskScope.all, this.selectedTaskId, this.showingSession = false,  Set<String> archivedIds = const {},  Set<String> disconnected = const {}, this.taskQuery,  List<Task>? tasks,  List<WorkSession> sessions = const [],  Map<String, TaskDetail> details = const {}, this.taskError, this.sessionError = false, this.loadingTasks = false, this.loadingSessions = false, this.sessionsRead = false, this.handoffsOpen = false, this.fromChat = false}): _archivedIds = archivedIds,_disconnected = disconnected,_tasks = tasks,_sessions = sessions,_details = details,super._();
   
 
@@ -280,7 +287,7 @@ class _WorkState extends WorkState {
 @override@JsonKey() final  bool loadingSessions;
 /// The hub has answered for handed-off work at least once since connecting.
 @override@JsonKey() final  bool sessionsRead;
-/// The list above the composer is open. It stays so while one of its rows is looked at.
+/// The phone's sheet of handed-over work is open.
 @override@JsonKey() final  bool handoffsOpen;
 /// The open detail was reached from the conversation, so going back leads there.
 @override@JsonKey() final  bool fromChat;
@@ -292,6 +299,12 @@ class _WorkState extends WorkState {
 _$WorkStateCopyWith<_WorkState> get copyWith => __$WorkStateCopyWithImpl<_WorkState>(this, _$identity);
 
 
+@override
+void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    properties
+    ..add(DiagnosticsProperty('type', 'WorkState'))
+    ..add(DiagnosticsProperty('taskScope', taskScope))..add(DiagnosticsProperty('selectedTaskId', selectedTaskId))..add(DiagnosticsProperty('showingSession', showingSession))..add(DiagnosticsProperty('archivedIds', archivedIds))..add(DiagnosticsProperty('disconnected', disconnected))..add(DiagnosticsProperty('taskQuery', taskQuery))..add(DiagnosticsProperty('tasks', tasks))..add(DiagnosticsProperty('sessions', sessions))..add(DiagnosticsProperty('details', details))..add(DiagnosticsProperty('taskError', taskError))..add(DiagnosticsProperty('sessionError', sessionError))..add(DiagnosticsProperty('loadingTasks', loadingTasks))..add(DiagnosticsProperty('loadingSessions', loadingSessions))..add(DiagnosticsProperty('sessionsRead', sessionsRead))..add(DiagnosticsProperty('handoffsOpen', handoffsOpen))..add(DiagnosticsProperty('fromChat', fromChat));
+}
 
 @override
 bool operator ==(Object other) {
@@ -305,7 +318,7 @@ int get hashCode {
 }
 
 @override
-String toString() {
+String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
     return 'WorkState(taskScope: $taskScope, selectedTaskId: $selectedTaskId, showingSession: $showingSession, archivedIds: $archivedIds, disconnected: $disconnected, taskQuery: $taskQuery, tasks: $tasks, sessions: $sessions, details: $details, taskError: $taskError, sessionError: $sessionError, loadingTasks: $loadingTasks, loadingSessions: $loadingSessions, sessionsRead: $sessionsRead, handoffsOpen: $handoffsOpen, fromChat: $fromChat)';
 }
 

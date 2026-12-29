@@ -17,6 +17,7 @@ echo '[{"type":"diagram","nodes":[{"id":"mail","label":"메일"},{"id":"filter",
 | table | columns 열 이름 배열, rows 행 배열. 각 행의 셀 수는 열 수와 같아야 합니다. align은 선택 필드로 열마다 left, center, right 중 하나를 지정합니다. 제목을 누르면 정렬 방향이 바뀝니다. |
 | bar_chart, line_chart | labels 문자열 배열과 values 숫자 배열의 길이를 맞춥니다. unit 단위와 title 제목은 생략할 수 있습니다. |
 | diagram | nodes 상자 배열(1~30개)과 edges 화살표 배열(0~60개). 상자는 id와 label(60자까지), 선택 필드 note(작은 설명, 120자까지). 화살표는 상자 id인 from과 to, 선택 필드 label(60자까지). 같은 방향의 화살표는 한 번만 쓰고 자기 자신으로 잇지 않습니다. 위치는 앱이 위에서 아래로 정합니다. title 제목은 생략할 수 있습니다. |
+| calendar | days는 날짜순 배열(1~14일). 하루는 date(`2027-01-08`)와 events 배열(30개까지). 일정은 title과 선택 필드 start, end(`15:00`), place, state(`new` 새 일정, `clash` 겹치는 일정). start가 없으면 하루 종일입니다. day는 처음에 보일 날짜이고 없으면 첫날입니다. 다른 날은 누르면 보입니다. title 제목은 생략할 수 있습니다. |
 | progress | label과 0~100 사이의 숫자 value |
 | checklist | items 배열에 text와 done을 넣습니다. done의 기본값은 false입니다. |
 | key_value | key 이름과 value 값 |
@@ -29,7 +30,7 @@ echo '[{"type":"diagram","nodes":[{"id":"mail","label":"메일"},{"id":"filter",
 
 ## 그림을 고르는 기준
 
-표, 차트, 구조와 순서는 블록으로 보냅니다. 앱의 색과 글자 크기를 따르고 글로도 읽을 수 있습니다. 누르거나 움직여야 하는 설명은 HTML 카드로, 화면 캡처와 사진은 이미지로 보냅니다. 구조도 블록을 모르는 0.2.29 이하의 앱에는 `가 → 나` 형식의 글이 나옵니다.
+표, 차트, 구조와 순서는 블록으로 보냅니다. 앱의 색과 글자 크기를 따르고 글로도 읽을 수 있습니다. 누르거나 움직여야 하는 설명은 HTML 카드로, 화면 캡처와 사진은 이미지로 보냅니다. 구조도 블록을 모르는 0.2.29 이하의 앱에는 `가 → 나` 형식의 글이, 달력 블록을 모르는 0.3.2 이하의 앱에는 날짜별 일정 글이 나옵니다.
 
 ## HTML 카드
 

@@ -10,7 +10,7 @@ use tokio::time::Instant;
 
 /// Shown as soon as the engine has the request.
 pub const THINKING: &str = "생각하는 중이에요";
-const WRITING: &str = "답을 쓰는 중이에요";
+pub const WRITING: &str = "답을 쓰는 중이에요";
 /// Labels closer together than this wait for the next one or the next tick,
 /// so a burst of tools does not flood the app.
 pub const GAP: Duration = Duration::from_millis(700);
@@ -50,7 +50,9 @@ pub fn doing(u: &V) -> Option<String> {
             // Claude Code's adapter names the tool beside its title.
             let named = s(&u["_meta"]["claudeCode"]["toolName"]);
             let text = label(if named.is_empty() { title } else { named });
-            return Some(if text == label("") && !title.is_empty() {
+            // The bare name of a tool tells the user nothing.
+            let told = title.contains(|c: char| c.is_whitespace() || !c.is_ascii());
+            return Some(if text == label("") && told {
                 short(title)
             } else {
                 text
@@ -126,6 +128,9 @@ pub struct Capsule {
     at: Option<Instant>,
     /// Something was shown since the capsule was last taken away.
     open: bool,
+    /// What the foreman does is shown in the channel it does it for.
+    foreman: bool,
+    silent: bool,
 }
 impl Capsule {
     /// `event` is the request, none for work the CLI resumed by itself.
@@ -134,13 +139,25 @@ impl Capsule {
             h: h.clone(),
             room: room.into(),
             through: event.map(|e| n(&e["seq"])).filter(|seq| *seq > 0),
-            patient: !event.is_some_and(engine::acknowledged),
+            patient: !event.is_some_and(|e| {
+                engine::acknowledged(e) || matches!(s(&e["kind"]), "order" | "task")
+            }),
             since: Instant::now(),
             shown: None,
             waiting: None,
             at: None,
             open: false,
+            foreman: false,
+            silent: false,
         }
+    }
+    /// The foreman at work on `event`. Nothing is shown for keeping its own memory.
+    pub fn foreman(h: &Hub, event: &V) -> Self {
+        let mut capsule = Self::new(h, event["from"].as_str().unwrap_or(room::MAIN), Some(event));
+        capsule.foreman = true;
+        capsule.silent = matches!(s(&event["kind"]), "note" | "brief");
+        capsule.through = None;
+        capsule
     }
     /// A later message joined the work. Its receipt replaced the label.
     pub fn joined(&mut self, event: &V) {
@@ -155,6 +172,9 @@ impl Capsule {
     }
     pub async fn show(&mut self, text: impl Into<String>) {
         let text = text.into();
+        if self.silent {
+            return;
+        }
         if self.shown.as_ref() == Some(&text) {
             self.waiting = None;
             return;
@@ -182,7 +202,11 @@ impl Capsule {
         }
     }
     /// Posting a message took the capsule away. Work after it shows it again.
-    pub fn replied(&mut self) {
+    /// The foreman posts nothing itself.
+    pub async fn replied(&mut self) {
+        if self.foreman {
+            self.clear(false).await;
+        }
         self.open = false;
         self.shown = None;
         self.waiting = None;
@@ -192,35 +216,31 @@ impl Capsule {
         self.waiting = None;
         self.shown = None;
         if std::mem::take(&mut self.open) || always {
-            let (h, room, body) = self.clearing();
-            clear(h, room, body).await;
+            self.put(None).await;
         }
-    }
-    fn clearing(&self) -> (Hub, String, V) {
-        let mut body = json!({"text":null});
-        if let Some(seq) = self.through {
-            body["delivery"] = json!(seq);
-        }
-        (self.h.clone(), self.room.clone(), body)
     }
     async fn write(&mut self, text: Option<String>) {
-        let room = self.room.clone();
-        let body = json!({"text":text});
-        let _ = self
-            .h
-            .run(move |st| st.command(true, &room, "status", &body, vec![]))
-            .await;
-        self.h.notify();
+        self.put(text.clone()).await;
         self.open = text.is_some();
         self.shown = text;
         self.at = Some(Instant::now());
     }
-}
-async fn clear(h: Hub, room: String, body: V) {
-    let _ = h
-        .run(move |st| st.command(true, &room, "status", &body, vec![]))
-        .await;
-    h.notify();
+    fn put(&self, text: Option<String>) -> impl Future<Output = ()> + Send + use<> {
+        let (h, room, foreman) = (self.h.clone(), self.room.clone(), self.foreman);
+        let mut body = json!({"text":text});
+        if let Some(seq) = self.through.filter(|_| text.is_none()) {
+            body["delivery"] = json!(seq);
+        }
+        async move {
+            let _ = h
+                .run(move |st| match foreman {
+                    true => st.foreman_shows(&room, body["text"].as_str()),
+                    false => st.command(true, &room, "status", &body, vec![]).map(drop),
+                })
+                .await;
+            h.notify();
+        }
+    }
 }
 impl Drop for Capsule {
     fn drop(&mut self) {
@@ -228,8 +248,7 @@ impl Drop for Capsule {
             return;
         }
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            let (h, room, body) = self.clearing();
-            rt.spawn(clear(h, room, body));
+            rt.spawn(self.put(None));
         }
     }
 }
@@ -283,6 +302,7 @@ mod tests {
                 "폴더 목록 보기",
             ),
             (json!({"kind":"other","title":""}), "도구 쓰는 중이에요"),
+            (json!({"kind":"other","title":"eval"}), "도구 쓰는 중이에요"),
         ] {
             assert_eq!(doing(&call(v.clone())).as_deref(), Some(text), "{v}");
         }

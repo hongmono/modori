@@ -7,9 +7,7 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
-import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/chat/presentation/progress.dart';
 
 const accents = <int, String>{
   0: '기본',
@@ -147,17 +145,5 @@ class _ProfileEditorState extends State<ProfileEditor> {
         ),
       ),
     );
-  }
-}
-
-Future<void> setReceipt(BuildContext context, String style) async {
-  final app = readApp(context), api = app.repository as ProfileApi;
-  final profile = app.assistant.value;
-  if (!receiptStyles.containsKey(style) || profile.receiptIcon == style) return;
-  try {
-    await api.updateProfile({'receiptIcon': style});
-    await app.refreshChannels();
-  } catch (_) {
-    if (context.mounted) showNotice(context, '전달 표시를 저장하지 못했어요.');
   }
 }

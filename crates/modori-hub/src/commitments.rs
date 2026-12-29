@@ -743,10 +743,11 @@ impl Store {
             Ok(json!({"ok":true}))
         })
     }
-    /// Tells the app to offer the screen, and how many are for today or late.
+    /// Tells the app to offer the screen once there is something on it, and how
+    /// many are for today or late.
     pub(super) fn offers_commitments(&self) -> Result<V> {
         let any = self.scalar("SELECT EXISTS(SELECT 1 FROM commitments)", [])? != 0;
-        if self.c.dev || !any && !assistant::on(&self.c) {
+        if self.c.dev || !any {
             return Ok(V::Null);
         }
         let today = self.scalar(

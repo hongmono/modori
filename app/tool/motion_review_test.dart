@@ -22,15 +22,15 @@ import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/chat.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
-import 'package:modori/features/library/presentation/library.dart';
+import 'package:modori/features/plans/presentation/plans.dart';
 
 import '../test/commands_test.dart' show sampleCommands;
 import '../test/support/fake_hub.dart';
 import 'style_review_test.dart' show SampleHub, devices, only, output, sampleAssistant, sampleFile;
 
-class _Hub extends SampleHub implements LibraryApi {
+class _Hub extends SampleHub implements PlansApi {
   bool unreachable = false;
-  Completer<List<Json>> answer = Completer();
+  Completer<Plans> answer = Completer();
 
   _Hub() {
     final page = contract['pages']['chat'] as Map;
@@ -57,11 +57,9 @@ class _Hub extends SampleHub implements LibraryApi {
   @override
   Future<RoomDirectory> directory() async => unreachable ? throw const HubUnreachable('허브에 연결할 수 없어요.') : super.directory();
   @override
-  Future<List<Json>> schedules() => answer.future;
+  Future<Plans> plans() => answer.future;
   @override
-  Future<List<Json>> memories(String query) => answer.future;
-  @override
-  Future<String> memory(String file) async => '본문';
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class Film {
@@ -133,14 +131,18 @@ void main() {
       hub.unreachable = false;
       await f.roll(() => s.chat.syncChat(force: true));
     },
-    '3-기억': (f, s, hub) async {
+    '3-약속': (f, s, hub) async {
       Navigator.of(f.t.element(find.byType(Composer)))
-          .push<void>(MaterialPageRoute(builder: (_) => LibraryScreen(api: hub, memories: true)))
+          .push<void>(MaterialPageRoute(builder: (_) => const PlansScreen()))
           .ignore();
       await f.load();
-      await f.roll(() => hub.answer.complete([
-        for (final (i, title) in ['좋아하는 음식', '여행 준비물', '운동 습관'].indexed) {'file': '$i.md', 'title': title, 'snippet': '짧게 적어 둔 내용이에요.'},
-      ]));
+      await f.roll(() => hub.answer.complete(Plans({
+        'open': [
+          for (final (i, title) in ['장보기', '여행 준비물 챙기기', '운동하기'].indexed)
+            {'id': 'c$i', 'title': title, 'kind': 'todo', 'state': 'open', 'before': [], 'remind': []},
+        ],
+        'past': [],
+      })));
     },
     '4-알림말': (f, s, hub) async {
       final at = f.t.element(find.byType(Composer));

@@ -6,7 +6,7 @@ import 'surface.dart';
 import 'theme.dart';
 
 /// Cards lie on this.
-Color _ground(BuildContext context) =>
+Color sheetGround(BuildContext context) =>
     Theme.of(context).brightness == Brightness.light ? context.palette.sidebar : context.palette.background;
 
 /// The first of some pages. On the Mac they change inside one sheet.
@@ -17,7 +17,7 @@ class SheetPages extends StatelessWidget {
   @override
   Widget build(BuildContext context) => isMac
       ? Theme(
-          data: Theme.of(context).copyWith(scaffoldBackgroundColor: _ground(context)),
+          data: Theme.of(context).copyWith(scaffoldBackgroundColor: sheetGround(context)),
           child: Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => child)),
         )
       : child;
@@ -32,10 +32,10 @@ class SheetPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _ground(context),
+    backgroundColor: sheetGround(context),
     appBar: AppBar(
       backgroundColor: Colors.transparent,
-      leading: isMac && !Navigator.of(context).canPop() ? CloseButton(onPressed: Navigator.of(context, rootNavigator: true).pop) : null,
+      leading: !Navigator.of(context).canPop() ? CloseButton(onPressed: Navigator.of(context, rootNavigator: true).pop) : null,
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       actions: actions,
     ),

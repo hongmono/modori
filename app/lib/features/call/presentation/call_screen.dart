@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/dots.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
@@ -188,14 +189,14 @@ class _State extends StatelessWidget {
     final (words, sign) = switch (call.phase) {
       CallPhase.failed => (CallController.message(call.failure!), null),
       CallPhase.off => ('', null),
-      CallPhase.connecting => ('연결하고 있어요', const _Dots()),
-      CallPhase.reconnecting => ('연결이 끊겨 다시 잇고 있어요', const _Dots()),
+      CallPhase.connecting => ('연결하고 있어요', const Dots()),
+      CallPhase.reconnecting => ('연결이 끊겨 다시 잇고 있어요', const Dots()),
       CallPhase.talking => switch (call.talk) {
         Talk.listening => (
           call.muted ? '음소거했어요' : '듣고 있어요',
           VoiceWave(key: const ValueKey('call-mine'), levels: call.mine),
         ),
-        Talk.thinking => ('생각하고 있어요', const _Dots()),
+        Talk.thinking => ('생각하고 있어요', const Dots()),
         Talk.speaking => ('말하고 있어요', VoiceWave(key: const ValueKey('call-theirs'), levels: call.theirs, color: p.accent)),
       },
     };
@@ -217,58 +218,6 @@ class _State extends StatelessWidget {
           child: AnimatedSwitcher(duration: Motion.of(context, Motion.quick), child: sign),
         ),
       ],
-    );
-  }
-}
-
-class _Dots extends StatefulWidget {
-  const _Dots();
-
-  @override
-  State<_Dots> createState() => _DotsState();
-}
-
-class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
-  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (Motion.still(context)) {
-      _turn.stop();
-    } else if (!_turn.isAnimating) {
-      _turn.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _turn.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return ExcludeSemantics(
-      child: AnimatedBuilder(
-        animation: _turn,
-        builder: (_, _) => Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < 3; i++)
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color.lerp(p.textMuted.withValues(alpha: .45), p.text, math.max(0, math.sin((_turn.value - i / 5) * 2 * math.pi))),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -380,6 +380,8 @@ pub(super) fn ready(place: &Place, state: &V, running: bool) -> Result<()> {
     ensure!(
         running
             || matches!(choice, "off" | "external" | "custom")
+            // The hub fetches it by itself and says in the chat what is missing.
+            || settings["foreman"] == true
             || engine::detect().contains(&choice),
         Issue::Engine
     );
@@ -488,12 +490,20 @@ pub(super) async fn install(place: &Place, image: &[u8]) -> Result<V> {
     };
     ensure!(prefs.is_object(), Issue::Config);
     let detected = engine::detect();
-    let choice = setting("ENGINE")
+    let named = setting("ENGINE");
+    // One AI that talks and one that works. The hub fetches both, see `provide.rs`.
+    // Also when an earlier try to install left its settings.
+    let pair = named.is_none() && (fresh || prefs["foreman"] == true);
+    if pair {
+        prefs["foreman"] = json!(true);
+    }
+    let choice = named
+        .or_else(|| fresh.then(|| "pi".into()))
         .or_else(|| prefs["engine"].as_str().map(String::from))
         .or_else(|| detected.first().map(|x| x.to_string()))
         .ok_or(Issue::Engine)?;
     ensure!(
-        detected.contains(&choice.as_str())
+        pair || detected.contains(&choice.as_str())
             || matches!(choice.as_str(), "external" | "custom" | "off"),
         Issue::Engine
     );
@@ -643,6 +653,9 @@ pub async fn command(args: &[String]) -> Result<()> {
                     .render::<qrcode::render::unicode::Dense1x2>()
                     .build()
             );
+            if read_json(root()?.join("settings.json")).is_ok_and(|v| v["foreman"] == true) {
+                println!("{}", crate::provide::LICENSES);
+            }
         }
     }
     Ok(())

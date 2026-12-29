@@ -302,7 +302,7 @@ pub(super) fn workshop(c: &Config) -> String {
     let path = |name: &str| root.join(name).display().to_string();
     format!(
         "Schedules: the hub runs {}, a JSON array of {{\"id\":\"morning\",\"title\":\"...\",\"at\":\"2026-01-31T07:00\",\"repeat\":\"daily\",\"prompt\":\"what to do then\"}}. `at` is local time. `repeat` is daily, weekdays, weekly or monthly. Use \"everyMinutes\":30 instead of repeat for intervals, or neither for once. Optional: \"room\", \"enabled\". Keep existing entries. Do not use cron or another scheduler.
-Extensions: new channels, slash commands, screens, boards of posts, watchers, tools for the assistant and other programs are files in this folder. The hub applies them without a restart. Follow {}.
+Extensions: new channels, slash commands, screens, buttons at the bottom of the menu, boards of posts, watchers, tools for the assistant and other programs are files in this folder. The hub applies them without a restart. Follow {}.
 Command: `{slug}` is \"{}\" here. Call it by this full path. Another `{slug}` in PATH can be an older version.
 Settings of the app itself, such as its look, motion and vibration: `{slug} settings` lists them with their values, and `{slug} settings ID VALUE` changes one, with `this`, `all` or the name of a device after it when the user says where. The app shows the change in the chat with a button to undo it. Only when the user asks for it.",
         path("schedules.json"),

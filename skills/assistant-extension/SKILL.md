@@ -15,6 +15,7 @@ Extensions are files in the assistant's working folder, which is the folder you 
 | A screen with tables, charts, inputs, a to-do list | `screens/<id>.json` |
 | A new chat channel with its own way of answering | `extensions/<id>.json` with a `chat` channel and `instructions` |
 | One HTML document as a channel | `extensions/<id>.json` with a `page` channel, and the file in `pages/` |
+| A button at the bottom of the menu, beside the settings, that opens a window (예 "사용량 버튼 아래에 놔 줘") | `buttons.json`, an array of `hub`, `usage`, `plans`, `knowledge` or the id of a screen in `screens/` |
 | A slash command | `extensions/<id>.json` with `commands` |
 | Posts with search, tags, pictures, steps or a status each (recipes, a publishing list, documents) | `extensions/<id>.json` with a `forum` channel, and `posts/<channel>/<post>.json` |
 | News from outside, a watcher, values that update by themselves | `extensions/<id>.json` with a `program`, and its code in `programs/<id>/` |
@@ -59,11 +60,11 @@ Run `modori extensions`, by the full path of the command when your instructions 
 
 Try each tool that only reads: `echo '{"count":3}' | python3 tool.py recent` in its folder. With `secrets`, use a made-up file in `MODORI_SECRETS`, and say that the real value is still to be tried. Never run one that has `confirm`.
 
-Then tell the user where it appears: channels and screens in the channel list, schedules and programs in "자동으로 하는 일", commands when typing `/`. A tool appears nowhere: say what they can now ask the assistant for.
+Then tell the user where it appears: channels and screens in the channel list, a screen in `buttons.json` at the bottom of the menu instead, commands when typing `/`. Schedules, programs and tools appear nowhere: say what now happens by itself, and what they can ask the assistant for.
 
 ## Change, turn off, remove
 
-- Edit the file to change it. Set `"enabled": false` to turn an extension or its `program` off. The user can also do this in the app, and the later change counts.
+- Edit the file to change it. Set `"enabled": false` to turn an extension or its `program` off. The user can also turn a channel off in the app, and the later change counts. `modori watchers` lists the programs with their state, and `modori watchers ID on`, `off` or `run` changes one.
 - Delete the file to remove it. Conversations are kept and come back with the same id. Delete `programs/<id>/` and `posts/<channel>/` too only if the user wants the content gone.
 - Rows added on a screen are in `data/<screen>.json`. Read and edit them there.
 

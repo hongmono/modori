@@ -143,7 +143,7 @@ Future<void> _capture(WidgetTester t, _Hub hub, TargetPlatform platform, Size si
 
   debugDisableShadows = false;
   final s = await pumpApp(t, size, theme: theme, hub: hub);
-  s.assistant.value = sampleAssistant(alerts: true);
+  s.assistant.value = sampleAssistant(alerts: true, buttons: const [{'id': 'hub'}, {'id': 'usage'}]);
   await s.boards.syncSpaces();
   await s.work.syncSessions();
   await load();

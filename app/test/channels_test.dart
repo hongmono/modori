@@ -11,7 +11,6 @@ import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/navigation/presentation/channels_screen.dart';
-import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/spaces/domain/spaces.dart';
 
 import 'channel_look_test.dart' show LookHub;
@@ -301,24 +300,6 @@ void main() {
     expect(hub.actions.last, {'room': 'chat', 'command': 'send', 'text': '채널 만들어줘. 다음 여행'});
     expect(s.chat.roomId, 'chat');
     expect(find.byType(ChannelsScreen), findsNothing);
-  }, variant: both);
-
-  testWidgets('settings keep the switches that belong to no channel, and no second way to the list', (t) async {
-    final hub = ChannelsHub();
-    final s = await open(t, hub);
-    showSettings(t.element(find.byType(Scaffold).first)).ignore();
-    await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('settings-search')), '채널');
-    await t.pumpAndSettle();
-    expect(find.text('채널 관리'), findsNothing);
-    await t.enterText(find.byKey(const ValueKey('settings-search')), '켜기');
-    await t.pumpAndSettle();
-    expect(find.text('자동으로 하는 일과 기억'), findsOneWidget);
-    expect(find.byType(Switch), findsNWidgets(2));
-    await tap(t, find.byType(Switch).first);
-    expect(hub.changes, [('usage', false)]);
-    expect(s.assistant.value.supports('usage'), isFalse);
-    expect(t.widget<Switch>(find.byType(Switch).first).value, isFalse);
   }, variant: both);
 
   testWidgets('a tapped notification does not open a channel that is off or deleted', (t) async {

@@ -21,6 +21,8 @@ List<ChannelEntry> channelEntries(AppState app) {
   final channels = {for (final c in app.chat.channels) c.id: c};
   final spaces = {for (final s in app.boards.spaces) s.id: s};
   final entries = <ChannelEntry>[];
+  // A screen with a button of its own is not a channel too.
+  final buttons = {for (final b in profile.buttons) if (b.title != null) b.id};
   ChannelLink link(String owner, String id, String kind, String label) =>
       (id: id, owner: owner, kind: kind, title: spaces[id]?.title ?? channels[id]?.title ?? label);
   if (profile.unified) {
@@ -28,7 +30,7 @@ List<ChannelEntry> channelEntries(AppState app) {
       final String owner = extension['id'];
       final links = [
         for (final row in extension['surfaces'] as List? ?? const [])
-          if (row case {'id': String id, 'kind': String kind} when id != 'chat' && _kinds.contains(kind))
+          if (row case {'id': String id, 'kind': String kind} when id != 'chat' && _kinds.contains(kind) && !(kind == 'screen' && buttons.contains(id)))
             if (kind == 'tasks')
               (id: id, owner: owner, kind: kind, title: profile.tasksTitle)
             else if (id == 'alerts')
@@ -72,6 +74,10 @@ List<ChannelLink> channelLinks(AppState app) {
           if (link.kind != 'space' || spaces.contains(link.id)) link,
   ];
 }
+
+/// A new hub has only the conversation. Its own alerts, which start turned off,
+/// are not yet a reason for a channel list.
+bool hasChannels(AppState app) => channelEntries(app).any((e) => e.on != false || e.links.first.kind != 'alerts');
 
 /// Saves the order of the given extension ids. Those left out keep their places.
 Future<String?> saveChannelOrder(AppState app, List<String> order) async {

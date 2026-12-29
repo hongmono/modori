@@ -73,7 +73,7 @@ impl Store {
         }
         Ok(())
     }
-    fn work(&self, id: &str) -> Result<V> {
+    pub(super) fn work(&self, id: &str) -> Result<V> {
         self.rows("SELECT * FROM works WHERE id=?", [id])?
             .pop()
             .ok_or_else(|| wrong("no work with this id; see work_list"))
@@ -139,7 +139,7 @@ impl Store {
         self.execute_insert(&message, id, &m)?;
         self.emit(
             "engine",
-            json!({"kind":"order","channelId":id,"id":message,"text":text,"timestamp":now(),"wake":true}),
+            json!({"kind":"order","channelId":id,"messageId":message,"text":text,"timestamp":now(),"wake":true}),
         )
     }
     pub(super) fn work_send(&self, b: &V) -> Result<V> {
@@ -177,8 +177,12 @@ impl Store {
             "the work goes on in the background; you will be told when it ends"
         }}))
     }
-    pub(super) fn work_list(&self, b: &V) -> Result<V> {
+    /// The chat sees what it asked for. The foreman sees the work behind it.
+    pub(super) fn work_list(&self, b: &V, room: &str) -> Result<V> {
         fields(b, "id")?;
+        if foreman::is_task(s(&b["id"])) {
+            return self.told_task(s(&b["id"]));
+        }
         if !b["id"].is_null() {
             let row = self.work(s(&b["id"]))?;
             let mut out = self.told_work(&row)?;
@@ -189,10 +193,16 @@ impl Store {
             "SELECT * FROM works ORDER BY state<>'working',updated DESC LIMIT 20",
             [],
         )?;
-        let mut works: Vec<_> = rows
-            .iter()
-            .map(|r| self.told_work(r))
-            .collect::<Result<_>>()?;
+        let mut works = vec![];
+        if room != foreman::ROOM {
+            works = self.task_list()?;
+        }
+        for r in &rows {
+            // Work of the foreman is told as part of its task.
+            if room == foreman::ROOM || r["room"] != foreman::ROOM {
+                works.push(self.told_work(r)?);
+            }
+        }
         // Work that something else on this computer does and shows in the app.
         works.extend(
             self.read_sessions()
@@ -203,7 +213,7 @@ impl Store {
         );
         Ok(json!({"works":works,"ais":workers()}))
     }
-    fn told_work(&self, r: &V) -> Result<V> {
+    pub(super) fn told_work(&self, r: &V) -> Result<V> {
         let mut out = json!({"id":r["id"],"title":r["title"],"state":r["state"],"ai":r["program"],"folder":r["folder"],"started":r["begun"],"updated":r["updated"]});
         if r["state"] == "working" {
             out["doing"] = self.doing(s(&r["id"]))?;
@@ -275,20 +285,25 @@ impl Store {
         }
         let shown: String = text.chars().take(100_000).collect();
         self.command(true, id, "send", &json!({"text":shown}), vec![])?;
-        let home = s(&row["room"]);
+        let mut home = s(&row["room"]);
         let open = self.scalar(
             "SELECT count(*) FROM rooms WHERE id=? AND id NOT IN (SELECT id FROM hidden_rooms)",
             [home],
         )? != 0;
+        let mine = home == foreman::ROOM && foreman::on(&self.c);
+        if !open && !mine {
+            home = room::MAIN;
+        }
         let mut report: String = text.chars().take(REPORT).collect();
         if report.len() < text.len() {
             report += "\n(shortened)";
         }
-        self.emit(
-            "engine",
-            json!({"kind":"work","workId":id,"title":row["title"],"state":state,"text":report,"askedIn":row["message"],
-                "channelId":if open {home} else {"chat"},"timestamp":now(),"wake":true}),
-        )?;
+        let mut event = json!({"kind":"work","workId":id,"title":row["title"],"state":state,"text":report,"askedIn":row["message"],
+            "channelId":home,"timestamp":now(),"wake":true});
+        if mine && let Some(task) = self.task_of(id)? {
+            event["task"] = json!(task);
+        }
+        self.emit("engine", event)?;
         self.change("sessions", "session.changed")
     }
 }
@@ -304,6 +319,14 @@ pub async fn report(h: &Hub, id: &str, state: &'static str, text: String) {
     }
     h.notify();
 }
+/// A question with its choices, as text for the assistant.
+pub fn asking(action: &V) -> String {
+    let mut text = s(&action["question"]).to_owned();
+    for option in items(&action["options"]) {
+        text += &format!("\n- {}", s(option));
+    }
+    text
+}
 /// What the AI answered. A question is one for the user.
 pub async fn answered(h: &Hub, id: &str, answer: engine::Answer, failed: bool) {
     let action = engine::action(&answer.text);
@@ -311,10 +334,7 @@ pub async fn answered(h: &Hub, id: &str, answer: engine::Answer, failed: bool) {
     let mut state = if failed { "stopped" } else { "done" };
     if action["action"] == "ask" {
         state = "needs_input";
-        text = s(&action["question"]).to_owned();
-        for option in items(&action["options"]) {
-            text += &format!("\n- {}", s(option));
-        }
+        text = asking(&action);
     }
     if !answer.blocked.is_empty() {
         text += &format!("\n\nNot permitted: {}", answer.blocked.join(", "));

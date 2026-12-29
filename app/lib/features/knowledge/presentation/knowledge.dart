@@ -14,7 +14,6 @@ import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart' show Json;
-import 'package:modori/features/library/presentation/library.dart';
 
 import 'known_dialog.dart';
 
@@ -91,11 +90,6 @@ class _IndexState extends State<_Index> {
     super.dispose();
   }
 
-  void _openLibrary(BuildContext context) {
-    final page = LibraryScreen(api: _shelf.app.repository as LibraryApi, memories: true);
-    isMac ? macSheet(context, (_) => page, width: 620) : _open(context, page);
-  }
-
   void _search(String text) {
     _wait?.cancel();
     _wait = Timer(const Duration(milliseconds: 260), () {
@@ -112,10 +106,6 @@ class _IndexState extends State<_Index> {
   @override
   Widget build(BuildContext context) => _Page(
     title: knowledgeTitle,
-    actions: [
-      if (context.assistant.library && _shelf.app.repository is LibraryApi)
-        IconButton(tooltip: '예전 기록', onPressed: () => _openLibrary(context), icon: const Icon(Symbols.auto_stories)),
-    ],
     shelf: _shelf,
     children: (context, all) {
       final t = Theme.of(context).textTheme, p = context.palette;

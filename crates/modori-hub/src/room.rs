@@ -6,6 +6,7 @@
 //! main chat stays running: it starts with the hub and again when it ends.
 use super::acp::{self, Ask, Step};
 use super::capsule::{self, Capsule};
+use super::care::{self, Trouble};
 use super::engine::{self, Answer, Handover, Ledger};
 use super::*;
 use std::collections::VecDeque;
@@ -33,6 +34,8 @@ const AGAIN: Duration = Duration::from_secs(300);
 /// Opening a conversation without a message takes no longer than this.
 const OPENING: Duration = Duration::from_secs(120);
 pub const PERMISSION: &str = "modori-permission-";
+/// In place of a reply that holds nothing with a source.
+const UNSURE: &str = "그건 지금 확인할 수 없어요.";
 const YES: &str = "허락";
 /// How long a cancelled turn may take to end before its process is ended, at
 /// most. A short stall time in the settings shortens it too.
@@ -100,6 +103,11 @@ struct Work {
     cancelled: Option<Instant>,
     /// Turns that have ended. Each answers its own message, in order.
     answered: usize,
+    /// When the app was last shown what is being written.
+    drawn: Option<Instant>,
+    /// Said before the assistant handed something over. It is the reply when
+    /// nothing comes after it.
+    before: Option<String>,
 }
 impl Work {
     fn new(
@@ -121,6 +129,8 @@ impl Work {
             capsule,
             cancelled: None,
             answered: 0,
+            drawn: None,
+            before: None,
         }
     }
 }
@@ -144,6 +154,9 @@ struct Room {
     /// When the kept assistant may be started again, and the wait after that.
     next: Instant,
     wait: Duration,
+    /// When the foreman may be asked for the chat's brief again.
+    brief: Instant,
+    care: tokio::sync::watch::Receiver<std::collections::BTreeMap<String, Trouble>>,
 }
 /// The work whose permission the owner answered. The question was asked in the
 /// channel that the work belongs to.
@@ -160,6 +173,7 @@ pub fn start(
     let (send, mut queue) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut r = Room {
+            care: h.care.reader(),
             h,
             name,
             ledger,
@@ -171,8 +185,9 @@ pub fn start(
             told: false,
             next: Instant::now(),
             wait: WATCH,
+            brief: Instant::now(),
         };
-        let main = r.name == MAIN;
+        let main = r.name == MAIN || r.foreman();
         let mut watch = tokio::time::interval(WATCH);
         watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         const TICK: Duration = Duration::from_secs(1);
@@ -180,6 +195,7 @@ pub fn start(
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if r.work.is_none()
+                && r.trouble().is_none()
                 && let Some(event) = first(&mut r.later)
             {
                 r.event(event).await;
@@ -195,6 +211,8 @@ pub fn start(
                     Some(line) => r.line(&line).await,
                     None => r.ended().await,
                 },
+                // What waited for the end of a trouble may go on.
+                Ok(()) = r.care.changed(), if !r.later.is_empty() => (),
                 _ = tick.tick(), if live => r.tick(TICK).await,
                 _ = watch.tick(), if main && r.work.is_none() => r.keep().await,
             }
@@ -207,7 +225,7 @@ pub fn start(
 fn first(later: &mut VecDeque<V>) -> Option<V> {
     let owner = later
         .iter()
-        .position(|e| engine::acknowledged(e) || e["kind"] == "edit")
+        .position(|e| engine::acknowledged(e) || matches!(s(&e["kind"]), "edit" | "task"))
         .unwrap_or(0);
     later.remove(owner)
 }
@@ -221,15 +239,82 @@ fn minutes(c: &Config, key: &str, default: f64) -> Duration {
     let value = c.settings[key].as_f64().unwrap_or(default).clamp(0., 1440.);
     Duration::from_secs_f64(value * 60.)
 }
-/// Whether this process stays while nobody writes: the assistant of the main
-/// chat, unless the settings say how long an AI may be idle.
+/// Whether this process stays while nobody writes: the foreman, and the assistant
+/// of the main chat, unless the settings say how long an AI may be idle.
 fn stays(c: &Config, room: &str, program: &str) -> bool {
+    if room == foreman::ROOM {
+        return c.settings["idleMinutes"].is_null();
+    }
     room == MAIN
         && c.settings["idleMinutes"].is_null()
         && c.engine().as_deref() == Some(program)
         && (assistant::plays(c, program, room) || cfg!(test) && c.settings["keep"] == true)
 }
 impl Room {
+    fn foreman(&self) -> bool {
+        self.name == foreman::ROOM
+    }
+    /// The AI of this channel, or the one the owner chose.
+    fn adapter(&self) -> Result<Option<Box<dyn engine::Adapter>>> {
+        match self.h.c.bot(&self.name) {
+            Some(bot) => engine::named(&self.h.c, &bot.program),
+            None => engine::adapter(&self.h.c),
+        }
+    }
+    /// Whether the hub looks after the AI of this channel, see `care.rs`.
+    fn cared(&self) -> bool {
+        (self.name == MAIN || self.foreman()) && care::on(&self.h.c)
+    }
+    /// Why nothing can be done here now.
+    fn trouble(&self) -> Option<Trouble> {
+        if !self.cared() {
+            return None;
+        }
+        let adapter = self.adapter().ok().flatten()?;
+        self.h.care.trouble(adapter.program())
+    }
+    /// Keeps a request until the trouble is over.
+    fn hold(&mut self, event: V) {
+        if engine::acknowledged(&event) && !flag(&event["tried"]) {
+            self.h.care.waiting();
+        }
+        self.later.push_back(event);
+    }
+    /// The AI could not do what it was asked, and it is not the fault of the
+    /// request. It is done when the trouble is over.
+    async fn set_aside(&mut self, trouble: Trouble) {
+        let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
+            return;
+        };
+        let program = live.program.clone();
+        let mut events = std::mem::take(&mut work.events);
+        // What is only tried again is nothing new to the user.
+        let asked = events
+            .iter()
+            .any(|e| engine::acknowledged(e) && !flag(&e["tried"]));
+        for event in &mut events {
+            event["tried"] = json!(true);
+            if self.name == foreman::ROOM {
+                event["interrupted"] = json!(true);
+            }
+        }
+        // It reads its login only when it starts.
+        self.close(true).await;
+        self.finish().await;
+        if self.foreman() {
+            // Part of it may be done, which a restart must not forget.
+            for event in events.into_iter().rev() {
+                self.later.push_front(event);
+            }
+        } else {
+            self.put_back(events);
+        }
+        self.h.care.failed(&program, trouble, asked);
+    }
+    /// Its conversation begins anew each day. What matters is in the memory.
+    fn daily(&self, program: &str) -> bool {
+        self.foreman() || assistant::plays(&self.h.c, program, &self.name)
+    }
     fn kept(&self) -> bool {
         self.live
             .as_ref()
@@ -238,14 +323,22 @@ impl Room {
     /// Starts the assistant of the main chat before anyone writes, and again
     /// when it has ended, was exchanged or a new day begins.
     async fn keep(&mut self) {
+        if self.foreman()
+            && Instant::now() >= self.brief
+            && self.trouble().is_none()
+            && recall::due(&self.h.c)
+        {
+            // When it fails it is asked for again later.
+            self.brief = Instant::now() + Duration::from_secs(1800);
+            let _ = self.h.run(|st| st.ask_brief()).await;
+            self.h.notify();
+        }
         if let Some(live) = &self.live {
             let c = &self.h.c;
-            let other = c.engine().as_deref() != Some(live.program.as_str());
+            let other = !self.foreman() && c.engine().as_deref() != Some(live.program.as_str());
             let file = engine::session_file(c, &live.program, &self.name);
             let old = live.choice != models::chosen_in(c, &live.program, &self.name)
-                || !live.fresh
-                    && assistant::plays(c, &live.program, &self.name)
-                    && assistant::yesterday(&file);
+                || !live.fresh && self.daily(&live.program) && assistant::yesterday(&file);
             let stuck = !live.wire.opened() && live.since.elapsed() >= OPENING;
             if other || self.kept() && (old || stuck) {
                 self.close(stuck).await;
@@ -256,10 +349,10 @@ impl Room {
                 return;
             }
         }
-        if Instant::now() < self.next {
+        if Instant::now() < self.next || self.trouble().is_some() {
             return;
         }
-        let Some(adapter) = engine::adapter(&self.h.c).ok().flatten() else {
+        let Some(adapter) = self.adapter().ok().flatten() else {
             return;
         };
         if !stays(&self.h.c, &self.name, adapter.program()) {
@@ -281,7 +374,9 @@ impl Room {
     async fn wake(&mut self, adapter: &dyn engine::Adapter, session: Option<String>) -> Result<()> {
         let program = adapter.program();
         // A new process of the assistant gets its prompt and tools anew.
-        let role = if assistant::plays(&self.h.c, program, &self.name) {
+        let role = if self.foreman() {
+            Some(foreman::role(&self.h).await?)
+        } else if assistant::plays(&self.h.c, program, &self.name) {
             Some(assistant::role(&self.h, program, &self.name).await?)
         } else {
             None
@@ -300,6 +395,11 @@ impl Room {
     }
     /// Says that a request was not done. For work this is its end.
     async fn say(&self, text: String) -> Result<()> {
+        if self.foreman() {
+            let event = self.work.as_ref().and_then(|w| w.events.last());
+            foreman::report(&self.h, event.unwrap_or(&V::Null), "stopped", text).await;
+            return Ok(());
+        }
         if self.home().is_some() {
             works::report(&self.h, &self.name, "stopped", text).await;
             return Ok(());
@@ -317,10 +417,35 @@ impl Room {
             self.ledger.finish(n(&event["seq"]));
         }
     }
+    /// The owner wants this task stopped. The foreman stays for the others.
+    async fn drop_task(&mut self, task: &V) {
+        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later)
+            .into_iter()
+            .partition(|e| e["task"] == *task);
+        self.later = stay.into();
+        for event in gone {
+            self.ledger.finish(n(&event["seq"]));
+        }
+        let Some(work) = &mut self.work else { return };
+        if work.events.iter().any(|e| e["task"] == *task) {
+            work.replied = true;
+            let Some(live) = &mut self.live else { return };
+            if live.wire.take_back() {
+                return self.finish().await;
+            }
+            work.cancelled = Some(Instant::now());
+            let lines = live.wire.cancel();
+            self.write(lines).await;
+        }
+    }
     async fn event(&mut self, event: V) {
         let seq = n(&event["seq"]);
         if event["kind"] == "halt" {
-            self.halt().await;
+            if self.foreman() {
+                self.drop_task(&event["task"]).await;
+            } else {
+                self.halt().await;
+            }
             return self.ledger.finish(seq);
         }
         // Every prompt carries the current profile, so its change needs no turn.
@@ -336,9 +461,12 @@ impl Room {
         }
         self.request(event).await
     }
-    async fn request(&mut self, event: V) {
+    async fn request(&mut self, mut event: V) {
         let seq = n(&event["seq"]);
-        if self.ledger.cut(seq) {
+        if self.ledger.cut(seq) && self.foreman() {
+            // It can find out by itself how far this got.
+            event["interrupted"] = json!(true);
+        } else if self.ledger.cut(seq) {
             if std::mem::replace(&mut self.told, true) {
                 return self.ledger.finish(seq);
             }
@@ -355,7 +483,24 @@ impl Room {
                 return self.ledger.finish(seq);
             }
         }
+        // It may have been asked for more than once while other work went on.
+        if event["kind"] == "brief" && !recall::due(&self.h.c) {
+            return self.ledger.finish(seq);
+        }
+        if self.foreman()
+            && let Some(id) = event["task"].as_str().map(str::to_owned)
+            && !matches!(self.h.run(move |st| st.task_wanted(&id)).await, Ok(true))
+        {
+            return self.ledger.finish(seq);
+        }
         if self.work.is_none() {
+            // A limit may have gone, so what the owner writes is tried once.
+            let once = engine::acknowledged(&event) && !flag(&event["tried"]);
+            match self.trouble() {
+                Some(Trouble::Full(_)) if once => (),
+                Some(_) => return self.hold(event),
+                None => (),
+            }
             return self.begin(event).await;
         }
         // What the user says now belongs to the work. A schedule is its own task,
@@ -365,7 +510,7 @@ impl Room {
             .as_ref()
             .is_some_and(|w| w.events.iter().any(|e| flag(&e["reply"])));
         let own = !engine::acknowledged(&event) && !matches!(s(&event["kind"]), "edit" | "order");
-        if own || talk || self.live.is_none() {
+        if own || talk || self.foreman() || self.live.is_none() {
             return self.later.push_back(event);
         }
         self.tell(event).await
@@ -390,8 +535,9 @@ impl Room {
             }
             work.capsule.joined(&event);
             self.h.turns.add(&self.name, &event);
-            work.events.push(event);
+            work.events.push(event.clone());
         }
+        self.said(&event).await;
         if let Some(live) = &mut self.live {
             let lines = live.wire.say(text);
             self.write(lines).await;
@@ -418,12 +564,7 @@ impl Room {
             };
             // The owner may have chosen another engine since the last request.
             let bot = self.h.c.bot(&self.name);
-            let adapter = match &bot {
-                Some(bot) => engine::named(&self.h.c, &bot.program),
-                None => engine::adapter(&self.h.c),
-            }
-            .ok()
-            .flatten();
+            let adapter = self.adapter().ok().flatten();
             // Switched to the assistant outside the hub, which reads it itself.
             if bot.is_none() && adapter.is_none() && engine::external(&self.h.c) {
                 return self.ledger.finish(n(&event["seq"]));
@@ -441,7 +582,7 @@ impl Room {
                 Err(_) => (),
             }
             // Work does not wait for an AI that may never come.
-            if self.home().is_some() {
+            if works::is(&self.name) {
                 let name = adapter.as_ref().map_or("AI", |a| a.name());
                 let text = format!(
                     "{name}을(를) 실행하지 못했어요. 이 컴퓨터에 깔려 있는지 확인해 주세요."
@@ -464,7 +605,7 @@ impl Room {
                 let text = format!(
                     "{name}을(를) 실행하지 못했어요. 허브를 설치한 컴퓨터에 깔려 있는지 확인해 주세요.{node} 실행할 수 있게 되면 이 요청을 이어서 처리해요."
                 );
-                let _ = engine::post(&self.h, &self.name, text).await;
+                let _ = engine::post(&self.h, &self.face(), text).await;
             }
             eprintln!("engine delivery {} pending", n(&event["seq"]));
             sleep(Duration::from_secs(delay)).await;
@@ -481,7 +622,7 @@ impl Room {
         if self.live.as_ref().is_some_and(|l| {
             l.program != program
                 || l.choice != models::chosen_in(&self.h.c, program, &self.name)
-                || role
+                || self.daily(program)
                     && !l.fresh
                     && assistant::yesterday(&engine::session_file(&self.h.c, program, &self.name))
         }) {
@@ -490,11 +631,13 @@ impl Room {
         // The assistant's own prompt says what it knows. After a change in the
         // app the conversation goes on in a new process, which reads it again.
         let mut news = String::new();
-        if role && let Some(live) = &self.live {
-            if live.changes != self.h.turns.changes() {
+        if (role || self.foreman())
+            && let Some(live) = &self.live
+        {
+            if role && live.changes != self.h.turns.changes() {
                 news += assistant::EDITED;
             }
-            if live.kit != assistant::kit(&self.h).await? {
+            if live.kit != assistant::kit(&self.h, &self.name).await? {
                 news += assistant::CHANGED;
             }
         }
@@ -514,8 +657,16 @@ impl Room {
         self.ask_engine(adapter, event, &handover, session, &news)
             .await?;
         engine::received(&self.h, event).await;
-        let mut capsule = Capsule::new(&self.h, &self.name, Some(event));
+        let mut capsule = match self.foreman() {
+            true => Capsule::foreman(&self.h, event),
+            false => Capsule::new(&self.h, &self.name, Some(event)),
+        };
         capsule.show(capsule::THINKING).await;
+        if assistant::checked(&self.h.c, &self.name)
+            && (engine::acknowledged(event) || event["kind"] == "work")
+        {
+            self.h.writing.show(&self.name, "");
+        }
         self.work = Some(Work::new(
             turn,
             vec![event.clone()],
@@ -556,6 +707,7 @@ impl Room {
         let prompt = engine::prompt(&self.h, program, true, &before, event).await?;
         self.ledger.begin(n(&event["seq"]))?;
         self.h.turns.add(&self.name, event);
+        self.said(event).await;
         let mut lines = vec![];
         if let Some(live) = &mut self.live {
             live.fresh = false;
@@ -581,7 +733,13 @@ impl Room {
         let choice = models::chosen_in(&self.h.c, program, &self.name);
         let files = self.h.c.dir.join("attachments");
         // In an empty folder no project's files are around.
-        let (command, folder) = if let Some(role) = &role {
+        let (command, folder) = if self.foreman()
+            && let Some(role) = &role
+        {
+            let command = foreman::command(&self.h.c, agent, &files, role)?;
+            let folder = command.as_std().get_current_dir().map(Path::to_path_buf);
+            (command, folder.unwrap_or_default())
+        } else if let Some(role) = &role {
             let folder = assistant::folder(&self.h.c).join("work");
             let mut command = agent.assistant(&self.h.c, &files, role, &choice)?;
             command.current_dir(&folder);
@@ -597,8 +755,16 @@ impl Room {
             command.current_dir(&folder);
             (command, folder)
         };
+        // The foreman works with all of its own tools, so no role limits it.
+        let role = role.filter(|_| !self.foreman());
         let mut wire = acp::Client::new(agent, folder, files, choice.clone(), role);
+        let place =
+            engine::session_dir(&self.h.c).join(format!("{}.process", engine::safe(&self.name)));
+        end_left(&place);
         let mut child = engine::spawn(&self.h, &self.face(), command)?;
+        if let Some(pid) = child.id() {
+            let _ = atomic(&place, json!([pid, born(pid)]).to_string().as_bytes());
+        }
         let (Some(input), Some(out), Some(err)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -687,18 +853,38 @@ impl Room {
                 Step::Ask(ask) => self.permission(ask).await,
                 Step::Withdrawn(id) => self.withdraw(&id, "더 이상 필요하지 않아요").await,
                 Step::Doing(text) => {
+                    if text != capsule::WRITING {
+                        self.spoken();
+                    }
                     if let Some(work) = &mut self.work {
                         work.capsule.show(text).await;
                     }
                 }
+                Step::Writing(text) => self.writing(&text).await,
+                Step::Found(text) => self.h.turns.opened(&self.name, &text),
                 // Without a message it only failed to open the conversation.
                 Step::Reply(Err(e)) if self.work.is_none() => {
                     if let Some(live) = &self.live {
                         eprintln!("{} did not open a conversation: {e}", live.program);
+                        if let Some(trouble) = care::trouble(&e.to_string())
+                            && self.cared()
+                        {
+                            self.h.care.failed(&live.program, trouble, false);
+                        }
                     }
                     return self.close(true).await;
                 }
-                Step::Reply(answer) => self.reply(answer).await,
+                Step::Reply(answer) => {
+                    let trouble = answer
+                        .as_ref()
+                        .err()
+                        .and_then(|e| care::trouble(&e.to_string()))
+                        .filter(|_| self.cared() && !self.replied());
+                    match trouble {
+                        Some(trouble) => return self.set_aside(trouble).await,
+                        None => self.reply(answer).await,
+                    }
+                }
                 Step::Lost => {
                     let program = self.live.as_ref().map(|l| l.program.clone());
                     return self.lost(&program.unwrap_or_default()).await;
@@ -708,6 +894,127 @@ impl Room {
         if self.live.as_ref().is_some_and(|l| !l.wire.busy()) {
             self.finish().await;
         }
+    }
+    /// What was said lately and the event itself are sources of the reply.
+    async fn said(&self, event: &V) {
+        if !assistant::checked(&self.h.c, &self.name) {
+            return;
+        }
+        let room = self.name.clone();
+        let rows = self
+            .h
+            .run(move |st| {
+                st.rows(
+                    "SELECT json_extract(data,'$.text') text FROM messages WHERE room=? ORDER BY seq DESC LIMIT 30",
+                    [room],
+                )
+            })
+            .await
+            .unwrap_or_default();
+        let mut said: String = rows
+            .iter()
+            .map(|r| format!("{}\n", s(&r["text"])))
+            .collect();
+        // The digits of an ID or of the time it was sent say nothing about the world.
+        let mut told = event.clone();
+        if let Some(fields) = told.as_object_mut() {
+            fields.retain(|key, _| {
+                !matches!(key.as_str(), "id" | "seq" | "key" | "timestamp" | "askedIn")
+                    && !key.ends_with("Id")
+            });
+        }
+        said += &told.to_string();
+        self.h.turns.said(&self.name, said);
+    }
+    /// How the reply to this event is checked. Nothing where it is not.
+    fn mode(&self, event: &V) -> Option<guess::Mode> {
+        assistant::checked(&self.h.c, &self.name).then(|| match s(&event["kind"]) {
+            "work" | "program" | "schedule" | "action" => guess::Mode::Report,
+            _ => guess::Mode::Answer,
+        })
+    }
+    /// Shows the reply in the app while it is written.
+    async fn writing(&mut self, raw: &str) {
+        // Often enough to look like writing, and seldom enough to cost nothing.
+        const EACH: Duration = Duration::from_millis(50);
+        if self.home().is_some() || self.foreman() {
+            return;
+        }
+        let Some(work) = &mut self.work else { return };
+        if raw.trim_start().starts_with("look") {
+            work.before = Some(raw.into());
+        }
+        let event = work.events.get(work.answered).or(work.events.last());
+        let event = event.cloned().unwrap_or_default();
+        let quiet = work.drawn.is_some_and(|at| at.elapsed() < EACH);
+        // An answer to the other side of a conversation is not for the owner. A
+        // JSON object becomes a question or a file only when it is whole.
+        if quiet || flag(&event["reply"]) || raw.trim_start().starts_with(['{', '`']) {
+            return;
+        }
+        let text = match self.mode(&event) {
+            Some(mode) => {
+                let sources = self.h.turns.known(&self.name);
+                guess::judge(raw, false, &sources, mode).text
+            }
+            None => raw.trim().to_owned(),
+        };
+        if let Some(work) = &mut self.work {
+            work.drawn = Some(Instant::now());
+        }
+        if !text.is_empty() {
+            self.h.writing.show(&self.name, &text);
+        }
+    }
+    /// What was said before a tool is whole now, so the app shows all of it.
+    fn spoken(&self) {
+        let Some(before) = self.work.as_ref().and_then(|w| w.before.as_ref()) else {
+            return;
+        };
+        if assistant::checked(&self.h.c, &self.name) {
+            let sources = self.h.turns.known(&self.name);
+            let text = guess::judge(before, true, &sources, guess::Mode::Answer).text;
+            self.h.writing.show(&self.name, &text);
+        }
+    }
+    /// The reply with only what the chat can know, see `guess.rs`.
+    async fn certain(&mut self, event: &V, mut answer: Answer) -> Answer {
+        // What was started for this message is not for the next one.
+        let handed = self.h.turns.handed(&self.name);
+        let Some(mode) = self.mode(event) else {
+            return answer;
+        };
+        let action = engine::action(&answer.text);
+        let before = self.work.as_mut().and_then(|w| w.before.take());
+        match before.filter(|_| action["action"] == "none" && mode == guess::Mode::Answer) {
+            Some(before) => answer.text = before,
+            None if action.is_object() => return answer,
+            None => (),
+        }
+        let sources = self.h.turns.known(&self.name);
+        let judged = guess::judge(&answer.text, true, &sources, mode);
+        if judged.failed {
+            eprintln!("held back a sentence without a source");
+        }
+        if mode == guess::Mode::Report {
+            answer.text = match judged.failed {
+                // The report says it right, in the user's language.
+                true if matches!(s(&event["kind"]), "work" | "action") => s(&event["text"]).into(),
+                // The text of the others tells the AI what to do. Nobody else may see it.
+                true if judged.text.is_empty() => UNSURE.into(),
+                _ => judged.text,
+            };
+            return answer;
+        }
+        answer.text = judged.text;
+        if judged.look && !handed {
+            let (event, room) = (event.clone(), self.name.clone());
+            let started = self.h.run(move |st| st.look_up(&event, &room)).await;
+            if started.is_err() {
+                eprintln!("cannot start looking something up");
+            }
+        }
+        answer
     }
     async fn reply(&mut self, answer: Result<Answer>) {
         let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
@@ -722,7 +1029,7 @@ impl Room {
         {
             return;
         }
-        let (answer, failed) = engine::explain(&live.name, answer);
+        let (mut answer, failed) = engine::explain(&live.name, answer);
         if !failed {
             let session = answer.session.clone().or(live.session.clone());
             engine::remember(
@@ -732,6 +1039,7 @@ impl Room {
                 session,
                 work.handover.as_ref(),
             );
+            self.h.care.well(&live.program);
         }
         work.replied = true;
         let own = json!({"channelId":self.name});
@@ -741,15 +1049,26 @@ impl Room {
             .or(work.events.last())
             .cloned()
             .unwrap_or(own);
-        if works::is(&self.name) {
+        if !failed {
+            answer = self.certain(&event, answer).await;
+        }
+        let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
+            return;
+        };
+        if self.name == foreman::ROOM {
+            foreman::answered(&self.h, &event, answer, failed).await;
+        } else if works::is(&self.name) {
             // An answer to an earlier message, while a later one is still to come.
             if !live.wire.busy() || failed {
                 works::answered(&self.h, &self.name, answer, failed).await;
             }
+        } else if failed && self.name == MAIN && care::on(&self.h.c) && engine::acknowledged(&event)
+        {
+            care::failed(&self.h, &event, answer.text).await;
         } else {
             engine::deliver(&self.h, &live.name, &event, answer, &mut work.files).await;
         }
-        work.capsule.replied();
+        work.capsule.replied().await;
         // A message that came during the work still has its own turn to go.
         if live.wire.busy() {
             work.capsule.show(capsule::THINKING).await;
@@ -760,6 +1079,7 @@ impl Room {
             self.withdraw(&id, "더 이상 필요하지 않아요").await;
         }
         self.h.turns.end(&self.name);
+        self.h.writing.over(&self.name, None);
         let Some(mut work) = self.work.take() else {
             return;
         };
@@ -876,13 +1196,18 @@ impl Room {
         let room = self.face();
         let (key, text) = if self.home().is_some() {
             let id = self.name.clone();
-            let title = self
-                .h
-                .run(move |st| {
-                    Ok(s(&st.one("SELECT title FROM works WHERE id=?", [id])?["title"]).to_owned())
-                })
-                .await
-                .unwrap_or_default();
+            let event = self.work.as_ref().and_then(|w| w.events.last());
+            let title = match event.filter(|_| self.foreman()) {
+                Some(event) => s(&event["title"]).to_owned(),
+                None => self
+                    .h
+                    .run(move |st| {
+                        let row = st.one("SELECT title FROM works WHERE id=?", [id])?;
+                        Ok(s(&row["title"]).to_owned())
+                    })
+                    .await
+                    .unwrap_or_default(),
+            };
             (
                 format!("{PERMISSION}{}.{}", self.name, uid()),
                 format!("맡긴 일 **{title}**\n{}", ask.text),
@@ -901,7 +1226,7 @@ impl Room {
         match (posted, &mut self.work) {
             (Ok(v), Some(work)) => {
                 // The question took the capsule away, like a reply does.
-                work.capsule.replied();
+                work.capsule.replied().await;
                 work.asks.push(Waiting {
                     ask: ask.id,
                     message: s(&v["id"]).into(),
@@ -1033,7 +1358,13 @@ impl Room {
             );
             // The notice is the reply. What it wrote so far still comes.
             work.replied = true;
-            let _ = self.say(text).await;
+            let event = work.events.last().filter(|e| engine::acknowledged(e));
+            match event.cloned() {
+                Some(event) if self.name == MAIN && care::on(&self.h.c) => {
+                    care::failed(&self.h, &event, text).await;
+                }
+                _ => drop(self.say(text).await),
+            }
             let lines = self
                 .live
                 .as_mut()
@@ -1041,7 +1372,7 @@ impl Room {
                 .unwrap_or_default();
             return self.write(lines).await;
         }
-        let limit = if works::is(&self.name) {
+        let limit = if works::is(&self.name) || self.name == foreman::ROOM {
             minutes(&self.h.c, "workMinutes", 240.).as_secs() / 60
         } else {
             engine::minutes(&self.h.c)
@@ -1084,8 +1415,65 @@ impl Room {
     }
 }
 
+/// When a process started, which tells it from a later one with its number.
+fn born(pid: u32) -> Option<u64> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut system = System::new().ok()?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).map(|p| p.start_time())
+}
+/// Ends the CLI that a hub which was killed left behind for this channel. It
+/// would go on with work nobody hears of, and omo opens no conversation that
+/// another process has open.
+fn end_left(place: &Path) {
+    let Ok(v) = read_json(place) else { return };
+    let _ = fs::remove_file(place);
+    let (Some(pid), Some(then)) = (v[0].as_u64(), v[1].as_u64()) else {
+        return;
+    };
+    // Often the adapter has gone and only the CLI goes on. As long as somebody of
+    // the group lives, its number is given to no other process.
+    if pid < 2 || born(pid as u32).is_some_and(|now| now != then) {
+        return;
+    }
+    for (signal, wait) in [(libc::SIGTERM, 30), (libc::SIGKILL, 10)] {
+        unsafe {
+            libc::kill(-(pid as i32), signal);
+        }
+        for _ in 0..wait {
+            if unsafe { libc::kill(-(pid as i32), 0) } != 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_process_left_by_another_hub_is_ended_and_no_other() {
+        use std::os::unix::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let place = tmp.path().join("chat.process");
+        let run = || {
+            let mut c = std::process::Command::new("/bin/sleep");
+            c.arg("60").process_group(0).spawn().unwrap()
+        };
+        let mut other = run();
+        fs::write(&place, json!([other.id(), 1]).to_string()).unwrap();
+        end_left(&place);
+        assert!(other.try_wait().unwrap().is_none());
+        fs::write(&place, json!([other.id(), born(other.id())]).to_string()).unwrap();
+        let reap = std::thread::spawn(move || other.wait().unwrap());
+        end_left(&place);
+        assert!(!reap.join().unwrap().success());
+    }
     use super::*;
     #[test]
     fn the_owner_goes_before_programs_and_schedules() {

@@ -121,8 +121,6 @@ abstract class Hub implements RustOpaqueInterface {
     required Map<String, String> params,
   });
 
-  Future<String> library_({required String query, required bool document});
-
   Future<void> markRead({required String room, required int seq});
 
   Future<String> messages({required String room, int? before, String? version});
@@ -161,8 +159,6 @@ abstract class Hub implements RustOpaqueInterface {
   Future<void> updateChannel({required String id, required String body});
 
   Future<void> updateProfile({required String body});
-
-  Future<void> updateWatcher({required String id, bool? enabled});
 
   Future<String> uploadAvatar({required Upload file});
 
@@ -247,14 +243,12 @@ enum Resource {
   health,
   profile,
   capabilities,
-  watchers,
   dashboard,
   requests,
   directory,
   tasks,
   sessions,
   spaces,
-  schedules,
   usage,
   latest,
   today,

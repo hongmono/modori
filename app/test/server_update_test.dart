@@ -37,8 +37,7 @@ void main() {
     final app = await pumpApp(tester, const Size(360, 800), hub: HandKeptHub());
     expect(find.byType(ServerUpdateTile), findsNothing);
     await openSettings(tester);
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '허브 버전');
-    await tester.pumpAndSettle();
+    await showRow(tester, find.byType(ServerUpdateTile));
     final tile = find.byType(ServerUpdateTile);
     expect(find.descendant(of: tile, matching: find.text('허브 1.0.0')), findsOneWidget);
     expect(find.descendant(of: tile, matching: find.text('이 허브는 앱에서 업데이트할 수 없어요')), findsOneWidget);

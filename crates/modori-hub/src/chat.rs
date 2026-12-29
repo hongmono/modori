@@ -87,6 +87,11 @@ impl Store {
             } else if r["status"].is_null() {
                 r["status"] = json!("메시지 확인 중")
             }
+            // That the chat itself is at it is seen from its reply, see `writing.rs`.
+            if assistant::checked(&self.c, s(&r["id"])) {
+                r["status"] = self.foreman_does(s(&r["id"]))?;
+                r["typing"] = json!(!r["status"].is_null());
+            }
         }
         Ok(rooms)
     }

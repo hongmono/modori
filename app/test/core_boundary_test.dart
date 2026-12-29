@@ -60,7 +60,6 @@ void main() {
       ],
     );
     expect(a.tasks, isTrue);
-    expect(a.library, isFalse);
     expect(a.hasChannel('project'), isTrue);
     expect(a.hasChannel('unregistered'), isFalse);
     expect(a.spaces, {'notes'});

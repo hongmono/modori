@@ -12,6 +12,9 @@ use tokio_tungstenite::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// Before the JSON of a reply that is being written. An empty object ends them all.
+const WRITING: &str = "writing ";
+
 pub(crate) struct Receiver {
     pub cancel: CancellationToken,
     pub ack: mpsc::Sender<bool>,
@@ -87,10 +90,14 @@ async fn sse(
                 *delay = 1;
                 if event == "ready" {
                     *cursor = data.parse().ok();
+                    // What was being written when the connection was lost is told anew.
+                    tx.send(format!("{WRITING}{{}}")).await?;
                     tx.send("spaces".into()).await?;
                     if h.mac {
                         tx.send("chat".into()).await?;
                     }
+                } else if event == "chat.writing" {
+                    tx.send(format!("{WRITING}{data}")).await?;
                 } else if !matches!((*cursor,id),(Some(old),Some(n)) if n<=old) {
                     if id.is_some() {
                         *cursor = id;

@@ -34,7 +34,7 @@ const devices = {
   '펼친폴드': (Size(880, 920), TargetPlatform.android),
   '맥': (Size(1280, 800), TargetPlatform.macOS),
 };
-const screens = ['대화', '사이드바', '설정', '레시피목록', '레시피상세', '작업', '대화상자', '대화-130', '설정-130', '표와파일', '읽는중', '길게누름', '영상', '알림', '채널목록', '사이드바-알림꺼짐', '채널목록-내림', '채널메뉴', '삭제확인', '순서바꾸기', '삭제한채널', '설정-기능', '채널목록-130'];
+const screens = ['대화', '사이드바', '설정', '레시피목록', '레시피상세', '작업', '대화상자', '대화-130', '설정-130', '표와파일', '읽는중', '길게누름', '영상', '알림', '채널목록', '사이드바-알림꺼짐', '채널목록-내림', '채널메뉴', '삭제확인', '순서바꾸기', '삭제한채널', '새설치', '새설치-설정', '아래버튼', '버튼창', '채널목록-130'];
 
 const _code = '''표준 입력에서 줄을 읽어 다시 쓰는 코드예요.
 
@@ -45,13 +45,14 @@ for item in items:
 ```''';
 
 /// The shape a hub with extensions sends, with neutral names.
-Assistant sampleAssistant({required bool alerts}) => Assistant.fromHub('https://sample.test', const {
+Assistant sampleAssistant({required bool alerts, bool fresh = false, List<Json> buttons = const []}) => Assistant.fromHub('https://sample.test', const {
   'assistantId': 'sample',
   'name': '구름',
   'address': '선생님',
   'tone': '',
 }, [
   for (final (id, name, kind, on, deleted) in [
+    if (fresh) ('alerts', '알림', 'alerts', false, false) else ...[
     ('tasks', '작업', 'tasks', true, false),
     ('alerts', '알림', 'alerts', alerts, false),
     ('home', '우리 집', 'screen', true, false),
@@ -66,6 +67,7 @@ Assistant sampleAssistant({required bool alerts}) => Assistant.fromHub('https://
     ('hello', '연습 화면', 'screen', false, true),
     ('studio', '지난 전시', 'screen', false, true),
     ('map', '옛 구성도', 'screen', false, true),
+    ],
   ])
     <String, dynamic>{
       'id': id,
@@ -80,10 +82,14 @@ Assistant sampleAssistant({required bool alerts}) => Assistant.fromHub('https://
       ],
     },
   const {'id': 'usage', 'name': 'AI 사용량', 'enabled': true, 'surfaces': <Object>[]},
-  const {'id': 'library', 'name': '라이브러리', 'enabled': true, 'surfaces': <Object>[]},
-], deletes: true);
+], deletes: true, settings: 1, buttons: buttons);
 
-class SampleHub extends LookHub implements SpaceApi, CommandApi, SessionApi {
+class SampleHub extends LookHub implements SpaceApi, CommandApi, SessionApi, ScreensApi {
+  @override
+  Future<Json> screen(String id, {String? cursor}) async => jsonDecode(File('../hub/examples/ledger.json').readAsStringSync());
+  @override
+  Future<void> screenAction(String id, String action, Json values) async {}
+
   SampleHub() {
     contract['channels'] = [
       {'id': 'chat', 'title': '구름', 'kind': 'chat'},
@@ -335,14 +341,23 @@ Future<void> _capture(WidgetTester t, SampleHub hub, String device, Size size, T
   // Widget tests draw shadows as solid blocks by default.
   debugDisableShadows = false;
   final s = await pumpApp(t, size, theme: theme, hub: hub);
-  s.assistant.value = sampleAssistant(alerts: !screen.endsWith('알림꺼짐'));
+  s.assistant.value = sampleAssistant(
+    alerts: !screen.endsWith('알림꺼짐'),
+    fresh: screen.startsWith('새설치'),
+    buttons: const {'아래버튼', '버튼창'}.contains(screen)
+        ? const [
+            {'id': 'usage'},
+            {'id': 'ledger', 'title': '가계부', 'icon': 'payments'},
+          ]
+        : const [],
+  );
   await s.boards.syncSpaces();
   await s.work.syncSessions();
   if (screen.endsWith('130')) s.settings.setFont(130);
   await load();
   Future<void> openSettings() async {
     if (mac) {
-      await t.tap(find.text('설정').last);
+      await t.tap(find.byKey(const ValueKey('sidebar-settings')));
     } else {
       if (phone) {
         await t.tap(find.byTooltip('메뉴').first);
@@ -379,16 +394,15 @@ Future<void> _capture(WidgetTester t, SampleHub hub, String device, Size size, T
       await load();
       if (screen == '삭제확인') await t.tap(find.text('삭제'));
       if (screen == '순서바꾸기') await t.tap(find.text('순서 바꾸기'));
+    case '새설치' || '아래버튼' || '버튼창':
+      if (phone) await t.tap(find.byTooltip('메뉴').first);
+      await load();
+      if (screen == '버튼창') await t.tap(find.byKey(const ValueKey('sidebar-ledger')));
     case '사이드바' || '사이드바-알림꺼짐':
       if (phone) await t.tap(find.byTooltip('메뉴').first);
       if (!phone) s.chat.openRoom('notes');
-    case '설정' || '설정-130' || '설정-기능':
+    case '설정' || '설정-130' || '새설치-설정':
       await openSettings();
-      if (screen == '설정-기능') {
-        await load();
-        await t.dragUntilVisible(find.text('자동으로 하는 일과 기억'), find.byType(ListView).last, const Offset(0, -200));
-        await t.drag(find.byType(ListView).last, const Offset(0, 160));
-      }
     case '레시피목록' || '레시피상세':
       s.chat.openRoom('recipe');
       await load();

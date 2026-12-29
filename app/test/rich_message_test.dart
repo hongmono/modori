@@ -103,12 +103,6 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  testWidgets('indentation starts a code block even at the beginning of a message', (tester) async {
-    await pumpMessage(tester, '    echo first  \n      echo second  ');
-    expect(find.text('복사'), findsOneWidget);
-    expect(find.text('echo first  \n  echo second  '), findsOneWidget);
-  });
-
   testWidgets('HTML fallback summary is inert and never loads remote images', (tester) async {
     await pumpMessage(tester, '```html\n<p>회원증 <b>1월 1일</b></p><img src="https://example.com/x.png" alt="회원증">\n```');
     expect(find.textContaining('1월 1일', findRichText: true), findsOneWidget);

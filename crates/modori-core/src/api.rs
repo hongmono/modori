@@ -41,14 +41,12 @@ pub enum Resource {
     Health,
     Profile,
     Capabilities,
-    Watchers,
     Dashboard,
     Requests,
     Directory,
     Tasks,
     Sessions,
     Spaces,
-    Schedules,
     Usage,
     Latest,
     Today,
@@ -105,14 +103,12 @@ impl Hub {
             Health => "health",
             Profile => "profile",
             Capabilities => "capabilities",
-            Watchers => "watchers",
             Dashboard => "dashboard",
             Requests => "requests",
             Directory => "rooms",
             Tasks => "tasks",
             Sessions => "sessions",
             Spaces => "spaces",
-            Schedules => "schedules",
             Usage => "usage",
             Latest => "app",
             Today => "today",
@@ -148,7 +144,7 @@ impl Hub {
             return Ok("null".into());
         }
         match resource {
-            Commands | Engine | Engines | Watchers | Today | Machine => Ok(data.to_string()),
+            Commands | Engine | Engines | Today | Machine => Ok(data.to_string()),
             Health => Ok((data["ok"] == true).to_string()),
             Profile => model::<wire::AssistantProfile>(data),
             Capabilities => {
@@ -163,7 +159,6 @@ impl Hub {
             Usage => model::<wire::Usage>(data),
             Requests => model::<Vec<wire::AssistantRequest>>(data["requests"].take()),
             Tasks => model::<Vec<wire::Task>>(data["tasks"].take()),
-            Schedules => Ok(data["items"].to_string()),
             Sessions => Ok(data.to_string()),
             Latest => latest(data, h.mac, public_source),
             Spaces => {
@@ -260,18 +255,6 @@ impl Hub {
     pub async fn task(&self, id: String) -> Result<String> {
         let h = &self.0;
         model::<wire::Task>(h.request(h.url(&["tasks", &id])?, None, 200, false).await?)
-    }
-
-    pub async fn library(&self, query: String, document: bool) -> Result<String> {
-        let h = &self.0;
-        let (path, key, field) = if document {
-            ("memory", "file", "body")
-        } else {
-            ("memories", "q", "items")
-        };
-        let mut url = h.url(&[path])?;
-        url.query_pairs_mut().append_pair(key, &query);
-        Ok(h.request(url, None, 200, false).await?[field].to_string())
     }
 
     /// What the assistant knows about the owner, or one change of it.
@@ -420,13 +403,6 @@ impl Hub {
     pub async fn order_extensions(&self, order: Vec<String>) -> Result<()> {
         self.control("extensions", serde_json::json!({"order":order}))
             .await
-    }
-    pub async fn update_watcher(&self, id: String, enabled: Option<bool>) -> Result<()> {
-        let change = match enabled {
-            Some(flag) => serde_json::json!({"id":id,"enabled":flag}),
-            None => serde_json::json!({"id":id,"run":true}),
-        };
-        self.control("watchers", change).await
     }
     async fn control(&self, path: &str, change: serde_json::Value) -> Result<()> {
         let h = &self.0;

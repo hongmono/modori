@@ -15,9 +15,7 @@ Future<void> _settings(WidgetTester tester, Size size, String sponsor) async {
   final nav = Navigator.of(tester.element(find.byType(AppShell)));
   nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: SettingsSheet(sponsor: sponsor))));
   await tester.pumpAndSettle();
-  // The last group is built only once it is near the screen.
-  await tester.enterText(find.byKey(const ValueKey('settings-search')), '후원');
-  await tester.pumpAndSettle();
+  await endOfSettings(tester);
 }
 
 void main() {
@@ -31,7 +29,7 @@ void main() {
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
       await _settings(tester, size, _page);
-      expect(find.text('앱 정보'), findsOneWidget);
+      expect(find.text('앱'), findsOneWidget);
       expect(find.descendant(of: _row, matching: find.text('개발자 후원하기')), findsOneWidget);
       expect(calls, isEmpty);
       await tester.tap(_row);

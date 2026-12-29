@@ -571,7 +571,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     ["commitments"] if !engine && !st.c.dev => st.commitments(commitments::clock()),
                     ["settings"] if engine && !st.c.dev => st.setting_list(&json!({})),
                     ["screens", id] if !engine && !st.c.dev => st.screen_page(id, q.get("cursor").and_then(V::as_str).unwrap_or("0")),
-                    ["watchers"] if !engine && !st.c.dev => st.watchers(),
+                    ["watchers"] if !st.c.dev => st.watchers(),
                     ["rooms"] => st.directory(engine),
                     ["rooms", id, "messages"] => {
                         let mut page = st.page(id, num(q["before"].as_str().unwrap_or("9007199254740991"))?)?;
@@ -621,7 +621,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     Ok(done)
                 }
                 ["profile","avatar"] if !engine => st.upload_avatar(files),
-                [target @ ("extensions" | "watchers")] if !engine => {
+                [target @ ("extensions" | "watchers")] if !engine || *target == "watchers" => {
                     check(files.is_empty(),400)?;
                     st.control(target, body)
                 }
@@ -635,8 +635,8 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                     st.emit("engine", json!({"kind":"event","timestamp":now(),"channelId":channel,"payload":body,"wake":true,"requiresApproval":true}))?;
                     Ok(json!({"queued":true}))
                 }
-                // Only the hub asks for what a program needs.
-                ["rooms", _, "form" | "login" | "ask"] if engine && programs::reserved(&body) => Err(fail(403, "reserved key")),
+                // Only the hub asks for what a program needs, a login or a permission.
+                ["rooms", _, "form" | "login" | "ask" | "send"] if engine && programs::forged(&body) => Err(fail(403, "reserved key")),
                 ["rooms", id, cmd] => {
                     let said = matches!(*cmd, "send" | "answer");
                     if said && !engine {
@@ -776,6 +776,7 @@ async fn deliver(
 }
 fn stream(h: Hub, mut last: i64, latest: bool) -> Response {
     let mut wake = h.wake.subscribe();
+    let mut writing = h.writing.reader();
     let output = async_stream::stream! {
         if latest {
             yield Ok::<_,Infallible>(Event::default().event("ready").data(last.to_string()));
@@ -795,7 +796,18 @@ fn stream(h: Hub, mut last: i64, latest: bool) -> Response {
                 ping = tokio::time::Instant::now();
             }
             // A local provider can publish a catalog without a matching HTTP request.
-            let _ = timeout(Duration::from_secs(1), wake.changed()).await;
+            let next = tokio::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                for draft in writing.news() {
+                    yield Ok(Event::default().event("chat.writing").data(draft.to_string()));
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep_until(next) => break,
+                    _ = wake.changed() => break,
+                    // What comes in quick succession goes out together.
+                    _ = writing.changed() => tokio::time::sleep(Duration::from_millis(40)).await,
+                }
+            }
         }
     };
     Sse::new(output).into_response()

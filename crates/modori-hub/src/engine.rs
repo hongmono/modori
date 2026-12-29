@@ -121,7 +121,7 @@ fn prepare_git(c: &Config) -> Result<()> {
 pub fn safe(x: &str) -> String {
     percent_encoding::utf8_percent_encode(x, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
-fn session_dir(c: &Config) -> PathBuf {
+pub fn session_dir(c: &Config) -> PathBuf {
     let mut dir = c.dir.join("sessions");
     // CLIs look up sessions by folder, so a moved workspace starts fresh ones.
     if c.workspace() != c.dir.join("workspace") {
@@ -145,7 +145,10 @@ pub fn session_file(c: &Config, program: &str, room: &str) -> PathBuf {
 // GUI launchers often omit Homebrew, npm and user-installed CLIs.
 pub fn search_path() -> std::ffi::OsString {
     let original = env::var_os("PATH").unwrap_or_default();
-    let mut dirs: Vec<_> = env::split_paths(&original)
+    // What the hub fetched for itself comes first, see `provide.rs`.
+    let mut dirs: Vec<_> = provide::commands()
+        .into_iter()
+        .chain(env::split_paths(&original))
         .filter(|d| d.is_absolute())
         .collect();
     if let Ok(home) = home() {
@@ -257,8 +260,23 @@ fn external_choice(c: &Config) -> Option<String> {
 fn switchable(c: &Config) -> bool {
     setting("ENGINE").is_none() && external_choice(c).is_some()
 }
+fn has_login(program: &str, list: &V) -> bool {
+    let counts = |v: &V| program == "pi" || v["type"] != "api_key";
+    list.as_object().is_some_and(|m| m.values().any(counts))
+}
 /// Null when the CLI cannot tell. It never passes on account details.
-async fn signed_in(program: &str) -> Option<bool> {
+pub(super) async fn signed_in(program: &str) -> Option<bool> {
+    if matches!(program, "pi" | "omo") {
+        // They have no command for it. omo would go on with any key it finds, which
+        // may cost money, so for omo only a login counts.
+        let dir = models::config_dir(program, &home().ok()?);
+        let list = read_json(dir.join("auth.json")).unwrap_or_default();
+        if has_login(program, &list) {
+            return Some(true);
+        }
+        let other = read_json(dir.join("settings.json")).unwrap_or_default();
+        return (program == "omo" || other["defaultProvider"].is_null()).then_some(false);
+    }
     let args: &[&str] = match program {
         "claude" => &["auth", "status"],
         "codex" => &["login", "status"],
@@ -389,6 +407,26 @@ pub async fn cli(c: Config, args: &[String]) -> Result<()> {
         println!("{v}");
         return Ok(());
     }
+    if args[0] == "watchers" {
+        let url = format!("{base}/watchers");
+        let r = match &args[1..] {
+            [] => client.get(url).send().await?,
+            [id, to] => {
+                let change = match to.as_str() {
+                    "on" | "off" => json!({"id":id,"enabled":to == "on"}),
+                    "run" => json!({"id":id,"run":true}),
+                    _ => anyhow::bail!("{SLUG} watchers [ID on|off|run]"),
+                };
+                client.post(url).json(&change).send().await?
+            }
+            _ => anyhow::bail!("{SLUG} watchers [ID on|off|run]"),
+        };
+        let ok = r.status().is_success();
+        let v: V = r.json().await?;
+        ensure!(ok, "{}", s(&v["error"]));
+        println!("{v}");
+        return Ok(());
+    }
     let [cmd, arg, rest @ ..] = args else {
         anyhow::bail!("{SLUG} send TEXT | ask QUESTION OPTION... | react ID EMOJI")
     };
@@ -486,17 +524,30 @@ pub fn start(h: Hub) -> Result<()> {
         atomic(&noticed, b"1")?;
     }
     let ledger = Ledger::open(&h.c.dir, last)?;
+    care::start(&h);
     tokio::spawn(async move {
         let mut wake = h.wake.subscribe();
         let mut rooms = std::collections::HashMap::new();
         let slots = Arc::new(tokio::sync::Semaphore::new(room::AT_ONCE));
         // Long work never keeps the user from being answered.
         let crew = Arc::new(tokio::sync::Semaphore::new(works::AT_ONCE));
+        let desk = Arc::new(tokio::sync::Semaphore::new(1));
         // The assistant of the main chat runs from the start.
         rooms.insert(
             room::MAIN.to_owned(),
             room::start(h.clone(), room::MAIN.into(), ledger.clone(), slots.clone()),
         );
+        if foreman::on(&h.c) {
+            rooms.insert(
+                foreman::ROOM.to_owned(),
+                room::start(
+                    h.clone(),
+                    foreman::ROOM.into(),
+                    ledger.clone(),
+                    desk.clone(),
+                ),
+            );
+        }
         loop {
             let batch = h
                 .run(move |st| st.deliveries(true, Some(last), false))
@@ -526,8 +577,17 @@ pub fn start(h: Hub) -> Result<()> {
                     ledger.finish(last);
                     continue;
                 }
+                if care::takes(&h, event).await || cards::takes(&h, event).await {
+                    ledger.finish(last);
+                    continue;
+                }
                 // A permission of work is asked for in another channel.
-                let room = room::asker(event).unwrap_or(s(&event["channelId"]));
+                let mut event = event.clone();
+                if foreman::takes(&h.c, &event) {
+                    event["from"] = event["channelId"].take();
+                    event["channelId"] = json!(foreman::ROOM);
+                }
+                let room = room::asker(&event).unwrap_or(s(&event["channelId"]));
                 if !valid_id(room) {
                     eprintln!("engine delivery {last} has no channel");
                     ledger.finish(last);
@@ -536,10 +596,14 @@ pub fn start(h: Hub) -> Result<()> {
                 // One worker per channel. A question that waits for the user in
                 // one channel does not hold up the others.
                 let queue = rooms.entry(room.to_owned()).or_insert_with(|| {
-                    let slots = if works::is(room) { &crew } else { &slots };
+                    let slots = match room {
+                        foreman::ROOM => &desk,
+                        _ if works::is(room) => &crew,
+                        _ => &slots,
+                    };
                     room::start(h.clone(), room.to_owned(), ledger.clone(), slots.clone())
                 });
-                let _ = queue.send(event.clone());
+                let _ = queue.send(event);
             }
         }
     });
@@ -679,7 +743,9 @@ impl Handover {
     pub async fn new(h: &Hub, program: &str, room: &str, event: &V) -> Result<Self> {
         // The request itself is not part of the record. The question behind an
         // answer is.
-        let id = if event["kind"] == "message" {
+        let id = if matches!(s(&event["kind"]), "order" | "task") {
+            s(&event["messageId"]).to_owned()
+        } else if event["kind"] == "message" {
             s(event.get("id").unwrap_or(&event["messageId"])).to_owned()
         } else {
             String::new()
@@ -914,6 +980,9 @@ pub async fn prompt(h: &Hub, program: &str, live: bool, before: &str, event: &V)
     let room = s(&event["channelId"]);
     if assistant::plays(&h.c, program, room) {
         return assistant::prompt(h, before, event).await;
+    }
+    if room == foreman::ROOM {
+        return Ok(foreman::prompt(before, event));
     }
     if h.c.bot(room).is_some_and(|b| b.home.is_some()) {
         return works::prompt(h, before, room, event).await;
@@ -1240,6 +1309,18 @@ async fn try_deliver(
         silent = h.run(move |st| st.setting_said(&room, &id)).await?;
         plain = "네, 알겠어요.".into();
     }
+    // What the foreman found is drawn under the words, see `cards.rs`.
+    let card = (event["kind"] == "work"
+        && !(items(&event["card"]).is_empty() && items(&event["options"]).is_empty()))
+    .then(|| {
+        silent = false;
+        plain = match s(&action["action"]) {
+            "" => plain.clone(),
+            "ask" => s(&action["question"]).into(),
+            _ => s(&event["text"]).into(),
+        };
+        (event.clone(), plain.clone())
+    });
     let (cmd, body, files) = match s(&action["action"]) {
         "ask" => (
             "ask",
@@ -1297,41 +1378,61 @@ async fn try_deliver(
     let mut notes = notes.join("\n\n");
     // An answer to the other side of a conversation is not the place for notes.
     let talk = flag(&event["reply"]).then(|| s(&event["extensionId"]).to_owned());
-    h.run(move |st| {
-        if let Some(id) = &talk {
-            if !notes.is_empty() {
-                st.command(true, "chat", "send", &json!({"text":notes}), vec![])?;
-                notes.clear();
+    let place = room.clone();
+    let posted = h
+        .run(move |st| {
+            if let Some(id) = &talk {
+                if !notes.is_empty() {
+                    st.command(true, "chat", "send", &json!({"text":notes}), vec![])?;
+                    notes.clear();
+                }
+                if !silent && cmd == "send" {
+                    st.programs
+                        .entry(id.clone())
+                        .or_default()
+                        .outbox
+                        .push(json!({"text":plain}));
+                }
             }
-            if !silent && cmd == "send" {
-                st.programs
-                    .entry(id.clone())
-                    .or_default()
-                    .outbox
-                    .push(json!({"text":plain}));
+            if silent {
+                if !notes.is_empty() {
+                    st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
+                }
+                return Ok(V::Null);
             }
-        }
-        if silent {
-            if !notes.is_empty() {
+            let mut body = body;
+            if cmd == "send" && !notes.is_empty() {
+                let text = format!("{}\n\n{notes}", s(&body["text"]));
+                body["text"] = json!(text.trim());
+            }
+            if let Some((event, words)) = &card {
+                match st.show_card(event, words) {
+                    Ok(Some(posted)) => {
+                        if !notes.is_empty() {
+                            st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
+                        }
+                        return Ok(posted["id"].clone());
+                    }
+                    Ok(None) => (),
+                    Err(e) => eprintln!("cannot show a card: {e}"),
+                }
+            }
+            // A malformed action must not lose the reply or repeat the work.
+            let posted = match st.command(true, &room, cmd, &body, files) {
+                Ok(v) => v,
+                Err(_) => {
+                    let text = format!("{plain}\n\n{notes}");
+                    notes.clear();
+                    st.command(true, &room, "send", &json!({"text":text.trim()}), vec![])?
+                }
+            };
+            if cmd != "send" && !notes.is_empty() {
                 st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
             }
-            return Ok(());
-        }
-        let mut body = body;
-        if cmd == "send" && !notes.is_empty() {
-            let text = format!("{}\n\n{notes}", s(&body["text"]));
-            body["text"] = json!(text.trim());
-        }
-        // A malformed action must not lose the reply or repeat the work.
-        if st.command(true, &room, cmd, &body, files).is_err() {
-            let text = format!("{plain}\n\n{notes}");
-            st.command(true, &room, "send", &json!({"text":text.trim()}), vec![])?;
-        } else if cmd != "send" && !notes.is_empty() {
-            st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
-        }
-        Ok(())
-    })
-    .await?;
+            Ok(posted["id"].clone())
+        })
+        .await?;
+    h.writing.over(&place, posted.as_str());
     h.notify();
     Ok(())
 }
@@ -1584,6 +1685,13 @@ pub(crate) mod tests {
         // Only an absolute folder.
         let c = config(tmp.path(), json!({"memoryFolder":"memory"}));
         assert!(library::guide(&c).contains("workspace/memory/*.md"));
+    }
+    #[test]
+    fn a_key_that_costs_money_is_no_login_of_omo() {
+        let key = json!({"openai":{"type":"api_key","key":"x"}});
+        assert!(!has_login("omo", &key) && has_login("pi", &key));
+        assert!(has_login("omo", &json!({"a":{"type":"oauth"}})));
+        assert!(!has_login("pi", &json!({})));
     }
     #[test]
     fn a_long_conversation_is_handed_over_in_part() {

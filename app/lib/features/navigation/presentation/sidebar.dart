@@ -14,16 +14,12 @@ import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart' show OwnerReads;
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
-import 'package:modori/features/knowledge/presentation/knowledge.dart';
-import 'package:modori/features/library/presentation/library.dart';
 import 'package:modori/features/navigation/presentation/arrange_list.dart';
+import 'package:modori/features/navigation/presentation/menu_buttons.dart';
 import 'package:modori/features/navigation/presentation/navigation_controller.dart';
-import 'package:modori/features/plans/presentation/plans.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/navigation/presentation/sidebar_row.dart';
-import 'package:modori/features/settings/presentation/hub_status.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
-import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/settings/presentation/profile.dart';
 import 'package:modori/features/spaces/presentation/space_sync.dart';
 
@@ -46,30 +42,6 @@ void openChannel(BuildContext context, String id, {VoidCallback? dismiss}) {
   dismiss?.call();
 }
 
-void openKnowledge(BuildContext context, VoidCallback? dismiss) => _openPages(context, const KnowledgeScreen(), dismiss);
-void openPlans(BuildContext context, VoidCallback? dismiss) => _openPages(context, const PlansScreen(), dismiss);
-
-void _openPages(BuildContext context, Widget page, VoidCallback? dismiss) {
-  final s = readApp(context);
-  final nav = Navigator.of(context);
-  dismiss?.call();
-  if (!isMac) s.goHome();
-  isMac
-      ? macSheet(nav.context, (_) => page, width: 620)
-      : nav.push<void>(MaterialPageRoute(builder: (_) => DrawerDestination(child: page)));
-}
-
-void openLibrary(BuildContext context, bool memories, VoidCallback? dismiss) {
-  final s = readApp(context);
-  final nav = Navigator.of(context);
-  final screen = LibraryScreen(api: s.repository as LibraryApi, memories: memories);
-  dismiss?.call();
-  if (!isMac) s.goHome();
-  isMac
-      ? macSheet(nav.context, (_) => screen, width: 720)
-      : nav.push<void>(MaterialPageRoute(builder: (_) => DrawerDestination(child: screen)));
-}
-
 /// The Mac sidebar floats as one panel inside the window.
 const macSidebarRadius = 18.0;
 
@@ -90,29 +62,6 @@ class Sidebar extends ConsumerWidget {
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final compact = isMac || !_drawer && MediaQuery.sizeOf(context).height < 480;
-
-    final api = s.repository;
-    Widget library(bool memories) => ListTile(
-      contentPadding: EdgeInsets.symmetric(horizontal: isMac ? 10 : 12),
-      leading: Icon(memories ? Symbols.auto_stories : Symbols.calendar_month, size: isMac ? 18 : 22),
-      title: Text(memories ? '기억 보기' : automationTitle),
-      onTap: () => openLibrary(context, memories, onPicked),
-    );
-
-    final knows = canOpenKnowledge(context.assistant, api), plans = canOpenPlans(context.assistant, api);
-    Widget counted(String id, String title, IconData icon, int count, String what, VoidCallback open) => ListTile(
-      key: ValueKey('sidebar-$id'),
-      contentPadding: EdgeInsets.symmetric(horizontal: isMac ? 10 : 12),
-      leading: Badge(
-        isLabelVisible: count > 0,
-        label: Text('$count', semanticsLabel: '$what $count개'),
-        backgroundColor: isMac ? p.link : p.accent,
-        offset: Offset(isMac ? 4 : 7, -8),
-        child: Icon(icon, size: isMac ? 18 : 22),
-      ),
-      title: Text(title),
-      onTap: open,
-    );
 
     void editAssistant() {
       final nav = Navigator.of(context);
@@ -180,21 +129,16 @@ class Sidebar extends ConsumerWidget {
     }
 
     final update = ref.watch(serverUpdateProvider.select((v) => v.notify));
-    final buttons = <_FooterButton>[
-      (id: 'settings', tooltip: shortcutHint('설정', ','), icon: Symbols.settings, dot: false, open: showSettings),
-      if (api is MachineApi) (id: 'hub', tooltip: '허브 상태', icon: Symbols.dns, dot: update, open: showHubStatus),
-      if (api is QuotaApi && context.assistant.supports('usage'))
-        (id: 'usage', tooltip: 'AI 남은 사용량', icon: Symbols.bar_chart, dot: false, open: showUsage),
-    ];
-    void open(_FooterButton button) {
+    final buttons = menuButtons(s, context.assistant, update: update);
+    void open(MenuButton button) {
       final nav = Navigator.of(context);
       onPicked?.call();
       button.open(nav.context);
     }
 
-    Widget circles(double size) => Row(
-      mainAxisSize: MainAxisSize.min,
+    Widget circles(double size) => Wrap(
       spacing: 10,
+      runSpacing: 10,
       children: [
         for (final button in buttons)
           _dotted(
@@ -214,32 +158,13 @@ class Sidebar extends ConsumerWidget {
 
     final navigation = <Widget>[
       hint('chat', isMac ? MacRow(secondary: mainMenu, child: main) : main),
-      if (links.isNotEmpty || s.boards.supportsSpaces || context.assistant.unified)
+      if (hasChannels(s))
         _Channels(
           links: links,
           compact: compact,
           onManage: s.boards.supportsSpaces || context.assistant.unified ? manage : null,
           item: (link, handle) => hint(link.id, channel(link, handle: handle)),
         ),
-      if (canOpenAutomations(context.assistant, api)) ...[
-        const SizedBox(height: 22),
-        library(false),
-        if (context.assistant.library && !knows) library(true),
-      ],
-      if (plans || knows) ...[
-        if (!canOpenAutomations(context.assistant, api)) const SizedBox(height: 22),
-        if (plans)
-          counted('plans', plansTitle, Symbols.event_available, context.assistant.today!, '오늘 할 일', () => openPlans(context, onPicked)),
-        if (knows)
-          counted(
-            'knowledge',
-            knowledgeTitle,
-            Symbols.person_book,
-            context.assistant.waiting!,
-            '확인할 기억',
-            () => openKnowledge(context, onPicked),
-          ),
-      ],
     ];
     if (isMac) {
       return Material(
@@ -276,9 +201,10 @@ class Sidebar extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Padding(
+                Container(
+                  alignment: Alignment.bottomLeft,
                   padding: const EdgeInsets.all(8),
-                  child: Row(
+                  child: Wrap(
                     spacing: 2,
                     children: [
                       for (final button in buttons)
@@ -375,11 +301,8 @@ class Sidebar extends ConsumerWidget {
   }
 }
 
-/// One of the round buttons at the end of the sidebar.
-typedef _FooterButton = ({String id, String tooltip, IconData icon, bool dot, Future<void> Function(BuildContext) open});
-
 /// A dot at the top right of a button that has something new.
-Widget _dotted(BuildContext context, _FooterButton button, {required double inset, required Widget child}) => !button.dot
+Widget _dotted(BuildContext context, MenuButton button, {required double inset, required Widget child}) => button.mark == null
     ? child
     : Stack(
         children: [
@@ -388,7 +311,7 @@ Widget _dotted(BuildContext context, _FooterButton button, {required double inse
             top: inset,
             right: inset,
             child: Semantics(
-              label: '새 버전 있음',
+              label: button.mark,
               child: IgnorePointer(
                 child: CircleAvatar(key: ValueKey('sidebar-${button.id}-dot'), radius: 4, backgroundColor: context.palette.accent),
               ),

@@ -21,6 +21,7 @@ class Assistant {
     this.channels = const {},
     this.spaces = const {},
     this.deletes = false,
+    this.buttons = const [],
     this.waiting,
     this.today,
     this.settings,
@@ -40,6 +41,9 @@ class Assistant {
 
   /// The hub can delete any channel and bring it back, and its order holds every channel.
   final bool deletes;
+
+  /// What the menu shows beside its settings button. [title] is null for a page of the app itself.
+  final List<({String id, String? title, String? icon})> buttons;
 
   /// Guesses about the owner that wait for a yes. Null where the hub keeps no knowledge.
   final int? waiting;
@@ -109,24 +113,6 @@ class Assistant {
   bool get alerts => hasChannel('alerts');
   String get alertsTitle => _surface((s) => s['id'] == 'alerts')?['title'] ?? '알림';
 
-  /// What can be turned on and off without being a channel. Settings lists these.
-  List<({String id, String name, bool on})> get features => [
-    for (final e in registry)
-      if (!const {'spaces', 'approvals', 'watchers'}.contains(e['id']) &&
-          e['enabled'] is bool &&
-          [for (final key in e['surfaces'] is List ? const ['surfaces'] : const ['channels', 'spaces']) ...e[key] as List? ?? const []].isEmpty)
-        (
-          id: e['id'],
-          name: switch (e['id']) {
-            'usage' => 'AI 사용량',
-            'library' => '자동으로 하는 일과 기억',
-            _ => e['name']?.toString() ?? e['id'],
-          },
-          on: e['enabled'],
-        ),
-  ];
-
-  bool get library => supports('library');
   bool get hasSpaces => supports('spaces') || spaces.isNotEmpty;
   bool hasChannel(String id) => legacy || id == 'chat' || channels.contains(id) || spaces.contains(id);
   String get subject {
@@ -142,7 +128,7 @@ class Assistant {
     return HubImage(value);
   }
 
-  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, int? waiting, int? today, int? settings, bool voice = false, bool call = false, bool phone = false}) {
+  factory Assistant.fromHub(String base, Map<String, dynamic> profile, List<dynamic>? registry, {bool deletes = false, List<dynamic>? buttons, int? waiting, int? today, int? settings, bool voice = false, bool call = false, bool phone = false}) {
     Set<String> ids(Object? values) => {
       if (values is List)
         for (final item in values)
@@ -210,6 +196,10 @@ class Assistant {
       channels: channels,
       spaces: spaces,
       deletes: deletes,
+      buttons: [
+        for (final b in buttons ?? const [])
+          if (b case {'id': final String id}) (id: id, title: b['title'] as String?, icon: b['icon'] as String?),
+      ],
       waiting: waiting,
       today: today,
       settings: settings,

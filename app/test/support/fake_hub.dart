@@ -1,3 +1,4 @@
+import 'package:modori/features/settings/presentation/settings.dart' show SettingsSheet;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -135,4 +136,17 @@ void setSize(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+}
+
+/// Brings a row of the open settings into view, where it has one.
+Future<void> showRow(WidgetTester tester, Finder row) async {
+  final list = find.descendant(of: find.byType(SettingsSheet), matching: find.byType(Scrollable)).first;
+  await tester.scrollUntilVisible(row, 120, scrollable: list);
+  await tester.pumpAndSettle();
+}
+
+/// The end of the settings, to see that something is not there.
+Future<void> endOfSettings(WidgetTester tester) async {
+  await tester.drag(find.descendant(of: find.byType(SettingsSheet), matching: find.byType(ListView)), const Offset(0, -3000));
+  await tester.pumpAndSettle();
 }

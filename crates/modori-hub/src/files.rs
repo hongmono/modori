@@ -866,6 +866,7 @@ impl Store {
         let mut all = self.files.problems.clone();
         all.extend(self.post_problems.iter().cloned());
         all.extend(screens::problems(&self.c));
+        all.extend(buttons::load(&self.c).1);
         all.extend(data::problems(&self.c));
         all
     }
@@ -905,6 +906,7 @@ pub(super) fn cli(c: &Config) {
         }
     }
     problems.extend(screens::problems(c));
+    problems.extend(buttons::load(c).1);
     problems.extend(data::problems(c));
     problems.extend(
         library::load(c)

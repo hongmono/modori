@@ -1,0 +1,514 @@
+//! The chat hands a task to the foreman and hears how it ends.
+use super::works::{log, reports, setup_with, until};
+use super::*;
+use crate::{assistant, foreman};
+
+fn setup() -> (tempfile::TempDir, Hub) {
+    setup_and(|_| ())
+}
+/// `more` gets the folder of the fake AI.
+fn setup_and(more: impl FnOnce(&Path)) -> (tempfile::TempDir, Hub) {
+    setup_with(|st, program| {
+        more(Path::new(program).parent().unwrap());
+        st.c.settings = json!({"foreman":program,"keep":true});
+        st.seat_foreman().unwrap();
+        for (id, text) in [("m1", "금요일 거 찾아줘, 단 3만원 아래로")] {
+            st.execute_insert(id, "chat", &json!({"id":id,"author":"owner","text":text}))
+                .unwrap();
+        }
+    })
+}
+fn on<T>(h: &Hub, f: impl FnOnce(&mut Store) -> anyhow::Result<T>) -> T {
+    let v = f(&mut h.store.lock().unwrap()).unwrap();
+    h.notify();
+    v
+}
+fn start(h: &Hub, task: &str) -> String {
+    let v = on(h, |st| {
+        st.task_start(&json!({"title":"찾기","task":task}), "chat", &["m1".into()])
+    });
+    s(&v["id"]).into()
+}
+fn state(h: &Hub, id: &str) -> String {
+    s(&on(h, |st| st.told_task(id))["state"]).into()
+}
+fn prompts(tmp: &tempfile::TempDir) -> Vec<String> {
+    log(tmp)
+        .iter()
+        .filter_map(|l| l["prompt"].as_str().map(str::to_owned))
+        .collect()
+}
+async fn heard(h: &Hub, count: usize) -> Vec<V> {
+    until("reports", || Some(reports(h)).filter(|r| r.len() >= count)).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_carries_the_owners_words_and_its_end_comes_to_the_chat() {
+    let (tmp, h) = setup();
+    let id = start(&h, "표를 찾는다");
+    let report = heard(&h, 1).await.remove(0);
+    assert_eq!(
+        (&report["workId"], &report["state"]),
+        (&json!(id), &json!("done"))
+    );
+    assert_eq!(
+        (&report["channelId"], &report["askedIn"]),
+        (&json!("chat"), &json!("m1"))
+    );
+    assert!(prompts(&tmp)[0].contains("단 3만원 아래로"));
+    // It is one process in a folder that never changes, and no channel of the app.
+    let desk = tmp.path().join("foreman/desk").canonicalize().unwrap();
+    assert_eq!(
+        log(&tmp).iter().find(|l| l["cwd"].is_string()).unwrap()["cwd"],
+        json!(desk)
+    );
+    assert!(
+        on(&h, |st| st.rooms())
+            .iter()
+            .all(|r| r["id"] != foreman::ROOM)
+    );
+    assert_eq!(
+        on(&h, |st| st.work_list(&json!({}), "chat"))["works"][0]["id"],
+        json!(id)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_capsule_shows_only_what_the_foreman_does_itself() {
+    let (_tmp, h) = setup();
+    let shown = || {
+        let rooms = on(&h, |st| st.rooms());
+        let chat = rooms.into_iter().find(|r| r["id"] == "chat").unwrap();
+        assert_eq!(chat["typing"], json!(!chat["status"].is_null()));
+        chat["status"].as_str().map(str::to_owned)
+    };
+    let id = start(&h, "SLOW-ONE");
+    until("capsule", shown).await;
+    // The chat says something meanwhile, and the foreman goes on.
+    on(&h, |st| {
+        st.command(true, "chat", "send", &json!({"text":"찾고 있어요"}), vec![])
+    });
+    assert!(shown().is_some());
+    on(&h, |st| st.task_send(&json!({"id":id,"stop":true}), &[]));
+    until("no capsule", || shown().is_none().then_some(())).await;
+    // Keeping something in mind is nothing to look at.
+    on(&h, |st| st.keep_in_mind(&json!({"text":"SLOW-ONE"}), false));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(shown(), None);
+    // Nor is it a row of the list of work.
+    assert!(on(&h, |st| st.own_work()).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_chat_cannot_know_is_not_said_but_looked_up() {
+    let (tmp, h) = setup();
+    let mut writing = h.writing.reader();
+    let seen = Arc::new(Mutex::new(vec![]));
+    let news = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            writing.changed().await;
+            news.lock().unwrap().extend(writing.news());
+        }
+    });
+    on(&h, |st| {
+        st.command(
+            false,
+            "chat",
+            "send",
+            &json!({"text":"WHOSE-DAY 언제야"}),
+            vec![],
+        )
+    });
+    let said = until("reply", || {
+        let page = on(&h, |st| st.page("chat", 1_000_000));
+        let first = items(&page["messages"])[0].clone();
+        (first["author"] == "engine").then_some(first)
+    })
+    .await;
+    assert_eq!(said["text"], "찾아볼게요.");
+    until("task", || {
+        prompts(&tmp)
+            .iter()
+            .any(|p| p.contains("\"kind\":\"task\"") && p.contains("WHOSE-DAY"))
+            .then_some(())
+    })
+    .await;
+    // The app was shown that somebody writes, never the guess, and which message it became.
+    let end = until("end", || {
+        let all = seen.lock().unwrap();
+        all.iter().find(|d| d["message"] == said["id"]).cloned()
+    })
+    .await;
+    assert_eq!(end["text"], V::Null);
+    let all = seen.lock().unwrap();
+    assert_eq!(all[0], json!({"room":"chat","text":"","message":null}));
+    assert!(
+        all.iter().all(|d| !s(&d["text"]).contains("5월")),
+        "{all:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_goes_to_the_chat_and_its_answer_back() {
+    let (tmp, h) = setup();
+    let id = start(&h, "WHICH-ONE");
+    let report = heard(&h, 1).await.remove(0);
+    assert_eq!(report["state"], "needs_input");
+    assert_eq!(report["text"], "어느 쪽으로 할까요?\n- 파랑\n- 빨강");
+    on(&h, |st| st.task_send(&json!({"id":id,"text":"파랑"}), &[]));
+    heard(&h, 2).await;
+    assert!(prompts(&tmp)[1].contains("파랑"));
+    assert_eq!(state(&h, &id), "done");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_stays_open_until_the_work_behind_it_has_ended() {
+    let (_tmp, h) = setup();
+    let id = start(&h, "HOLD");
+    until("busy", || (state(&h, &id) == "working").then_some(())).await;
+    let args = json!({"title":"조사","task":"SLOW-ONE"});
+    let work = on(&h, |st| st.hand_over(&args, Some(&id)));
+    let started = heard(&h, 1).await.remove(0);
+    assert_eq!(started["state"], "started");
+    // The end of the work wakes the foreman, not the chat.
+    on(&h, |st| {
+        st.work_send(&json!({"id":work["id"],"text":"이제 끝내"}))?;
+        Ok(())
+    });
+    let list = on(&h, |st| st.work_list(&json!({}), "chat"));
+    assert_eq!(list["works"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["works"][0]["doing"][0]["title"], "조사");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_task_says_nothing_and_the_next_one_goes_on() {
+    let (tmp, h) = setup();
+    let id = start(&h, "SLOW-ONE");
+    until("start", || (!prompts(&tmp).is_empty()).then_some(())).await;
+    let next = start(&h, "다음 일");
+    on(&h, |st| st.task_send(&json!({"id":id,"stop":true}), &[]));
+    let report = heard(&h, 1).await;
+    assert_eq!((report.len(), &report[0]["workId"]), (1, &json!(next)));
+    assert_eq!(state(&h, &id), "stopped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_programs_report_goes_to_the_foreman_and_only_news_to_the_chat() {
+    let (tmp, h) = setup();
+    for line in ["QUIET", "새 메일"] {
+        let event =
+            json!({"kind":"program","channelId":"chat","name":"메일","lines":line,"wake":true});
+        on(&h, |st| st.emit("engine", event));
+    }
+    let report = heard(&h, 1).await;
+    assert_eq!(report.len(), 1);
+    assert_eq!(
+        (&report[0]["title"], &report[0]["workId"]),
+        (&json!("메일"), &V::Null)
+    );
+    // Only the report woke the assistant of the chat.
+    until("chat", || {
+        let all = prompts(&tmp);
+        (all.len() >= 3 && !all[2].contains("\"kind\":\"program\"")).then_some(())
+    })
+    .await;
+}
+
+#[test]
+fn without_the_setting_nothing_changes() {
+    let (_tmp, st) = fixture();
+    st.seat_foreman().unwrap();
+    assert!(!foreman::on(&st.c) && st.c.bot(foreman::ROOM).is_none());
+    assert!(!foreman::takes(
+        &st.c,
+        &json!({"kind":"schedule","channelId":"chat"})
+    ));
+    assert!(assistant::builtin("work_start"));
+}
+
+/// The newest message of the chat.
+fn newest(h: &Hub) -> V {
+    items(&on(h, |st| st.page("chat", 1_000_000))["messages"])
+        .first()
+        .cloned()
+        .unwrap_or_default()
+}
+async fn says(h: &Hub, words: &str) -> V {
+    until(words, || {
+        Some(newest(h)).filter(|m| m["author"] == "engine" && s(&m["text"]).contains(words))
+    })
+    .await
+}
+fn write(h: &Hub, text: &str) {
+    on(h, |st| {
+        st.command(false, "chat", "send", &json!({"text":text}), vec![])
+    });
+}
+fn answer(h: &Hub, m: &V, mut with: V) {
+    with["messageId"] = m["id"].clone();
+    on(h, |st| st.command(false, "chat", "answer", &with, vec![]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_signs_in_from_the_chat_and_what_waited_is_answered() {
+    let (tmp, h) = setup_and(|dir| fs::write(dir.join("signed-out"), "").unwrap());
+    let first = says(&h, "로그인하면").await;
+    write(&h, "안녕");
+    // The card comes again below what was written, and only one is open.
+    let card = until("card below", || {
+        Some(newest(&h)).filter(|m| m["id"] != first["id"] && m["question"].is_object())
+    })
+    .await;
+    assert!(prompts(&tmp).is_empty());
+    answer(&h, &card, json!({"indices":[0]}));
+    let page = says(&h, "https://example.com/login").await;
+    answer(&h, &page, json!({"values":{"code":"wrong"}}));
+    let card = says(&h, "로그인이 되지 않았어요").await;
+    answer(&h, &card, json!({"indices":[0]}));
+    let page = says(&h, "https://example.com/login").await;
+    answer(&h, &page, json!({"values":{"code":"good"}}));
+    until("the reply", || {
+        prompts(&tmp)
+            .iter()
+            .any(|p| p.contains("안녕"))
+            .then_some(())
+    })
+    .await;
+    // The code is nowhere any more, and no card is left open.
+    let kept = on(&h, |st| Ok(st.secrets_dir()));
+    assert_eq!(fs::read_dir(kept).unwrap().count(), 0);
+    let page = on(&h, |st| st.page("chat", 1_000_000));
+    assert!(
+        items(&page["messages"])
+            .iter()
+            .all(|m| { m["question"].is_null() && m["login"].is_null() || m["closed"] == true })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_used_up_subscription_left_is_done_later() {
+    let (tmp, h) = setup_and(|dir| fs::write(dir.join("full"), "").unwrap());
+    write(&h, "안녕");
+    let card = says(&h, "사용 한도").await;
+    let id = start(&h, "표를 찾는다");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // It is not over for the task either, and it is not said again.
+    assert_eq!(state(&h, &id), "working");
+    assert_eq!(newest(&h)["id"], card["id"]);
+    fs::remove_file(tmp.path().join("agent/full")).unwrap();
+    answer(&h, &card, json!({"indices":[0]}));
+    heard(&h, 1).await;
+    until("the second try", || {
+        let asked = prompts(&tmp);
+        let hello = asked.iter().filter(|p| p.contains("\"text\":\"안녕\""));
+        (hello.count() == 2).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_foreman_found_is_a_card_whose_button_answers_it() {
+    let (_tmp, h) = setup();
+    let id = start(&h, "PICK-A-DAY");
+    let card = until("card", || {
+        Some(newest(&h)).filter(|m| m["question"].is_object())
+    })
+    .await;
+    let kinds: Vec<_> = items(&card["blocks"])
+        .iter()
+        .map(|b| s(&b["type"]).to_owned())
+        .collect();
+    assert_eq!(kinds, ["text", "calendar", "buttons"]);
+    assert_eq!(card["question"]["options"], json!(["등록", "무시"]));
+    assert_eq!(state(&h, &id), "needs_input");
+    answer(&h, &card, json!({"indices":[0]}));
+    // The end is said, and the same card shows how it is now.
+    let last = until("the end", || {
+        Some(newest(&h)).filter(|m| m["id"] != card["id"])
+    })
+    .await;
+    assert!(last["blocks"].is_null());
+    let page = on(&h, |st| st.page("chat", 1_000_000));
+    let now = items(&page["messages"])
+        .iter()
+        .find(|m| m["id"] == card["id"])
+        .unwrap();
+    assert_eq!(now["answer"], "등록");
+    let events = &now["blocks"][1]["days"][0]["events"];
+    assert_eq!(events, &json!([{"start":"15:00","title":"치과"}]));
+    assert_eq!(state(&h, &id), "done");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_in_words_closes_the_card() {
+    let (_tmp, h) = setup();
+    let id = start(&h, "PICK-A-DAY");
+    let card = until("card", || {
+        Some(newest(&h)).filter(|m| m["question"].is_object())
+    })
+    .await;
+    on(&h, |st| {
+        st.task_send(&json!({"id":id,"text":"응 등록해"}), &[])
+    });
+    let page = on(&h, |st| st.page("chat", 1_000_000));
+    let now = items(&page["messages"])
+        .iter()
+        .find(|m| m["id"] == card["id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&now["answer"], &now["closed"]),
+        (&json!("응 등록해"), &json!(true))
+    );
+}
+
+async fn chat_heard(h: &Hub, count: usize) -> Vec<V> {
+    until("reports to the chat", || {
+        let mut all = reports(h);
+        all.retain(|r| r["channelId"] == "chat");
+        (all.len() >= count).then_some(all)
+    })
+    .await
+}
+fn work_ended(h: &Hub, task: &str, text: &str) {
+    let event =
+        json!({"kind":"work","channelId":foreman::ROOM,"task":task,"text":text,"wake":true});
+    on(h, |st| st.emit("engine", event));
+}
+async fn told(tmp: &tempfile::TempDir, words: &str) {
+    until(words, || {
+        prompts(tmp).iter().any(|p| p.contains(words)).then_some(())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_comes_while_the_foreman_is_busy_with_a_task_is_not_lost() {
+    let (tmp, h) = setup();
+    let id = start(&h, "HOLD");
+    told(&tmp, "HOLD").await;
+    on(&h, |st| {
+        st.task_send(&json!({"id":id,"text":"주차되는 곳으로"}), &[])
+    });
+    work_ended(&h, &id, "첫째 결과");
+    work_ended(&h, &id, "둘째 결과");
+    let first = chat_heard(&h, 1).await.remove(0);
+    assert_eq!(first["state"], "started");
+    let all = chat_heard(&h, 4).await;
+    assert_eq!(all[3]["state"], "done");
+    for words in ["주차되는 곳으로", "첫째 결과", "둘째 결과"] {
+        told(&tmp, words).await;
+    }
+    assert_eq!(state(&h, &id), "done");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn results_arrive_while_a_question_is_open_and_after_a_failure() {
+    let (tmp, h) = setup();
+    let id = start(&h, "WHICH-ONE");
+    chat_heard(&h, 1).await;
+    work_ended(&h, &id, "첫째 결과");
+    told(&tmp, "첫째 결과").await;
+    chat_heard(&h, 2).await;
+    assert_eq!(state(&h, &id), "needs_input");
+    foreman::report(
+        &h,
+        &json!({"task":id,"seq":1000}),
+        "stopped",
+        "못 했어요".into(),
+    )
+    .await;
+    assert_eq!(state(&h, &id), "failed");
+    work_ended(&h, &id, "둘째 결과");
+    told(&tmp, "둘째 결과").await;
+    chat_heard(&h, 4).await;
+    // What the user stopped stays silent.
+    on(&h, |st| st.task_send(&json!({"id":id,"text":"HOLD"}), &[]));
+    on(&h, |st| st.task_send(&json!({"id":id,"stop":true}), &[]));
+    work_ended(&h, &id, "셋째 결과");
+    let next = start(&h, "다른 일");
+    until("next", || (state(&h, &next) == "done").then_some(())).await;
+    assert!(!prompts(&tmp).iter().any(|p| p.contains("셋째 결과")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_other_side_of_a_conversation_never_sees_what_the_ai_was_told() {
+    let (_tmp, h) = setup();
+    let event = json!({"kind":"program","extensionId":"bot","channelId":"chat","reply":true,
+        "text":"SECRET-INSTRUCTION","lines":"WHOSE-DAY","wake":true});
+    on(&h, |st| st.emit("engine", event));
+    let sent = until("reply", || {
+        let sent = on(&h, |st| {
+            Ok(st.programs.get("bot").map(|p| p.outbox.clone()))
+        });
+        sent.filter(|o| !o.is_empty())
+    })
+    .await;
+    assert_eq!(sent, [json!({"text":"그건 지금 확인할 수 없어요."})]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_that_lasts_is_told_once() {
+    let (tmp, h) = setup_and(|dir| fs::write(dir.join("full"), "").unwrap());
+    write(&h, "안녕");
+    let card = says(&h, "사용 한도").await;
+    let program = tmp.path().join("agent/fake-acp");
+    for left in ["2 hours", "1 hour"] {
+        h.care.failed(
+            &program.to_string_lossy(),
+            crate::care::Trouble::Full(left.into()),
+            false,
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(newest(&h)["id"], card["id"]);
+    // Pressing it tries again, which ends in one new card.
+    answer(&h, &card, json!({"indices":[0]}));
+    until("card", || {
+        Some(newest(&h)).filter(|m| m["id"] != card["id"] && m["question"].is_object())
+    })
+    .await;
+    let page = on(&h, |st| st.page("chat", 1_000_000));
+    let cards = items(&page["messages"])
+        .iter()
+        .filter(|m| m["question"].is_object());
+    assert_eq!(cards.count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_brief_that_is_not_due_any_more_takes_no_turn() {
+    let (tmp, h) = setup();
+    for _ in 0..3 {
+        on(&h, |st| st.ask_brief());
+    }
+    start(&h, "표를 찾는다");
+    heard(&h, 1).await;
+    assert!(!prompts(&tmp).iter().any(|p| p.contains("\"brief\"")));
+}
+
+#[test]
+fn only_the_hub_can_use_its_own_buttons() {
+    let forged = crate::programs::forged;
+    for key in ["program.mail", "modori-hub-retry-3", "modori-permission-1"] {
+        assert!(forged(&json!({"key":key})));
+        assert!(forged(
+            &json!({"text":"","blocks":[{"type":"text"},{"type":"buttons","key":key}]})
+        ));
+    }
+    assert!(!forged(&json!({"key":"pick","blocks":[{"key":"pick"}]})));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_started_for_one_message_does_not_stand_for_the_next() {
+    let (_tmp, h) = setup();
+    let key = h.turns.key("chat");
+    h.turns.add(
+        "chat",
+        &json!({"kind":"message","id":"m1","channelId":"chat"}),
+    );
+    let call = json!({"key":key,"tool":"work_start","arguments":{"title":"찾기","task":"표"}});
+    assistant::tool(&h, &call).await.unwrap();
+    assert!(h.turns.handed("chat"));
+    assert!(!h.turns.handed("chat"));
+}

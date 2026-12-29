@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -25,16 +24,5 @@ void main() {
     await expectLater(api.sendRequest('한 번'), throwsA(isA<HubUnreachable>()));
     await expectLater(api.health(), throwsA(predicate((e) => e.toString().contains('401'))));
     expect(calls, ['GET', 'GET', 'POST', 'GET']);
-  });
-
-  test('query parameters survive encoding and JSON is decoded as UTF-8', () async {
-    final api = HttpHubRepository(
-      await mockHub((r) async {
-        expect(r.url.queryParameters['q'], 'a & b#한글');
-        return http.Response.bytes(utf8.encode('{"items":[{"name":"기억"}]}'), 200);
-      }),
-    );
-    addTearDown(api.close);
-    expect((await api.memories('a & b#한글')).single['name'], '기억');
   });
 }

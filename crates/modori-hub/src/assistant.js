@@ -52,6 +52,14 @@ export default async function (pi) {
       },
     });
   }
+  pi.on("session_shutdown", () => {
+    hub.kill();
+  });
+  // The foreman keeps all that omo has, and gets the hub's tools beside it.
+  if (!role.reading) {
+    pi.on("before_agent_start", (event) => ({ systemPrompt: event.systemPrompt + "\n\n" + role.prompt }));
+    return;
+  }
   // Its own tools stay away, also when another extension turns them on.
   const own = new Set([...role.reading, ...tools.map((t) => t.name)]);
   const keep = () => pi.setActiveTools([...own]);
@@ -65,7 +73,4 @@ export default async function (pi) {
     },
     { runLast: true },
   );
-  pi.on("session_shutdown", () => {
-    hub.kill();
-  });
 }

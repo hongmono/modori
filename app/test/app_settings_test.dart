@@ -138,25 +138,15 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('modori/haptics'), null);
   });
 
-  testWidgets('the settings show the list, with the rare ones folded', (t) async {
-    final app = await pumpApp(t, const Size(390, 1800));
+  testWidgets('the settings show only what people look for there', (t) async {
+    await pumpApp(t, const Size(390, 1800));
     showSettings(t.element(find.byType(Scaffold).first));
     await t.pumpAndSettle();
-    expect(find.text('진동 세기'), findsOneWidget);
-    expect(find.text('길게 누를 때'), findsNothing);
-    await t.tap(find.byKey(const ValueKey('more-진동')));
-    await t.pumpAndSettle();
-    expect(find.text('길게 누를 때'), findsOneWidget);
-    await t.tap(find.descendant(of: find.byKey(const ValueKey('setting-hapticHold')), matching: find.byType(Switch)));
-    await t.pumpAndSettle();
-    expect(app.settings.value('hapticHold'), false);
-    await t.tap(find.descendant(of: find.byKey(const ValueKey('setting-haptics')), matching: find.byType(Switch)));
-    await t.pumpAndSettle();
-    expect(find.text('진동 세기'), findsNothing);
-    await t.enterText(find.byKey(const ValueKey('settings-search')), '애니메이션');
-    await t.pumpAndSettle();
-    expect(find.text('화면이 바뀌는 속도'), findsOneWidget);
-    expect(find.text('보내기 애니메이션'), findsOneWidget);
-    expect(find.text('글자 크기'), findsNothing);
+    for (final name in ['화면 모드', '글자 크기', '채팅과 질문 알림', '허브 주소']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    for (final name in ['강조색', '진동', '화면이 바뀌는 속도', '보내기 애니메이션', '알림 미리보기', '이미지 캐시 비우기']) {
+      expect(find.text(name), findsNothing, reason: name);
+    }
   });
 }

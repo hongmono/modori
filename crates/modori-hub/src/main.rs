@@ -13,8 +13,11 @@ mod about;
 mod acp;
 mod assistant;
 mod bots;
+mod buttons;
 mod call;
 mod capsule;
+mod cards;
+mod care;
 mod character;
 mod chat;
 mod commitments;
@@ -25,6 +28,8 @@ mod door;
 mod engine;
 mod extensions;
 mod files;
+mod foreman;
+mod guess;
 mod handoffs;
 mod http;
 mod input;
@@ -41,7 +46,9 @@ mod posts;
 mod prefs;
 mod profile;
 mod programs;
+mod provide;
 mod push;
+mod recall;
 mod relocate;
 mod room;
 mod screens;
@@ -54,6 +61,7 @@ mod voice;
 mod widget_art;
 mod widgets;
 mod works;
+mod writing;
 
 #[cfg(not(target_os = "macos"))]
 compile_error!("The hub runs on macOS only.");
@@ -432,6 +440,7 @@ impl Store {
             st.refresh()?;
         }
         st.load_works()?;
+        st.seat_foreman()?;
         // Neither may a file the assistant wrote.
         if st.poll_files().is_err() {
             eprintln!("extension files unavailable");
@@ -522,6 +531,11 @@ struct Hub {
     tailnet: Arc<tailnet::Tailnet>,
     /// What the assistant's channels are answering, see `assistant.rs`.
     turns: assistant::Turns,
+    /// Replies that are being written, by channel. They are nowhere else until
+    /// they are whole, see `writing.rs`.
+    writing: writing::Writing,
+    /// What keeps the assistant from answering, see `care.rs`.
+    care: care::Care,
 }
 impl Hub {
     async fn run<T: Send + 'static>(
@@ -584,8 +598,14 @@ async fn main() -> Result<()> {
                 assistants: Default::default(),
                 tailnet: Arc::new(tailnet::Tailnet::new(setup::tailscale)),
                 turns: Default::default(),
+                writing: Default::default(),
+                care: Default::default(),
             };
             engine::link_command(&hub.c);
+            if care::on(&hub.c) {
+                provide::use_own(&hub.c);
+                provide::tidy();
+            }
             update::tidy(&hub.c);
             http::serve(hub).await
         }
@@ -599,12 +619,12 @@ async fn main() -> Result<()> {
             library::cli(&Config::load()?);
             Ok(())
         }
-        Some("send" | "ask" | "react" | "status" | "event" | "settings") => {
+        Some("send" | "ask" | "react" | "status" | "event" | "settings" | "watchers") => {
             engine::cli(Config::load()?, &args).await
         }
         _ => {
             println!(
-                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | settings [ID VALUE [DEVICE]] | schedules | extensions"
+                "{DISPLAY_NAME} ({PRODUCT})\n{SLUG} hub status|install|start|stop|uninstall --json\n{SLUG} install | uninstall | detect | serve | status | send TEXT | ask QUESTION OPTION... | react ID EMOJI | event JSON | settings [ID VALUE [DEVICE]] | watchers [ID on|off|run] | schedules | extensions"
             );
             Ok(())
         }

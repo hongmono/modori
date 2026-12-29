@@ -112,7 +112,7 @@ fn usable(x: &str) -> bool {
 }
 
 /// Where the CLIs keep their settings. Only read.
-fn config_dir(program: &str, home: &Path) -> PathBuf {
+pub(super) fn config_dir(program: &str, home: &Path) -> PathBuf {
     let var = |key: &str| envvar(key).map(PathBuf::from);
     match program {
         "agy" => home.join(".gemini/antigravity-cli"),

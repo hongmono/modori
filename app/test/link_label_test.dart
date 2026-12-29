@@ -1,12 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:markdown/markdown.dart' as md;
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/link_label.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 
-String html(String text) => md.markdownToHtml(text, extensionSet: md.ExtensionSet.gitHubFlavored, inlineSyntaxes: [ShortLinkSyntax()]);
+/// The link of the text, and what is read there.
+Future<(String?, String)> show(WidgetTester tester, String text) async {
+  await tester.pumpWidget(MaterialApp(
+    theme: buildTheme(Brightness.light),
+    home: Scaffold(body: MarkdownText(text, key: ValueKey(text), style: const TextStyle(fontSize: 17))),
+  ));
+  String? url;
+  final all = tester.allWidgets.whereType<RichText>().map((r) => r.text).toList();
+  // visitChildren passes over a span that only wraps others, as a link does.
+  void look(InlineSpan span) {
+    if (span is LinkTextSpan) url = span.url;
+    if (span is TextSpan) span.children?.forEach(look);
+  }
+
+  all.forEach(look);
+  return (url, all.map((s) => s.toPlainText()).join());
+}
 
 void main() {
   group('linkLabel', () {
@@ -29,37 +44,15 @@ void main() {
     });
   });
 
-  group('ShortLinkSyntax', () {
-    test('a bare address links the whole address under its short label', () {
-      expect(html('보세요 https://github.com/example/project/releases/tag/v1.2.3.'),
-          '<p>보세요 <a href="https://github.com/example/project/releases/tag/v1.2.3">github.com/example/…/v1.2.3</a>.</p>\n');
-    });
-    test('a labelled link and code stay as written', () {
-      expect(html('[여기](https://a.com/x/y/z/w)'), '<p><a href="https://a.com/x/y/z/w">여기</a></p>\n');
-      expect(html('`https://a.com/x/y/z/w`'), '<p><code>https://a.com/x/y/z/w</code></p>\n');
-    });
-    test('a closing parenthesis of the sentence is not part of the address', () {
-      expect(html('(https://a.com/b)'), '<p>(<a href="https://a.com/b">a.com/b</a>)</p>\n');
-      expect(html('https://en.wikipedia.org/wiki/Foo_(bar)'), contains('href="https://en.wikipedia.org/wiki/Foo_(bar)"'));
-    });
-    test('an address inside a word is not a link', () {
-      expect(html('xhttps://a.com'), '<p>xhttps://a.com</p>\n');
-    });
+  testWidgets('a bare address links the whole address under its short label', (tester) async {
+    const long = 'https://github.com/example/project/releases/tag/v1.2.3';
+    expect(await show(tester, '보세요 $long.'), (long, '보세요 github.com/example/…/v1.2.3.'));
+    expect(await show(tester, '(https://a.com/b)'), ('https://a.com/b', '(a.com/b)'));
+    expect((await show(tester, 'https://en.wikipedia.org/wiki/Foo_(bar)')).$1, 'https://en.wikipedia.org/wiki/Foo_(bar)');
   });
 
-  testWidgets('a tap on the short label opens the whole address', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(Brightness.light),
-      home: const Scaffold(body: MarkdownText('링크 https://github.com/example/project/releases/tag/v1.2.3 끝', style: TextStyle(fontSize: 17))),
-    ));
-    final rich = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text).whereType<TextSpan>();
-    TextSpan? link;
-    for (final root in rich) {
-      root.visitChildren((span) {
-        if (span is TextSpan && span.recognizer is TapGestureRecognizer) link = span;
-        return true;
-      });
-    }
-    expect(link?.text, 'github.com/example/…/v1.2.3');
+  testWidgets('a labelled link and code stay as written', (tester) async {
+    expect(await show(tester, '[여기](https://a.com/x/y/z/w)'), ('https://a.com/x/y/z/w', '여기'));
+    expect(await show(tester, '`https://a.com/x/y/z/w`'), (null, 'https://a.com/x/y/z/w'));
   });
 }

@@ -123,7 +123,7 @@ async fn an_extension_gives_the_assistant_a_tool_without_a_restart() {
     }
     assert_eq!(call(&h, &key, "messenger_none", json!({})).await, Err(400));
     // The process that runs is told once the file changes.
-    assert_eq!(assistant::kit(&h).await.unwrap(), before.kit);
+    assert_eq!(assistant::kit(&h, "chat").await.unwrap(), before.kit);
     h.run(|st| {
         let mut m = messenger();
         m["enabled"] = json!(false);
@@ -132,7 +132,7 @@ async fn an_extension_gives_the_assistant_a_tool_without_a_restart() {
     })
     .await
     .unwrap();
-    assert_ne!(assistant::kit(&h).await.unwrap(), before.kit);
+    assert_ne!(assistant::kit(&h, "chat").await.unwrap(), before.kit);
     assert_eq!(
         call(&h, &key, "messenger_find", json!({"text":"회의"})).await,
         Err(400)

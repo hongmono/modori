@@ -168,6 +168,22 @@ impl Agent {
         p.env("ENABLE_TOOL_SEARCH", "false");
         Ok(p)
     }
+    /// Has omo or pi load an extension beside all that the user set up for it.
+    pub fn beside(
+        &self,
+        c: &Config,
+        command: &mut Command,
+        name: &str,
+        (flags, more): &(String, Vec<(String, String)>),
+    ) -> Result<()> {
+        if let Launcher::Adapter { cli: var, .. } = &self.launcher {
+            let cli =
+                engine::executable(self.program).ok_or_else(|| anyhow!("engine unavailable"))?;
+            command.env(var, script(c, name, &cli, flags)?);
+            command.envs(more.iter().map(|(k, v)| (k, v)));
+        }
+        Ok(())
+    }
     /// The mode in which the assistant can change nothing. Claude Code needs
     /// none: it is started without tools.
     fn safe_mode(&self) -> Option<&'static str> {
@@ -311,6 +327,10 @@ pub enum Step {
     Withdrawn(String),
     /// What the CLI is doing now, for the capsule.
     Doing(String),
+    /// The reply as far as it is written. A tool call after it starts it anew.
+    Writing(String),
+    /// What the assistant read with a tool of the CLI's own.
+    Found(String),
     Reply(Result<Answer>),
     /// The CLI does not have the conversation any more. Nothing has run.
     Lost,
@@ -467,6 +487,14 @@ impl Client {
     /// A tool is running, which may take long without news.
     pub fn tooling(&self) -> bool {
         self.turn.as_ref().is_some_and(|t| !t.tools.is_empty())
+    }
+    /// Takes back what waits for the conversation to open. False once a turn began.
+    pub fn take_back(&mut self) -> bool {
+        let waits = self.turn.is_none();
+        if waits {
+            self.queue.clear();
+        }
+        waits
     }
     /// Ends the turn in progress. Its permissions are cancelled with it.
     pub fn cancel(&mut self) -> Vec<V> {
@@ -713,6 +741,7 @@ impl Client {
         let Some(turn) = &mut self.turn else {
             return vec![];
         };
+        let mut steps = vec![];
         let id = s(&u["toolCallId"]).to_owned();
         let status = s(&u["status"]);
         let kind = s(&u["sessionUpdate"]);
@@ -736,6 +765,7 @@ impl Client {
                     turn.text = rest.to_owned();
                     self.notice = None;
                 }
+                steps.push(Step::Writing(turn.text.clone()));
             }
             "tool_call" | "tool_call_update" => {
                 if kind == "tool_call" {
@@ -746,13 +776,24 @@ impl Client {
                 } else if !status.is_empty() || u["sessionUpdate"] == "tool_call" {
                     turn.tools.insert(id.clone());
                 }
+                if status == "completed" && self.role.is_some() {
+                    let found: Vec<_> = items(&u["content"])
+                        .iter()
+                        .map(|c| s(&c["content"]["text"]))
+                        .filter(|text| !text.is_empty())
+                        .collect();
+                    if !found.is_empty() {
+                        steps.push(Step::Found(found.join("\n")));
+                    }
+                }
                 if status == "failed" && !turn.decided.contains(&id) && refused(u) {
                     turn.blocked.push(engine::blocked(&title(u), &input(u)));
                 }
             }
             _ => (),
         }
-        capsule::doing(u).map(Step::Doing).into_iter().collect()
+        steps.extend(capsule::doing(u).map(Step::Doing));
+        steps
     }
     /// What the CLI asks of the hub. It reads and runs everything itself, so
     /// only a permission is answered.

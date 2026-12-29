@@ -244,33 +244,35 @@ impl Store {
         }
         let what: V = serde_json::from_str(s(&a["what"]))?;
         if what["kind"] == "hub" {
-            let message = what["message"].as_str().map(str::to_owned);
+            let messages: Vec<_> = what["message"]
+                .as_str()
+                .map(str::to_owned)
+                .into_iter()
+                .collect();
             let (tool, args) = (s(&what["tool"]), &what["arguments"]);
-            return Ok(
-                match self.set_going(tool, args, s(&a["room"]), message.as_ref()) {
-                    Ok(v) => {
-                        self.execute(
-                            "UPDATE actions SET result=? WHERE id=?",
-                            params![v.to_string(), id],
-                        )?;
-                        set("done")?;
-                        match tool {
-                            "schedule_save" => "저장했어요",
-                            "setting_change" => "바꿨어요",
-                            _ => "맡겼어요",
-                        }
-                        .into()
+            return Ok(match self.set_going(tool, args, s(&a["room"]), &messages) {
+                Ok(v) => {
+                    self.execute(
+                        "UPDATE actions SET result=? WHERE id=?",
+                        params![v.to_string(), id],
+                    )?;
+                    set("done")?;
+                    match tool {
+                        "schedule_save" => "저장했어요",
+                        "setting_change" => "바꿨어요",
+                        _ => "맡겼어요",
                     }
-                    Err(e) => {
-                        self.execute(
-                            "UPDATE actions SET result=? WHERE id=?",
-                            params![e.to_string(), id],
-                        )?;
-                        set("failed")?;
-                        "하지 못했어요. 다시 말씀해 주세요".into()
-                    }
-                },
-            );
+                    .into()
+                }
+                Err(e) => {
+                    self.execute(
+                        "UPDATE actions SET result=? WHERE id=?",
+                        params![e.to_string(), id],
+                    )?;
+                    set("failed")?;
+                    "하지 못했어요. 다시 말씀해 주세요".into()
+                }
+            });
         }
         set("approved")?;
         Ok(match self.found(s(&what["tool"])) {

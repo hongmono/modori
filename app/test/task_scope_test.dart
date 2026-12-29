@@ -4,6 +4,7 @@ import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/domain/models.dart';
 import 'package:modori/core/ui/theme.dart';
 
+import 'package:modori/features/settings/presentation/settings.dart' show SettingsSheet;
 import 'support/fake_hub.dart';
 
 Future<void> openSettings(WidgetTester tester) async {
@@ -62,22 +63,15 @@ void main() {
     expect(find.byTooltip('설정'), findsNothing);
   });
 
-  testWidgets('the settings button opens the sheet, its search narrows rows, and 완료 closes it', (tester) async {
+  testWidgets('the settings button opens the sheet and 완료 closes it', (tester) async {
     await pumpApp(tester, const Size(410, 920));
     await openSettings(tester);
     expect(find.text('화면 모드'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '주소');
-    await tester.pumpAndSettle();
-    expect(find.text('허브 주소'), findsOneWidget);
-
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '다크');
-    await tester.pumpAndSettle();
-    expect(find.text('화면 모드'), findsOneWidget);
-    expect(find.text('허브 주소'), findsNothing);
+    await showRow(tester, find.text('허브 주소'));
 
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
-    expect(find.text('설정 검색'), findsNothing);
+    expect(find.text('화면 모드'), findsNothing);
   });
 
   testWidgets('switching to light inside the sheet repaints the sheet itself', (tester) async {
@@ -99,7 +93,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('sidebar')), matching: find.byTooltip('설정')));
     await tester.pumpAndSettle();
-    expect(find.text('설정 검색'), findsOneWidget);
+    expect(find.byType(SettingsSheet), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();

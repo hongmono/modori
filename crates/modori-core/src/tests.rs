@@ -31,13 +31,22 @@ async fn reconnect_replays_after_checkpoint_and_skips_stale_events() {
         assert_eq!(headers[modori_protocol::APP_HEADER],"1");
         log.lock().unwrap().push(uri.query().unwrap().to_owned());
         if uri.query()==Some("since=latest") {
-            "event: ready\r\ndata: 9\r\n\r\nevent: chat.updated\nid: 10\ndata: {}\n\n"
+            "event: ready\r\ndata: 9\r\n\r\nevent: chat.writing\ndata: {\"room\":\"chat\"}\n\nevent: chat.updated\nid: 10\ndata: {}\n\n"
         }else{
             "id: 10\nevent: chat.updated\n\nid: 8\nevent: task.updated\n\nid: 11\nevent: session.updated\n\nid: 12\nevent: chat.updated\ndata: {\"subject\":\"navigation\"}\n\n"
         }
     }))).await;
     let feed = events::subscribe(hub(base), false);
-    for expected in ["spaces", "chat", "chat", "sessions", "spaces", "chat"] {
+    for expected in [
+        "writing {}",
+        "spaces",
+        "chat",
+        "writing {\"room\":\"chat\"}",
+        "chat",
+        "sessions",
+        "spaces",
+        "chat",
+    ] {
         assert_eq!(
             timeout(Duration::from_secs(4), feed.next())
                 .await

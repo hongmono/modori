@@ -10,9 +10,8 @@ import 'package:a2ui_flutter/basic_catalog.dart' as v1;
 import 'package:a2ui_flutter/v0_9/basic_catalog.dart' as v09;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:markdown/markdown.dart' as md;
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:modori/features/chat/domain/emphasis.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 import 'package:modori/features/chat/domain/link_label.dart';
 import 'package:html/parser.dart' as parser;
 import 'package:url_launcher/url_launcher.dart';
@@ -119,64 +118,107 @@ class _RichMessageState extends State<RichMessage> {
 }
 
 class MarkdownText extends StatelessWidget {
-  const MarkdownText(this.text, {super.key, required this.style});
+  const MarkdownText(this.text, {super.key, required this.style, this.streaming = false});
   final String text;
   final TextStyle style;
+
+  /// More of the text is still to come.
+  final bool streaming;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final brightness = Theme.brightnessOf(context);
     final size = style.fontSize!;
     final code = style.copyWith(fontFamily: _mono, fontFamilyFallback: const [fontFamily], fontSize: size * 0.82, height: 1.5);
     // One step of space between paragraphs, lists and their items, and more above a heading,
     // so a long answer reads in parts. A heading belongs to what follows it.
     final gap = (size * 0.76).roundToDouble();
     EdgeInsets above(double factor) => EdgeInsets.only(top: (size * factor).roundToDouble());
-    final sheet = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-      p: style,
-      blockSpacing: gap,
-      strong: TextStyle(fontWeight: FontWeight.w700, color: style.color),
-      em: const TextStyle(fontStyle: FontStyle.italic),
-      listBullet: style.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
-      listIndent: (size * 1.3).roundToDouble(),
-      listBulletPadding: const EdgeInsets.only(right: 6),
-      h1: style.copyWith(fontSize: size * 1.35, fontWeight: FontWeight.w700, height: 1.3, letterSpacing: -0.3),
-      h1Padding: above(0.7),
-      h2: style.copyWith(fontSize: size * 1.18, fontWeight: FontWeight.w700, height: 1.35, letterSpacing: -0.2),
-      h2Padding: above(0.55),
-      h3: style.copyWith(fontSize: size * 1.06, fontWeight: FontWeight.w600, height: 1.4),
-      h3Padding: above(0.4),
-      h4: style.copyWith(fontWeight: FontWeight.w600),
-      h4Padding: above(0.3),
-      h5: style.copyWith(fontWeight: FontWeight.w600, color: p.textMuted),
-      h6: style.copyWith(fontWeight: FontWeight.w600, color: p.textMuted),
-      // Inline code sits on the selected fill, a soft tint without an outline, a little larger than block code.
-      code: code.copyWith(fontSize: size * 0.88, height: null, color: style.color, backgroundColor: p.selected),
-      codeblockDecoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14), boxShadow: p.cardShadow),
-      blockquote: style.copyWith(color: p.textMuted),
-      blockquoteDecoration: BoxDecoration(
-        border: Border(left: BorderSide(color: p.textMuted.withValues(alpha: .4), width: 3)),
-      ),
-      blockquotePadding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
-      tableHead: style.copyWith(fontWeight: FontWeight.w700),
-      tableBody: style,
-      tableBorder: TableBorder(horizontalInside: BorderSide(color: p.line)),
-      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      horizontalRuleDecoration: BoxDecoration(
-        border: Border(top: BorderSide(color: p.line)),
-      ),
-      a: style.copyWith(color: p.link, decoration: TextDecoration.underline, decorationColor: p.link.withValues(alpha: .5)),
+    TextStyle head(double factor, FontWeight weight, {double? height, double spacing = 0, Color? color}) =>
+        style.copyWith(fontSize: size * factor, fontWeight: weight, height: height, letterSpacing: spacing, color: color);
+    final data = GptMarkdownThemeData(
+      brightness: brightness,
+      h1: head(1.35, FontWeight.w700, height: 1.3, spacing: -0.3),
+      h2: head(1.18, FontWeight.w700, height: 1.35, spacing: -0.2),
+      h3: head(1.06, FontWeight.w600, height: 1.4),
+      h4: head(1, FontWeight.w600),
+      h5: head(1, FontWeight.w600, color: p.textMuted),
+      h6: head(1, FontWeight.w600, color: p.textMuted),
+      autoAddDividerLineAfterH1: false,
+      linkColor: p.link,
+      linkHoverColor: p.link,
+      hrLineColor: p.line,
     );
-    return MarkdownBody(
-      data: joinKoreanEmphasis(text),
-      onTapLink: (_, href, _) => openLink(href),
-      styleSheet: sheet,
-      builders: {'pre': _CodeBlockBuilder(code)},
-      inlineSyntaxes: [ShortLinkSyntax()],
-      softLineBreak: true,
-      imageBuilder: (uri, title, alt) => Text('[${alt ?? '그림'}]', style: style.copyWith(color: p.textMuted)),
+    final sheet = GptMarkdownStyleSheet(
+      blockSpacing: gap,
+      heading: HeadingStyle(padding: above(0.5), showDivider: false),
+      link: LinkStyle(color: p.link, hoverColor: p.link, decoration: TextDecoration.underline),
+      // Inline code sits on the selected fill, a soft tint without an outline, a little larger than block code.
+      inlineCode: InlineCodeStyle(
+        fontFamily: _mono,
+        fontFamilyFallback: const [fontFamily],
+        fontSizeFactor: 0.88,
+        color: style.color,
+        backgroundColor: p.selected,
+        borderWidth: 0,
+      ),
+      list: ListStyle(
+        bulletColor: p.textMuted,
+        markerTextStyle: style.copyWith(color: p.textMuted, fontWeight: FontWeight.w600),
+      ),
+      table: TableStyle(
+        borderColor: p.line,
+        cellPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        headerBackground: p.selected,
+        headerTextStyle: style.copyWith(fontWeight: FontWeight.w700),
+      ),
+      blockQuote: BlockQuoteStyle(
+        barWidth: 3,
+        barColor: p.textMuted.withValues(alpha: .4),
+        padding: const EdgeInsetsDirectional.only(start: 12),
+        textStyle: style.copyWith(color: p.textMuted),
+      ),
+      hr: HrStyle(color: p.line, thickness: 1),
+    );
+    // The package draws with the material library of its own, which knows nothing of the app's theme.
+    return mui.Theme(
+      data: mui.ThemeData(brightness: brightness, fontFamily: fontFamily),
+      child: GptMarkdownTheme(
+        gptThemeData: data,
+        child: GptMarkdown(
+          streaming ? closeMarks(text) : text,
+          style: style,
+          styleSheet: sheet,
+          isStreaming: streaming,
+          // HTML in an answer is shown as written. Cards have a renderer of their own.
+          html: false,
+          onLinkTap: (url, _) => openLink(url),
+          inlineLinkBuilder: (link) => _link(link, p.link),
+          imageBuilder: (_, _, _, _) => Text('[그림]', style: style.copyWith(color: p.textMuted)),
+          codeBuilder: (_, language, source, _) => _CodeBlock(source, language: language, style: code),
+        ),
+      ),
     );
   }
+}
+
+/// A bare address reads short and still opens the whole of it.
+InlineSpan _link(LinkBuildDetails link, Color color) {
+  final style = link.style.copyWith(color: color, decoration: TextDecoration.underline, decorationColor: color.withValues(alpha: .5));
+  return link.defaultSpan(style: style, children: link.isAutolink ? [TextSpan(text: linkLabel(link.url), style: style)] : null);
+}
+
+/// A bold run or a code span that is not closed yet, with its end added, so
+/// that no loose marks flicker while the text is written.
+String closeMarks(String text) {
+  final line = text.substring(text.lastIndexOf('\n') + 1);
+  if (RegExp(r'^\s*(`{3,}|~{3,})', multiLine: true).allMatches(text).length.isOdd) return text;
+  if ('`'.allMatches(line).length.isOdd) return line.endsWith('`') ? text.substring(0, text.length - 1) : '$text`';
+  if ('**'.allMatches(line).length.isOdd) {
+    return line.endsWith('**') ? text.substring(0, text.length - 2) : '${text.trimRight()}**';
+  }
+  return text;
 }
 
 Future<bool> copyChatText(BuildContext context, String text) async {
@@ -189,42 +231,44 @@ Future<bool> copyChatText(BuildContext context, String text) async {
   }
 }
 
-class _CodeBlockBuilder extends MarkdownElementBuilder {
-  _CodeBlockBuilder(this.style);
+class _CodeBlock extends StatelessWidget {
+  const _CodeBlock(this.code, {required this.language, required this.style});
+  final String code, language;
   final TextStyle style;
 
   @override
-  Widget visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {
-    // Markdown appends one newline to nonempty code. Keep all user-entered whitespace.
-    final raw = element.textContent;
-    final code = raw.endsWith('\n') ? raw.substring(0, raw.length - 1) : raw;
-    final language = element.children?.whereType<md.Element>().firstOrNull?.attributes['class']?.replaceFirst('language-', '');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  language ?? '코드',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: context.palette.textMuted),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14), boxShadow: p.cardShadow),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    language.isEmpty ? '코드' : language,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: p.textMuted),
+                  ),
                 ),
-              ),
-              _CopyCode(code, key: ValueKey(code)),
-            ],
+                _CopyCode(code, key: ValueKey(code)),
+              ],
+            ),
           ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Text(code, style: style, softWrap: false),
-        ),
-      ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Text(code, style: style, softWrap: false),
+          ),
+        ],
+      ),
     );
   }
 }

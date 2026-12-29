@@ -23,6 +23,7 @@ import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/dots.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/notice.dart';
@@ -46,7 +47,6 @@ import 'package:modori/features/chat/presentation/voice_input.dart';
 import 'package:modori/features/chat/presentation/voice_wave.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
-import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/tasks_panel.dart';
 import 'package:modori/features/settings/presentation/update_banner.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
@@ -183,7 +183,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   // qualify: opening a room or paging backwards never animates history.
   void _arrivals(AppState s) {
     _delays.clear();
-    _helpers = s.chat.roomId == 'chat' ? s.workState.helpers : const [];
     _readArrivals(s);
     // A previous capsule may still be fading out in AnimatedSwitcher.
     if (!_shownCapsule && _capsule) _pill = GlobalKey();
@@ -191,10 +190,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   }
 
   // Stays above the composer, also while older messages are read.
-  bool get _capsule => _status != null || _helpers.isNotEmpty;
+  bool get _capsule => _status != null;
   bool _shownCapsule = false;
-  // The assistant's own helpers in the background of the main conversation.
-  List<WorkSession> _helpers = const [];
+
+  /// What the hub calls writing a reply, for apps that do not show it as it is written.
+  static const _writingStatus = '답을 쓰는 중이에요';
 
   void _readArrivals(AppState s) {
     if (s.chat.loadingRoom) {
@@ -210,7 +210,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     _latest = s.chat.messages.firstOrNull?.seq ?? 0;
     final fresh = last == null || last == _latest ? const <ChatMessage>[] : s.chat.messages.takeWhile((m) => m.seq > last).toList();
     final prior = _status;
-    final status = s.chat.room?.status;
+    // The reply itself is seen while it is written.
+    final said = s.chat.room?.status;
+    final status = s.chat.answering && said == _writingStatus ? null : said;
     final newest = s.chat.messages.firstOrNull;
     final edited = newest != null && newest.id == _edge?.id && newest.text != _edge?.text;
     _edge = newest;
@@ -243,10 +245,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     // At height zero a group of SizeTransitions fits the entire backlog
     // into one viewport, starting every photo decoder on the first frame.
     if (fresh.isEmpty || _away || fresh.length > 3) return;
-    final replies = fresh.reversed.where((m) => !m.mine);
+    final replies = fresh.reversed.where((m) => !m.mine && !s.chat.written.contains(m.id));
     // Both morphs share the clock. A fast reply can use its normal entrance
     // without restarting an outgoing paragraph mid-flight.
-    // While helpers run the capsule stays, so the reply does not grow out of it.
     final morph = _flight?.mine != true && prior != null && !_capsule && !_away && replies.isNotEmpty;
     final from = morph ? bubbleBounds(_surface, _pill) : null;
     final now = WidgetsBinding.instance.currentFrameTimeStamp;
@@ -481,8 +482,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   Widget build(BuildContext context) {
     ref.watch(foregroundProvider);
     ref.watch(chatProvider);
-    // Reading the work again changes its state often, the helpers only now and then.
-    ref.watch(taskProvider.select((work) => Object.hashAll(work.helpers)));
     ref.watch(overviewProvider);
     ref.watch(updateProvider.select(showsBanner));
     ref.watch(serverUpdateProvider.select((v) => v.notify));
@@ -941,12 +940,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                           ? const SizedBox(width: double.infinity)
                           : ProgressCapsule(
                               _status,
-                              helpers: _helpers,
-                              onHelpers: switch (widget.tasks) {
-                                // The list is beside the conversation already.
-                                final tasks? when !tasks.open => tasks.onTap,
-                                _ => null,
-                              },
                               anchor: _pill,
                               character: s.chat.roomId == 'chat' && !compact,
                             ),
@@ -1072,6 +1065,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       ));
     }
     final messages = _timelineMessages(s.chat.messages);
+    // Further back it would move the lines that are being read.
+    final answering = s.chat.answering && !_away && !s.chat.alerts;
     if (_tiles.length > messages.length + 32) {
       final present = messages.map((m) => m.seq).toSet();
       _tiles.removeWhere((seq, _) => !present.contains(seq));
@@ -1087,7 +1082,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         photoAnchor: flight?.photoTarget,
         fileAnchors: flight == null ? const [] : [for (final doc in flight.docs) doc.target],
         localPhotos: pending || m.id == _sentId ? _localPhotos : const [],
-        aboveComposer: pending || (!s.chat.alerts && _outgoing == null && m == messages.first),
+        aboveComposer: !answering && (pending || (!s.chat.alerts && _outgoing == null && m == messages.first)),
         beforeReply: beforeReply,
       );
       out.add((m.id, pending ? IgnorePointer(child: tile) : tile));
@@ -1095,9 +1090,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
 
     // Newest first: the message below messages[i] is messages[i - 1].
     for (var i = messages.length - 1; i >= 0; i--) {
-      addMessage(messages[i], beforeReply: !s.chat.alerts && i > 0 && !messages[i].mine && !messages[i - 1].mine);
+      final reply = i > 0 ? !messages[i - 1].mine : answering;
+      addMessage(messages[i], beforeReply: !s.chat.alerts && reply && !messages[i].mine);
     }
     if (_outgoing case final pending?) addMessage(pending, pending: true);
+    if (answering) out.add(('writing-${s.chat.roomId}', _Writing(s.chat.writtenIn(s.chat.roomId))));
     if (s.chat.chatError != null) out.add(('chat-error', _Bubble(mine: false, text: s.chat.chatError!)));
     if (s.error != null) out.add(('error', _Bubble(mine: false, text: s.error!)));
     return out;
@@ -1188,6 +1185,36 @@ class _Hello extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The reply while it is written, laid out as the message that takes its place.
+class _Writing extends StatelessWidget {
+  const _Writing(this.text);
+  final ValueNotifier<String> text;
+
+  // A card is drawn when it is whole.
+  static final _card = RegExp(r'^\s*(```|~~~)\s*(html|a2ui)', multiLine: true, caseSensitive: false);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 28, bottom: 12),
+    child: ValueListenableBuilder(
+      valueListenable: text,
+      builder: (context, text, _) {
+        final style = bubbleStyle(context).copyWith(color: context.palette.text);
+        final shown = text.split(_card).first.trimRight();
+        if (shown.isNotEmpty) return MarkdownText(shown, style: style, streaming: true);
+        final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * (style.height ?? 1.4);
+        return Semantics(
+          label: '${context.assistant.subject} 답을 쓰고 있어요',
+          child: SizedBox(
+            height: line,
+            child: const Align(alignment: Alignment.centerLeft, child: Dots(size: 7)),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _DayMark extends StatelessWidget {

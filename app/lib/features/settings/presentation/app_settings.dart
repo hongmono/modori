@@ -16,8 +16,8 @@ import 'package:modori/features/chat/presentation/desktop_pet.dart';
 import '../domain/settings_api.dart';
 import 'profile.dart' show accents;
 
-/// Something the owner can choose, here or by asking the assistant. The hub knows
-/// only what this list tells it, so a new setting is added here and nowhere else.
+/// Something the owner can choose by asking the assistant. The settings screen has
+/// only the few that people look for there. The hub knows only what this list tells it.
 class AppSetting {
   const AppSetting(
     this.id,
@@ -28,9 +28,7 @@ class AppSetting {
     this.read,
     this.write, {
     this.about,
-    this.words = '',
     this.each = false,
-    this.more = false,
   });
 
   /// Also the key it is saved under on this device.
@@ -48,15 +46,9 @@ class AppSetting {
   /// Tells the assistant what the name leaves open.
   final String? about;
 
-  /// More words that find it in the search.
-  final String words;
-
   /// Belongs to one device, such as the size of its letters.
   final bool each;
 
-  /// Seldom needed, so it stays folded in the settings.
-  final bool more;
-  bool get toggle => options.keys.first is bool;
 }
 
 const _switch = <Object, String>{true: '켬', false: '끔'};
@@ -65,8 +57,8 @@ const _switch = <Object, String>{true: '켬', false: '끔'};
 List<AppSetting> appSettings(AppState app) {
   final s = app.settings;
   final pet = app.pet;
-  AppSetting kept(String id, String group, String name, IconData icon, {Map<Object, String> options = _switch, String? about, String words = '', bool more = false}) =>
-      AppSetting(id, group, name, icon, options, () => s.value(id), (v) => s.keep(id, v), about: about, words: words, more: more);
+  AppSetting kept(String id, String group, String name, IconData icon, {Map<Object, String> options = _switch, String? about}) =>
+      AppSetting(id, group, name, icon, options, () => s.value(id), (v) => s.keep(id, v), about: about);
   return [
     AppSetting(
       'themeMode',
@@ -77,7 +69,6 @@ List<AppSetting> appSettings(AppState app) {
       () => s.themeMode.name,
       (v) => s.setThemeMode(ThemeMode.values.byName(v as String)),
       each: true,
-      words: '라이트 다크',
     ),
     AppSetting(
       'accent',
@@ -101,21 +92,20 @@ List<AppSetting> appSettings(AppState app) {
     ),
     // A Mac has nothing to vibrate with.
     if (!isMac) ...[
-      kept('haptics', '진동', '진동', Symbols.vibration, about: '앱 안의 모든 진동. 알림이 올 때의 진동은 휴대폰 설정이 정해요.', words: '햅틱 떨림'),
+      kept('haptics', '진동', '진동', Symbols.vibration, about: '앱 안의 모든 진동. 알림이 올 때의 진동은 휴대폰 설정이 정해요.'),
       kept(
         'hapticStrength',
         '진동',
         '진동 세기',
         Symbols.graphic_eq,
         options: const {'weak': '약하게', 'normal': '보통', 'strong': '세게'},
-        words: '햅틱',
       ),
-      kept('hapticTap', '진동', '버튼을 누를 때', Symbols.touch_app, more: true),
-      kept('hapticHold', '진동', '길게 누를 때', Symbols.pan_tool_alt, more: true),
-      kept('hapticSend', '진동', '메시지를 주고받을 때', Symbols.send, about: '보낼 때와, 앱을 보고 있는데 새 메시지가 올 때', more: true),
-      kept('hapticMenu', '진동', '메뉴를 밀어 열 때', Symbols.menu_open, more: true),
-      kept('hapticSort', '진동', '순서를 바꿀 때', Symbols.swap_vert, more: true),
-      kept('hapticTimer', '진동', '타이머가 끝날 때', Symbols.timer, more: true),
+      kept('hapticTap', '진동', '버튼을 누를 때', Symbols.touch_app),
+      kept('hapticHold', '진동', '길게 누를 때', Symbols.pan_tool_alt),
+      kept('hapticSend', '진동', '메시지를 주고받을 때', Symbols.send, about: '보낼 때와, 앱을 보고 있는데 새 메시지가 올 때'),
+      kept('hapticMenu', '진동', '메뉴를 밀어 열 때', Symbols.menu_open),
+      kept('hapticSort', '진동', '순서를 바꿀 때', Symbols.swap_vert),
+      kept('hapticTimer', '진동', '타이머가 끝날 때', Symbols.timer),
     ],
     kept(
       'motionSpeed',
@@ -124,7 +114,6 @@ List<AppSetting> appSettings(AppState app) {
       Symbols.speed,
       options: const {'fast': '빠르게', 'normal': '보통', 'slow': '느리게', 'off': '움직임 없이'},
       about: '화면 전환, 메뉴, 창이 열리고 닫히는 움직임. 캐릭터는 따로 정해요.',
-      words: '애니메이션 전환 모션',
     ),
     AppSetting(
       'characterMotion',
@@ -146,7 +135,6 @@ List<AppSetting> appSettings(AppState app) {
         () => pet.wanted,
         (v) => pet.setOut(v as bool),
         each: true,
-        words: '모도리 데스크톱 펫 캐릭터',
       ),
       AppSetting(
         'desktopPetSize',
@@ -161,7 +149,7 @@ List<AppSetting> appSettings(AppState app) {
     ],
     if (isMac)
       AppSetting('enterSends', '대화', 'Enter 동작', Symbols.keyboard_return, const {true: '전송', false: '줄바꿈'}, () => s.enterSends, (v) => s.setEnter(v as bool)),
-    AppSetting('preview', '알림', '알림 미리보기', Symbols.visibility, _switch, () => s.preview, (v) => s.setPreview(v as bool), about: '새 알림에 메시지 내용을 표시해요.', words: '내용'),
+    AppSetting('preview', '알림', '알림 미리보기', Symbols.visibility, _switch, () => s.preview, (v) => s.setPreview(v as bool), about: '새 알림에 메시지 내용을 표시해요.'),
   ];
 }
 

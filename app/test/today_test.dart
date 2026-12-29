@@ -5,6 +5,8 @@ import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/settings/domain/settings.dart';
+import 'package:modori/features/navigation/presentation/shell.dart';
+import 'package:modori/features/settings/presentation/hub_status.dart';
 import 'package:modori/features/settings/presentation/quota_panel.dart';
 import 'package:modori/features/settings/presentation/server_update.dart';
 
@@ -128,7 +130,7 @@ void main() {
       final app = await pumpApp(t, size, hub: hub);
       app.assistant.value = Assistant.fromHub('https://hub.test', {'assistantId': 'luna', 'name': '루나', 'address': '', 'tone': ''}, [
         <String, dynamic>{'id': 'usage', 'name': 'AI 사용량', 'enabled': true, 'surfaces': <Object>[]},
-      ]);
+      ], buttons: const [{'id': 'hub'}, {'id': 'usage'}]);
       await t.pumpAndSettle();
       Future<void> open(String id) async {
         final target = find.byKey(ValueKey('sidebar-$id'));
@@ -177,7 +179,7 @@ void main() {
       ..computer = null;
     final app = await pumpApp(t, const Size(1280, 800), hub: hub);
     expect(events, findsNothing);
-    await t.tap(find.byKey(const ValueKey('sidebar-hub')));
+    showHubStatus(t.element(find.byType(AppShell)));
     await t.pumpAndSettle();
     expect(find.textContaining('허브를 업데이트하면'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('status-close')));

@@ -47,10 +47,39 @@ Tailscale에 물을 수 없으면 거절합니다. 오류 응답의 `error`는 �
 | omo, pi | 있음 | 파일 읽기. 읽는 도구만 두고, 사용자가 설치한 확장과 스킬은 비서에게 싣지 않음 |
 
 - 비서는 사용자가 말한 파일과 대화에 첨부한 파일, 사진을 읽습니다. 밖에서 온 글이 시켜서 파일을 열지는 않도록 지시합니다. 파일을 바꾸거나 명령을 실행하지는 못합니다. 그런 일은 [다른 AI에게 맡깁니다](#비서가-맡기는-일).
-- 로그인은 각 CLI의 것을 그대로 씁니다. 허브는 로그인 화면을 제공하거나 로그인 정보를 읽지 않습니다.
+- 로그인은 각 CLI의 것을 그대로 씁니다. 허브는 로그인 정보를 보관하지 않습니다. pi와 omo의 로그인은 [대화에서](#답하지-못할-때) 할 수 있습니다.
 - Claude Code의 기본 모델은 `claude-opus-5-6`, 생각 수준은 `low`입니다. omo와 pi도 기본 공급자가 Anthropic이면 같은 모델을 씁니다. 그 밖에는 CLI의 기본값을 씁니다. 앱에서 고른 모델은 비서 역할을 끈 때와 따로 저장합니다.
 - 허브 도구는 `modori assistant-tools`라는 MCP 서버입니다. 대화마다 다른 키를 `<허브 폴더>/assistant/keys`의 파일로 받습니다. 소유자만 읽을 수 있는 파일입니다. omo와 pi의 ACP 어댑터(`pi-acp` 0.0.36)는 MCP 서버를 넘겨주지 않으므로, 허브가 만든 확장 파일이 같은 서버를 켜서 도구를 등록합니다. 확장을 싣지 못하면 비서는 도구와 기억 없이 파일만 읽습니다.
 - 비서 역할이 켜져 있으면 `GET /v1/engines`의 각 엔진에 `"memory": true` 또는 `false`가 붙고, 앱은 `false`인 AI에 "기억 없음"을 표시합니다.
+
+### 대화하는 쪽과 일하는 쪽
+
+설정 파일에 `"foreman": true`가 있으면 AI 둘이 한 비서로 일합니다. 엔진을 지정하지 않고 새로 설치하면 이렇게 됩니다(`"engine": "pi"`, `"assistant": true`, `"foreman": true`).
+
+| | 대화하는 쪽 | 일하는 쪽 |
+|---|---|---|
+| 프로그램 | `engine`에서 고른 AI. 기본은 pi | 늘 omo |
+| 하는 일 | 바로 답하기. 모르면 찾아본다고 하고 넘김 | 찾기, 도구 쓰기, 긴 일 맡기기 |
+| 기억 | `brief.md`와 최근 대화 | omo의 기억 전체 |
+| 받는 것 | 사용자의 말, 일하는 쪽의 보고 | 넘겨받은 일, 예약, 프로그램 소식 |
+
+- 일하는 쪽은 `<허브 폴더>/foreman/desk`에서 돌고 기억은 `<허브 폴더>/foreman/memory`에 있습니다. 대화 목록에는 나오지 않습니다.
+- 대화하는 쪽이 날짜, 수, 이름처럼 확인할 수 있는 사실을 말하면 허브가 출처를 확인합니다. 출처가 없으면 그 문장을 보내지 않고 일하는 쪽에 찾게 합니다.
+- 일하는 쪽이 고를 것을 물으면 허브가 대화하는 쪽의 말 아래에 버튼을 붙입니다. 달력, 표, 항목처럼 보는 편이 쉬운 것은 [블록](blocks.md)으로 된 카드로 함께 나옵니다. 버튼을 누르면 일하는 쪽에 바로 전달되고, 말로 답해도 같습니다. 일이 끝나면 같은 카드가 끝난 모습으로 바뀝니다. 카드는 일하는 쪽의 답에서만 만들고, 밖에서 온 글로는 만들지 않습니다.
+- 허브는 pi, omo와 `pi-acp`를 정해 둔 판으로 npm에서 받아 `<허브 폴더>/engines/pack-…`에 둡니다. 직접 설치한 pi나 omo가 있어도 그대로 두고, 로그인과 설정(`~/.pi/agent`, `~/.omo/agent`)은 함께 씁니다. 라이선스는 [NOTICE](../NOTICE.md#허브가-따로-받는-프로그램)에 있습니다.
+
+### 답하지 못할 때
+
+두 AI가 한 비서로 일하는 허브에서는 AI가 답하지 못하는 까닭을 허브가 메인 대화에 카드 하나로 알립니다. 그동안 보낸 말과 맡긴 일은 기다렸다가 풀리면 이어서 합니다.
+
+| 까닭 | 카드 |
+|---|---|
+| 프로그램을 받지 못했거나 Node.js가 없음 | 할 일과 **다시 시도**. 15분마다 스스로도 다시 합니다 |
+| 로그인이 없거나 끝남 | **로그인**. 누르면 로그인 페이지 링크와 코드 칸이 나옵니다 |
+| 구독의 사용 한도가 참 | AI가 말한 이유와 **지금 다시 시도**. 15분마다 스스로도 다시 합니다. 카드는 한 번만 보냅니다 |
+| 그 밖의 실패나 멈춤 | 이유와 그 요청의 **다시 시도** |
+
+로그인은 pi와 omo가 스스로 하는 것이고 두 번 합니다. 붙여 넣은 코드는 프로그램에 넘긴 뒤 지웁니다. omo는 로그인하기 전에는 켜지 않습니다. omo에 API 키만 있으면 로그인하지 않은 것으로 봅니다. 컴퓨터에 있는 다른 서비스의 키를 찾아 쓰면 요금이 나올 수 있기 때문입니다.
 
 ### 비서가 할 수 있는 것을 늘리기
 
@@ -105,13 +134,15 @@ modori event '{"channelId":"chat","name":"sample"}'
 modori settings
 modori settings hapticTap false
 modori settings fontPercent 120 Mac
+modori watchers
+modori watchers 메일 off
 ```
 
-기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `{"action":"none"}`은 예약, 화면 버튼, 프로그램 소식에 답할 것이 없을 때 씁니다. `modori schedules`는 예약 파일을, `modori extensions`는 확장, 화면, 글과 자료 파일을 검사합니다. `modori settings`는 [앱 설정](#앱-설정)을 보여 주고, `ID VALUE [this|all|기기 이름]`을 붙이면 바꿉니다. 도구와 로그인은 CLI 설정을 그대로 따릅니다.
+기본 방은 chat이며 `MODORI_ROOM`으로 바꿉니다. `send -`는 표준 입력을 받습니다. 자동 실행 CLI는 일반 텍스트 또는 `{"action":"ask","question":"선택","options":["A","B"]}`, `{"action":"react","emoji":"👍"}`를 반환합니다. `{"action":"file","paths":["report.pdf"],"text":"완성했어요"}`는 작업 폴더 안의 파일을 보냅니다. `{"action":"none"}`은 예약, 화면 버튼, 프로그램 소식에 답할 것이 없을 때 씁니다. `modori schedules`는 예약 파일을, `modori extensions`는 확장, 화면, 글과 자료 파일을 검사합니다. `modori settings`는 [앱 설정](#앱-설정)을 보여 주고, `ID VALUE [this|all|기기 이름]`을 붙이면 바꿉니다. `modori watchers`는 계속 지켜보는 프로그램의 상태를 보여 주고, `ID on|off|run`을 붙이면 켜거나 끄거나 한 번 실행합니다. 도구와 로그인은 CLI 설정을 그대로 따릅니다.
 
 ## 확장 등록
 
-화면, 예약, 기억, 채널과 명령을 추가하는 방법은 [확장 만들기](extensions.md)에 있습니다. 이 문서는 새 설치의 작업 폴더에 [확장 만들기 스킬](../skills/assistant-extension/SKILL.md)과 함께 들어갑니다. 설정에 `library` 확장을 직접 등록하지 않으면 허브가 예약된 일과 기억 보기를 제공합니다.
+화면, 예약, 기억, 채널과 명령을 추가하는 방법은 [확장 만들기](extensions.md)에 있습니다. 이 문서는 새 설치의 작업 폴더에 [확장 만들기 스킬](../skills/assistant-extension/SKILL.md)과 함께 들어갑니다. 설정에 `library` 확장을 직접 등록하지 않으면 허브가 예약된 일과 기억을 제공합니다.
 
 설정에 `provider`를 등록하면 그 프로그램이 작업, 요청, 사용량, 직접 만든 공간 같은 자료를 허브에 건넵니다. 프로그램이 관리하는 공간은 `managedSpaces`에 적습니다. `provider`는 하나만 등록할 수 있습니다.
 
@@ -127,7 +158,7 @@ modori settings fontPercent 120 Mac
 
 ### 비서가 아는 것
 
-[비서 역할](#비서-역할)이 켜져 있거나 이미 저장된 기억이 있으면 `GET /v1/capabilities`에 `"knowledge":{"waiting":2}`가 들어갑니다. `waiting`은 비서가 짐작해서 사용자의 확인을 기다리는 내용의 수입니다. 앱은 이 값이 있을 때만 "나에 대해 아는 것" 화면을 보여 줍니다. 값이 바뀌면 `space.updated` 이벤트로 알립니다.
+저장된 기억이나 사람이 있으면 `GET /v1/capabilities`에 `"knowledge":{"waiting":2}`가 들어갑니다. `waiting`은 비서가 짐작해서 사용자의 확인을 기다리는 내용의 수입니다. 앱은 이 값이 있을 때만 "나에 대해 아는 것" 화면을 보여 줍니다. 값이 바뀌면 `space.updated` 이벤트로 알립니다.
 
 - `GET /v1/knowledge`는 `me`(나), `people`(사람들), `waiting`(확인할 내용)과 `kinds`(종류별 기억의 수)를 반환합니다. `q`를 보내면 찾은 기억을 `memories`에 담습니다. 사실에는 `private`(주소와 전화번호처럼 화면에서 가려 둘 값), `said`(직접 말한 것이면 참, 짐작이면 거짓), `until`(지난 일이 된 날), `at`(그 말을 한 대화)이 붙습니다.
 - `GET /v1/knowledge?kind=event`는 한 종류의 기억을 최근 날짜부터 100개씩 반환합니다. 종류는 `event`(있었던 일), `preference`(취향), `decision`(정한 것), `note`(메모)입니다. `more`가 있으면 그 값을 `skip`으로 보내 다음 것을 받습니다.
@@ -137,7 +168,7 @@ modori settings fontPercent 120 Mac
 
 ### 약속과 할 일
 
-[비서 역할](#비서-역할)이 켜져 있거나 저장된 약속이 있으면 `GET /v1/capabilities`에 `"commitments":{"today":2}`가 들어갑니다. `today`는 오늘까지인 것의 수입니다. 앱은 이 값이 있을 때만 "약속과 할 일" 화면을 보여 줍니다. 값이 바뀌면 `space.updated` 이벤트로 알립니다.
+저장된 약속이 있으면 `GET /v1/capabilities`에 `"commitments":{"today":2}`가 들어갑니다. `today`는 오늘까지인 것의 수입니다. 앱은 이 값이 있을 때만 "약속과 할 일" 화면을 보여 줍니다. 값이 바뀌면 `space.updated` 이벤트로 알립니다.
 
 - `GET /v1/commitments`는 `open`(남은 것, 시각순)과 `past`(끝나거나 취소한 것, 최근 100개)를 반환합니다. `kind`는 `appointment`(그 시각에 있는 일) 또는 `todo`(끝낼 때까지 남는 일)입니다. `due`는 `2026-12-25T15:00` 또는 하루 종일이면 `2026-12-25`입니다. `remind`는 앞으로 울릴 시각, `before`는 `due`에서 몇 분 떨어진 때인지(`-60`은 1시간 전), `at`은 약속을 말한 대화입니다.
 - `POST /v1/commitments`에 `{"action":"save","title":"치과","kind":"appointment","due":"2026-12-25T15:00","before":[-60]}`를 보내면 새로 만듭니다. `id`를 함께 보내면 그 약속에서 보낸 항목만 바꿉니다. `place`, `person`, `repeat`(`daily`, `weekdays`, `weekly`, `monthly`, `yearly`)도 받습니다. 이미 지난 시각은 400으로 거절합니다.
@@ -155,7 +186,7 @@ modori settings fontPercent 120 Mac
 
 진동, 움직임, 화면 모드 같은 앱 설정의 값은 허브에 있고, 앱은 사본으로 움직입니다. 그래서 허브에 닿지 않을 때도 설정을 쓰고 바꿀 수 있습니다. 사용자가 비서에게 말해도 바뀝니다. `GET /v1/capabilities`에 `"settings":{"revision":3}`이 들어가고, 값이 바뀔 때마다 `revision`이 커지며 `space.updated` 이벤트로 알립니다.
 
-**무엇을 바꿀 수 있는지는 앱이 허브에 알려 줍니다.** 앱에 설정을 더할 때는 `app/lib/features/settings/presentation/app_settings.dart`의 목록에만 적으면 됩니다. 설정 화면, 허브, 비서가 모두 그 목록을 씁니다.
+**무엇을 바꿀 수 있는지는 앱이 허브에 알려 줍니다.** 앱에 설정을 더할 때는 `app/lib/features/settings/presentation/app_settings.dart`의 목록에 적습니다. 그러면 비서에게 말해 바꿀 수 있습니다. 설정 화면에는 자주 찾는 것만 `settings.dart`에 줄을 따로 둡니다.
 
 - 앱은 `POST /v1/settings`에 `device`(그 기기의 고정된 UUID), `name`, `list`, `set`을 보냅니다. `list`의 항목은 `id`, `name`, `group`, `about`, `options`(`value`와 `label`), `value`(지금 쓰는 값)입니다. `each`는 기기마다 따로 정하는 설정, `own`은 허브가 보관하기 전에 이 기기에서 직접 고른 값이라는 뜻입니다. `set`은 사용자가 이 기기에서 방금 바꾼 값입니다. 응답은 `revision`과 이 기기에 적용할 `values`입니다.
 - 허브에 처음 알리는 설정에 `own`이 있으면 그 값을 그대로 이어받습니다. 이미 다른 값이 있으면 그 기기만의 값으로 둡니다.

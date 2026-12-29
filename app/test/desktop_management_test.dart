@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -17,21 +18,25 @@ import 'package:modori/features/settings/presentation/settings.dart';
 import 'package:modori/features/navigation/presentation/sidebar.dart';
 import 'package:modori/features/settings/data/hub_address.dart';
 import 'package:modori/features/navigation/presentation/channels_screen.dart';
+import 'package:modori/features/navigation/presentation/sidebar_row.dart';
+import 'package:modori/core/ui/widgets.dart';
+import 'package:modori/features/chat/domain/conversations.dart' show Json;
+import 'package:modori/features/screens/channel_screen.dart';
 import 'package:modori/main.dart';
 
+import 'conversations_test.dart' show ChatHub;
 import 'commands_test.dart' show CommandsHub;
 import 'support/fake_hub.dart';
 
-class Managed extends CommandsHub implements OwnerManagement, LibraryApi {
-  bool enabled = true, watching = true, showWatchers = true;
-  int runs = 0;
+class Managed extends CommandsHub implements OwnerManagement {
+  bool enabled = true;
   @override
   Future<Assistant> assistant() async => Assistant.fromHub(
     'https://test.ts.net',
     {'assistantId': 'a', 'name': 'A', 'tone': '', 'address': 'owner'},
     [
       {'id': 'library', 'enabled': true},
-      {'id': 'watchers', 'enabled': showWatchers, 'name': '감시'},
+      {'id': 'watchers', 'enabled': true, 'name': '감시'},
       {'id': 'spaces', 'enabled': true},
       {
         'id': 'recipe',
@@ -52,36 +57,9 @@ class Managed extends CommandsHub implements OwnerManagement, LibraryApi {
   Future<void> deleteExtension(String id, bool deleted) async {}
   @override
   Future<void> setExtension(String id, bool value) async {
-    if (id == 'watchers') {
-      showWatchers = value;
-      return;
-    }
     expect(id, 'recipe');
     enabled = value;
   }
-
-  @override
-  Future<void> updateWatcher(String id, {bool? enabled}) async {
-    expect(id, '메일');
-    if (enabled == null) {
-      runs++;
-    } else {
-      watching = enabled;
-    }
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> watchers() async => [
-    {'id': '메일', 'name': '메일', 'enabled': watching, 'running': watching, 'lastEventAt': '2026-11-11T01:23:00Z'},
-  ];
-  @override
-  Future<List<Map<String, dynamic>>> schedules() async => [
-    {'title': '내일 알림', 'at': '2026-11-11T01:23:00Z'},
-  ];
-  @override
-  Future<List<Map<String, dynamic>>> memories(String query) async => [];
-  @override
-  Future<String> memory(String file) async => '';
 }
 
 class Mixed extends Managed {
@@ -123,18 +101,14 @@ void main() {
     final api = HttpHubRepository(
       await mockHub((request) async {
         expect(request.headers['x-modori-app'], '1');
-        if (request.method == 'GET') return http.Response('{"items":[{"id":"m"}]}', 200);
         writes.add([request.url.path, jsonDecode(request.body)]);
         return http.Response('{"ok":true}', 200);
       }),
     );
     addTearDown(api.close);
-    expect((await api.watchers()).first['id'], 'm');
     await api.orderExtensions(['a', 'b']);
     await api.setExtension('a', false);
     await api.deleteExtension('a', true);
-    await api.updateWatcher('m', enabled: false);
-    await api.updateWatcher('m');
     expect(writes, [
       [
         '/v1/extensions',
@@ -149,14 +123,6 @@ void main() {
       [
         '/v1/extensions',
         {'id': 'a', 'deleted': true},
-      ],
-      [
-        '/v1/watchers',
-        {'id': 'm', 'enabled': false},
-      ],
-      [
-        '/v1/watchers',
-        {'id': 'm', 'run': true},
       ],
     ]);
   });
@@ -194,11 +160,6 @@ void main() {
     expect(app.chat.roomId, 'chat');
     expect(app.tab, AppTab.tasks);
     expect(channel('watchers'), findsNothing);
-    await tester.tap(find.text('자동으로 하는 일'));
-    await tester.pumpAndSettle();
-    expect(find.text('메일'), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
   });
 
   test('only HTTPS hub origins are shared, with safe errors', () {
@@ -280,28 +241,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('hidden watchers stay hidden until explicitly restored in automations', (tester) async {
-    final hub = Managed()
-      ..showWatchers = false
-      ..fillChat(2);
-    final app = await pumpApp(tester, const Size(900, 780), hub: hub);
-    app.assistant.value = await hub.assistant();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('자동으로 하는 일'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('계속 지켜보기'));
-    await tester.pumpAndSettle();
-    expect(find.text('메일'), findsNothing);
-    expect(hub.showWatchers, isFalse);
-    await tester.tap(find.textContaining('목록 다시 표시'));
-    await tester.pumpAndSettle();
-    expect(hub.showWatchers, isTrue);
-    expect(find.text('메일'), findsOneWidget);
-    expect(hub.runs, 0);
-    expect(hub.watching, isTrue);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
-  testWidgets('extension and schedule controls change server settings without removing schedules', (tester) async {
+  testWidgets('turning a channel off in the full list changes the hub, and the menu has no other pages', (tester) async {
     final hub = Managed()..fillChat(2);
     final app = await pumpApp(tester, const Size(370, 780), hub: hub);
     app.assistant.value = await hub.assistant();
@@ -320,28 +260,87 @@ void main() {
     await tester.pumpAndSettle();
     showSettings(nav.context);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('settings-search')), '감시');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('자동으로 하는 일'));
-    await tester.pumpAndSettle();
-    expect(find.text('자동으로 하는 일'), findsOneWidget);
-    expect(find.text('내일 알림'), findsOneWidget);
-    await tester.tap(find.text('계속 지켜보기'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('10:23 KST'), findsOneWidget);
-    await tester.tap(find.byTooltip('지금 한 번 실행'));
-    await tester.pumpAndSettle();
-    expect(hub.runs, 1);
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('끄기'));
-    await tester.pumpAndSettle();
-    expect(hub.watching, isFalse);
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
-    expect(hub.watching, isTrue);
-    await tester.tap(find.text('시간 맞춰'));
-    await tester.pumpAndSettle();
-    expect(find.text('내일 알림'), findsOneWidget);
+    await endOfSettings(tester);
+    expect(find.text('감시'), findsNothing);
   });
+
+  testWidgets('a new hub has only the conversation in the menu, until a channel is made', (tester) async {
+    final hub = _NewHub()..fillChat(1);
+    final app = await pumpApp(tester, const Size(410, 920), hub: hub);
+    await app.refreshChannels();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('메뉴'));
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('sidebar'));
+    Finder inMenu(Finder what) => find.descendant(of: menu, matching: what);
+    expect(inMenu(find.byType(SidebarRow)), findsOneWidget);
+    expect(inMenu(find.byKey(const ValueKey('channel-chat'))), findsOneWidget);
+    expect(inMenu(find.byType(FloatCircle)), findsOneWidget, reason: 'only the settings');
+    expect(inMenu(find.text('채널')), findsNothing);
+    hub.chosen = true;
+    await app.refreshChannels();
+    await tester.pumpAndSettle();
+    expect(inMenu(find.byType(SidebarRow)), findsOneWidget, reason: 'a screen with a button is not a channel too');
+    await tester.tap(inMenu(find.byTooltip('가계부')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.byType(ChannelScreen)), findsOneWidget);
+    expect(app.chat.roomId, 'chat', reason: 'it opens over the conversation');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelScreen), findsNothing);
+    await tester.tap(find.byTooltip('메뉴'));
+    await tester.pumpAndSettle();
+    hub.made = true;
+    await app.refreshChannels();
+    await tester.pumpAndSettle();
+    expect(inMenu(find.byType(SidebarRow)), findsNWidgets(2));
+    expect(inMenu(find.text('채널')), findsOneWidget);
+  });
+}
+
+/// What a hub lists right after it was installed.
+class _NewHub extends ChatHub implements OwnerManagement, KnowledgeApi, PlansApi, ScreensApi {
+  bool made = false, chosen = false;
+  @override
+  Future<Json> screen(String id, {String? cursor}) async => jsonDecode(File('../hub/examples/ledger.json').readAsStringSync());
+  @override
+  Future<Assistant> assistant() async => Assistant.fromHub(
+    'https://test.ts.net',
+    {'assistantId': 'a', 'name': 'A', 'tone': '', 'address': 'owner'},
+    [
+      {
+        'id': 'alerts',
+        'name': '알림',
+        'enabled': false,
+        'surfaces': [
+          {'kind': 'alerts', 'id': 'alerts'},
+        ],
+      },
+      {'id': 'library', 'name': '예약된 일과 기억', 'enabled': true, 'surfaces': []},
+      if (chosen)
+        {
+          'id': 'ledger',
+          'name': '가계부',
+          'enabled': true,
+          'surfaces': [
+            {'kind': 'screen', 'id': 'ledger', 'title': '가계부'},
+          ],
+        },
+      if (made)
+        {
+          'id': 'recipe',
+          'name': '레시피',
+          'enabled': true,
+          'surfaces': [
+            {'kind': 'forum', 'id': 'recipe', 'title': '레시피'},
+          ],
+        },
+    ],
+    deletes: true,
+    waiting: 1,
+    today: 1,
+    buttons: [if (chosen) {'id': 'ledger', 'title': '가계부', 'icon': 'payments'}],
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

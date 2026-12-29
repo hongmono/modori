@@ -277,24 +277,12 @@ void main() {
     expect(faces(t), hasLength(1), reason: 'only the look to choose');
   }, variant: mac);
 
-  testWidgets('settings: the size changes at once and stays after a restart', (t) async {
+  testWidgets('the size changes at once and stays after a restart', (t) async {
     final app = await pump(t, hub: StudioHub()..fillChat(1));
     await app.pet.setOut(true);
     expect((calls.singleWhere((c) => c.method == 'show').arguments as Map)['size'], 1);
     expect((calls.singleWhere((c) => c.method == 'show').arguments as Map)['rounds'], {'idle': 2.8});
-    showSettings(t.element(find.byType(AppShell)));
-    await t.pumpAndSettle();
-    final row = find.textContaining(RegExp(r'^바탕화면 .* 크기$'));
-    await t.scrollUntilVisible(
-      row,
-      200,
-      scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first,
-    );
-    await t.ensureVisible(row);
-    await t.pumpAndSettle();
-    await t.tap(row);
-    await t.pumpAndSettle();
-    await t.tap(find.text('150%').last);
+    app.pet.setSize(150);
     await t.pumpAndSettle();
     expect(calls.last.method, 'size');
     expect(calls.last.arguments, {'size': 1.5});
