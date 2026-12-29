@@ -700,13 +700,7 @@ pub fn extension(
         flags += " --omo-senpi-disabled --permission-preset full-access";
     }
     // Values go in the environment, where no shell reads them.
-    let var = |name: &str| {
-        if cfg!(windows) {
-            format!("\"%{name}%\"")
-        } else {
-            format!("\"${name}\"")
-        }
-    };
+    let var = |name: &str| format!("\"${name}\"");
     let names: Vec<_> = LOOKING
         .iter()
         .copied()

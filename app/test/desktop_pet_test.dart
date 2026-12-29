@@ -318,7 +318,7 @@ void main() {
     showSettings(t.element(find.byType(AppShell)));
     await t.pumpAndSettle();
     expect(find.textContaining('꺼내기'), findsNothing);
-  }, variant: const TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.android}));
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS, TargetPlatform.android}));
 
   test('an answer becomes one short line', () {
     expect(petLine('## 결과\n\n본문이에요.\n\n```dart\nfinal a = 1;\n```\n| a |\n|---|\n| b |'), '결과 본문이에요.');

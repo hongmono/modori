@@ -339,7 +339,6 @@ fn the_day_and_missed_notices_come_from_a_file() {
     assert_eq!(st.dashboard(&["today"], &V::Null).unwrap(), empty);
 }
 
-#[cfg(unix)]
 mod programs {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

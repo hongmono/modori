@@ -27,8 +27,6 @@ struct PetBody {
   mutating func pop() { heightSpeed += 1.8 }
   mutating func poke() { heightSpeed -= 1.8 }
 
-  mutating func reset() { self = PetBody() }
-
   /// `bodyHeight` is the usual height in points and `size` how large that is, 1 as a rule.
   mutating func step(_ dt: CGFloat, mode: PetWorld.Mode, stride: CGFloat, speed: CGVector, bodyHeight: CGFloat, size: CGFloat = 1) {
     target = 1

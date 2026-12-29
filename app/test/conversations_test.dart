@@ -199,14 +199,14 @@ void main() {
     await receive();
     expect(calls, ['HapticFeedbackType.lightImpact']);
     expect(state.chat.roomId, 'recipe');
-    expect(state.chat.channelUnread('chat'), isTrue);
+    expect(state.chat.channelUnreadCount('chat'), isPositive);
     state.chat.openRoom('chat');
     await tester.pumpAndSettle();
     chat['activity'] = 41;
     chat['version'] = 'next';
     await receive();
     expect(calls, ['HapticFeedbackType.lightImpact', 'HapticFeedbackType.lightImpact']);
-    expect(state.chat.channelUnread('chat'), isFalse);
+    expect(state.chat.channelUnreadCount('chat'), 0);
     expect(state.chat.roomId, 'chat');
   });
 
@@ -690,13 +690,13 @@ void main() {
     hub.contract['pages']['chat']['messages'][0].addAll({'author': 'owner', 'deliveredAt': '2026-12-11T03:10:00Z'});
     chat['typing'] = true;
     await state.chat.syncChat();
-    expect(state.chat.channelUnread('chat'), isTrue);
+    expect(state.chat.channelUnreadCount('chat'), isPositive);
     state.chat.openRoom('chat');
     // The last page stands in, without the cache's revision, until the new one arrives.
     expect(state.chat.messages.first.id, 'm25');
     expect(state.chat.loadingRoom, isFalse);
     await tester.pumpAndSettle();
-    expect(state.chat.channelUnread('chat'), isFalse);
+    expect(state.chat.channelUnreadCount('chat'), 0);
     expect(find.byKey(const ValueKey('delivery-paw')), findsOneWidget);
     expect(find.text('메시지 확인 중'), findsOneWidget);
     expect(hub.loads.where((s) => s == 'chat').length, 2);

@@ -505,7 +505,6 @@ async fn omo_gets_the_prompt_and_the_tools_with_an_extension() {
     assert_eq!(v["args"], json!(["assistant-tools"]));
     // Neither the prompt, which says what is known, nor the key is on a command line.
     assert!(!flags.contains("personal assistant"));
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);
@@ -554,7 +553,6 @@ async fn any_able_engine_is_the_assistant_with_the_same_knowledge() {
     assert!(file.starts_with(tmp.path()));
     let key = fs::read_to_string(&file).unwrap();
     assert!(!role.server.to_string().contains(&key) && !role.prompt.contains(&key));
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o077, 0);

@@ -11,12 +11,7 @@ import 'package:modori/core/runtime.dart';
 // so the images are readable screenshots of each fold posture.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final name = Platform.isMacOS
-      ? 'libmodori_core.dylib'
-      : Platform.isWindows
-      ? 'modori_core.dll'
-      : 'libmodori_core.so';
-  final library = File('../target/debug/$name');
+  final library = File('../target/debug/libmodori_core.dylib');
   if (!library.existsSync()) {
     final build = await Process.run('cargo', ['build', '--locked', '-p', 'modori-core'], workingDirectory: '..');
     if (build.exitCode != 0) throw StateError(build.stderr.toString());

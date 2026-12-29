@@ -39,6 +39,4 @@ class WindowLayout {
     WindowWidth.large => 236,
   };
   double get edge => phone ? 16 : 32;
-
-  String describe() => '${width.name}${lowHeight ? ' · 낮은 높이' : ''}';
 }

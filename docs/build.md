@@ -9,8 +9,6 @@
 - 앱을 빌드하려면 Flutter 3.50.1
 - Android: JDK 17, Android SDK, NDK 28.2.13676358, `cargo install cargo-ndk --version 4.1.2 --locked`, `rustup target add aarch64-linux-android x86_64-linux-android`
 - macOS: Xcode Command Line Tools
-- Linux: Ubuntu 24.04(glibc 2.38) 이상, `clang cmake ninja-build pkg-config libgtk-3-dev`
-- Windows: Visual Studio 2022의 C++ 데스크톱 개발 도구
 
 ## 이름과 그림 바꾸기
 
@@ -30,7 +28,7 @@ python3 scripts/branding.py
 | `androidNamespace` | Android 코드의 패키지 이름. 앱 ID와 달라도 됩니다. 홈 화면에 놓은 위젯이 이 이름을 기억하므로 배포한 뒤에는 바꾸지 않습니다. 밑줄과 대문자는 쓸 수 없습니다 |
 | `appleTeamId` | macOS 앱 업데이트를 검사할 Apple 개발자 팀 ID |
 | `macUpdateBundle` | macOS 업데이트 압축 파일 안의 앱 이름. 비우면 `<nameEn>.app`입니다. 배포한 뒤 `nameEn`을 바꿀 때만 옛 이름을 적습니다 |
-| `copyright` | macOS와 Windows 파일 정보에 적을 저작권자 |
+| `copyright` | macOS 앱 정보에 적을 저작권자 |
 | `icon`, `notificationIcon` | 앱 아이콘과 알림 아이콘 그림 |
 | `color`, `notificationColor` | 대표 색 |
 | `defaultHubUrl` | 앱에 미리 넣을 허브 주소. 비우면 첫 화면에서 물어봅니다 |
@@ -47,8 +45,6 @@ python3 scripts/branding.py
 cd app
 flutter pub get --enforce-lockfile
 flutter build apk --release --split-debug-info=build/symbols --target-platform android-arm64
-flutter build linux --release --split-debug-info=build/symbols
-flutter build windows --release --split-debug-info=build/symbols
 ```
 
 `--split-debug-info`는 앱에서 함수 이름표를 떼어 메모리를 줄입니다. 오류 기록을 읽을 때 `flutter symbolize`가 쓰므로 `build/symbols`(macOS는 `app/build/mac-symbols`)를 배포한 앱과 함께 보관하세요.
@@ -102,7 +98,7 @@ openssl genpkey -algorithm ED25519 -out ~/hub-signing.pem
 openssl pkey -in ~/hub-signing.pem -pubout -outform DER | tail -c 32 | base64
 ```
 
-배포할 때는 다섯 플랫폼의 허브를 `MODORI_RELEASE_VERSION=1.2.0`으로 빌드합니다. 버전은 `app/pubspec.yaml`의 `+` 앞부분과 같게 합니다. 실행 파일의 이름을 `<slug>-macos-arm64`, `<slug>-macos-x64`, `<slug>-linux-arm64`, `<slug>-linux-x64`, `<slug>-windows-x64.exe`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
+배포할 때는 Apple 칩과 Intel용 허브를 `MODORI_RELEASE_VERSION=1.2.0`으로 빌드합니다. 버전은 `app/pubspec.yaml`의 `+` 앞부분과 같게 합니다. 실행 파일의 이름을 `<slug>-macos-arm64`와 `<slug>-macos-x64`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
 
 ```sh
 sh scripts/package-kit.sh https://github.com/계정/저장소/releases/download/v1.2.0
@@ -113,7 +109,7 @@ MODORI_HUB_SIGNING_KEY=~/hub-signing.pem python3 scripts/sign-hub-update.py v1.2
 
 앱과 허브를 같은 저장소의 같은 릴리스에 올립니다. `appReleases`와 `hubReleases`에 같은 저장소를 넣습니다. 모두 최신 릴리스를 읽으므로 **빠진 파일이 있는 릴리스를 최신으로 공개하면 업데이트가 끊깁니다.** 아래 명령은 파일이 모두 있을 때만 공개합니다.
 
-서명한 `modori.apk`, 공증한 `modori-macos.zip`과 `modori-macos.dmg`, `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`을 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
+서명한 `modori.apk`, 공증한 `modori-macos.zip`과 `modori-macos.dmg`를 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
 
 ```sh
 python3 scripts/public-release.py prepare v1.2.0 dist/<slug>
@@ -121,15 +117,13 @@ python3 scripts/public-release.py check v1.2.0 dist/<slug>
 python3 scripts/public-release.py publish v1.2.0 dist/<slug>
 ```
 
-Linux나 Windows 앱을 내지 않으려면 `--without linux`처럼 적습니다.
-
 ### 공식 릴리스
 
 공식 앱과 허브는 이 저장소의 [`release.yml`](../.github/workflows/release.yml)이 만듭니다. `v1.2.0` 태그를 올리면 시작합니다.
 
-1. 허브 다섯 개와 Android, macOS, Linux, Windows 앱을 빌드합니다. 허브는 빌드한 컴퓨터에서 설치, 사용, 제거까지 해 봅니다. 같은 때 **iphone** 작업이 iPhone 앱을 빌드해 서명합니다.
-2. 하나라도 실패하면 여기서 멈춥니다. 허브가 모두 성공하면 **sign hubs** 작업이 Mac 허브를 서명하고 공증하고, 허브 업데이트에 서명합니다. 앱도 모두 성공하면 **sign** 작업이 Mac 앱을 서명하고 공증하고, APK를 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
-3. 허브 서명이 끝나면 바로, 이미 공개된 허브가 초안에 들어갈 새 허브로 바뀌는지 Linux, Windows, macOS에서 봅니다.
+1. 허브 두 개(Apple 칩, Intel)와 Android, macOS 앱을 빌드합니다. 허브는 빌드한 컴퓨터에서 설치, 사용, 제거까지 해 봅니다. 같은 때 **iphone** 작업이 iPhone 앱을 빌드해 서명합니다.
+2. 하나라도 실패하면 여기서 멈춥니다. 허브가 성공하면 **sign hubs** 작업이 Mac 허브를 서명하고 공증하고, 허브 업데이트에 서명합니다. 앱도 모두 성공하면 **sign** 작업이 Mac 앱을 서명하고 공증하고, APK를 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
+3. 허브 서명이 끝나면 바로, 이미 공개된 허브가 초안에 들어갈 새 허브로 바뀌는지 봅니다.
 4. iPhone 앱까지 모두 성공하면 **approve** 작업이 environment `publish`의 승인을 기다립니다. 승인은 이 한 번뿐입니다. 승인하면 **publish** 작업이 iPhone 앱을 Apple의 API로 TestFlight에 올리고 Apple의 확인이 끝날 때까지 기다린 뒤, 초안을 최신 릴리스로 공개합니다. 이 작업은 Linux에서 돌고, 앞의 Mac 작업이 서명을 확인해 초안에 넣은 파일과 똑같을 때만 공개합니다.
 
 Android 앱의 Rust 코어는 앱을 빌드하는 동안 다른 컴퓨터 두 대가 ABI마다 하나씩 만들고(**core** 작업), 앱 빌드가 받아 넣습니다. Gradle이 받는 라이브러리는 [`android-cache.yml`](../.github/workflows/android-cache.yml)이 `main`에서 저장해 둔 것을 씁니다. 캐시가 없으면 새로 받을 뿐 결과는 같습니다.
@@ -158,10 +152,12 @@ App Store Connect는 2027년 4월부터 iOS 27 SDK(Xcode 27) 이상으로 빌드
 ```sh
 cargo test --locked --workspace
 python3 scripts/test-branding.py
-cargo build --locked -p modori-hub --features test-serve && python3 scripts/test-kit.py   # macOS, Linux
+cargo build --locked -p modori-hub --features test-serve && python3 scripts/test-kit.py
 python3 scripts/app-fixtures.py                                               # 앱 시험 자료가 허브 응답과 같은지
 python3 scripts/test-hub-update.py                                            # OpenSSL 3 필요
-python3 scripts/test-public-release.py                                        # OpenSSL 3 필요, macOS, Linux
+python3 scripts/test-move.py                                                  # 옛 폴더에서 옮기기와 되돌리기. OpenSSL 3과 태그 v0.3.1 필요
+python3 scripts/test-public-release.py                                        # OpenSSL 3 필요
+python3 scripts/test-public-firebase.py
 python3 scripts/test-testflight.py                                            # OpenSSL 필요
 cd app && flutter analyze && flutter test
 cd android && ./gradlew :app:testDebugUnitTest                                # Java 21 필요. APK를 한 번 빌드한 뒤 실행

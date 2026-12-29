@@ -42,7 +42,7 @@ final class AppDelegate: FlutterAppDelegate {
     let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 840)
     window.setContentSize(NSSize(width: min(1280, screen.width - 36), height: min(800, screen.height - 70)))
     window.center()
-    window.setFrameAutosaveName("Mochi")
+    window.setFrameAutosaveName("Main")
     RegisterGeneratedPlugins(registry: controller)
     let registrar = controller.registrar(forPlugin: "ModoriDesktop")
     let messenger = registrar.messenger

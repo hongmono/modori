@@ -48,7 +48,7 @@ async fn get(
     if let Some(conn) = conn {
         r.extensions_mut().insert(ConnectInfo(conn));
     }
-    let resp = http::router(h, false, None).oneshot(r).await.unwrap();
+    let resp = http::router(h, false).oneshot(r).await.unwrap();
     let code = resp.status().as_u16();
     let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     (code, serde_json::from_slice(&body).unwrap_or_default())

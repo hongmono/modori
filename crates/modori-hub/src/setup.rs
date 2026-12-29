@@ -1,4 +1,5 @@
 use super::*;
+use super::{place::Place, update::VERSION};
 use anyhow::Context;
 use sha2::{Digest, Sha256};
 use std::{
@@ -7,35 +8,17 @@ use std::{
     time::Instant,
 };
 
-// A previous installer registered the old executable as the service and
-// hard-linked modori to it. Never infer ownership from the executable alone.
-fn installed_slug() -> Result<&'static str> {
-    if SLUG == "modori" {
-        let folder = root()?;
-        let marker = folder.join("installed.json");
-        if folder.ends_with("mochi")
-            && marker.try_exists()?
-            && read_json(marker)?["label"] == "app.mochi.hub"
-        {
-            return Ok("mochi");
-        }
-    }
-    Ok(SLUG)
-}
-fn service_label() -> Result<String> {
-    Ok(format!("app.{}.hub", installed_slug()?))
-}
-use super::update::VERSION;
-
 // Never send command output, paths, login details or credentials to the UI.
 #[derive(Clone, Copy, Debug)]
-enum Issue {
+pub(super) enum Issue {
     Tailscale,
     Engine,
     Conflict,
     Busy,
     Config,
     Service,
+    Taken,
+    Fixed,
 }
 impl Issue {
     fn info(self) -> (&'static str, &'static str) {
@@ -69,6 +52,22 @@ impl Issue {
                     " login service could not complete the operation."
                 ),
             ),
+            Self::Taken => (
+                "folder_exists",
+                concat!(
+                    "Nothing was moved, because ~/.",
+                    env!("BRAND_SLUG"),
+                    " exists already. Rename or remove one of the two folders, then install again."
+                ),
+            ),
+            Self::Fixed => (
+                "folder_fixed",
+                concat!(
+                    "Nothing was moved, because the current folder is a link or on another disk than your home folder. An installed hub keeps working there. To move it, uninstall, move the folder to ~/.",
+                    env!("BRAND_SLUG"),
+                    " yourself and install again."
+                ),
+            ),
         }
     }
 }
@@ -83,11 +82,6 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
     // A Serve approval prompt must not keep the desktop app waiting indefinitely.
     let mut stdout = tempfile::tempfile()?;
     let mut cmd = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
     let mut child = cmd
         .args(args)
         // Tailscale.app is also its command line tool and needs to be told.
@@ -107,7 +101,6 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
             stdout.rewind()?;
             let mut output = Vec::new();
             stdout.read_to_end(&mut output)?;
-            // Windows service tools can use the local console code page.
             return Ok(String::from_utf8_lossy(&output).into_owned());
         }
         if start.elapsed() > Duration::from_secs(10) {
@@ -164,52 +157,21 @@ fn managed(route: &V, owned: bool) -> Result<bool> {
     )
     .context(Issue::Conflict)
 }
-fn bin() -> Result<PathBuf> {
-    Ok(home()?
-        .join(".local/bin")
-        .join(format!("{}{}", installed_slug()?, env::consts::EXE_SUFFIX)))
+pub(super) fn unit(place: &Place) -> Result<PathBuf> {
+    Ok(home()?.join(format!("Library/LaunchAgents/{}.plist", place.label())))
 }
-fn legacy_alias() -> Result<PathBuf> {
-    Ok(bin()?.with_file_name(if cfg!(windows) {
-        "modori.exe"
-    } else {
-        "modori"
-    }))
-}
-#[cfg(target_os = "macos")]
-fn unit() -> Result<PathBuf> {
-    Ok(home()?.join(format!("Library/LaunchAgents/{}.plist", service_label()?)))
-}
-#[cfg(target_os = "linux")]
-fn unit() -> Result<PathBuf> {
-    Ok(home()?.join(format!(
-        ".config/systemd/user/{}-hub.service",
-        installed_slug()?
-    )))
-}
-#[cfg(windows)]
-fn unit() -> Result<PathBuf> {
-    Ok(root()?.join("service.xml"))
-}
-#[cfg(target_os = "macos")]
-fn service(start: bool) -> Result<()> {
-    let label = service_label()?;
-    let domain = format!("gui/{}", unsafe { libc::getuid() });
-    let path = unit()?;
-    let dest = path.to_string_lossy();
-    if start {
-        let escape = |v: &str| {
-            v.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-        };
-        let app = escape(&bin()?.to_string_lossy());
-        let path_env = escape(&engine::search_path().to_string_lossy());
-        let log = escape(&root()?.join("hub.log").to_string_lossy());
-        atomic(
-            &path,
-            format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>
+fn definition(place: &Place) -> Result<Vec<u8>> {
+    let escape = |v: &str| {
+        v.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let label = place.label();
+    let app = escape(&place.bin.to_string_lossy());
+    let path_env = escape(&engine::search_path().to_string_lossy());
+    let log = escape(&place.root.join("hub.log").to_string_lossy());
+    Ok(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>Label</key><string>{label}</string>
 <key>ProgramArguments</key><array><string>{app}</string><string>serve</string></array>
@@ -217,76 +179,21 @@ fn service(start: bool) -> Result<()> {
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>StandardErrorPath</key><string>{log}</string>
 </dict></plist>"#
-            )
-            .as_bytes(),
-        )?;
+    )
+    .into_bytes())
+}
+fn service(place: &Place, start: bool) -> Result<()> {
+    let label = place.label();
+    let domain = format!("gui/{}", unsafe { libc::getuid() });
+    let path = unit(place)?;
+    let dest = path.to_string_lossy();
+    if start {
         run("launchctl", &["bootstrap", &domain, &dest])?;
     } else if run("launchctl", &["print", &format!("{domain}/{label}")]).is_ok() {
         run("launchctl", &["bootout", &domain, &dest])?;
     }
     Ok(())
 }
-#[cfg(target_os = "linux")]
-fn service(start: bool) -> Result<()> {
-    let name = format!("{}-hub.service", installed_slug()?);
-    if start {
-        let quote = |v: &str| {
-            v.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('%', "%%")
-        };
-        let app = quote(&bin()?.to_string_lossy()).replace('$', "$$");
-        let path = quote(&engine::search_path().to_string_lossy());
-        atomic(&unit()?, format!("[Unit]\nDescription={PRODUCT} Hub\n[Service]\nExecStart=\"{app}\" serve\nEnvironment=\"PATH={path}\"\nRestart=on-failure\nRestartSec=5\nUMask=0077\n[Install]\nWantedBy=default.target\n").as_bytes())?;
-        run("systemctl", &["--user", "daemon-reload"])?;
-        run("systemctl", &["--user", "enable", "--now", &name])?;
-    } else {
-        run("systemctl", &["--user", "disable", "--now", &name])?;
-    }
-    Ok(())
-}
-#[cfg(windows)]
-fn service(start: bool) -> Result<()> {
-    let label = service_label()?;
-    if start {
-        // The number of the account, because its name arrives in the local code page. Git also has a whoami.
-        let whoami = PathBuf::from(env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()))
-            .join("System32/whoami.exe");
-        let user = run(&whoami.to_string_lossy(), &["/user", "/fo", "csv", "/nh"])?;
-        let user = user
-            .split('"')
-            .find(|part| part.starts_with("S-1-"))
-            .ok_or(Issue::Service)?;
-        let path = bin()?
-            .to_string_lossy()
-            .replace('&', "&amp;")
-            .replace('<', "&lt;");
-        let xml = format!(
-            r#"<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<Triggers><LogonTrigger><UserId>{user}</UserId></LogonTrigger></Triggers>
-<Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>
-<Actions Context="Author"><Exec><Command>{path}</Command><Arguments>serve</Arguments></Exec></Actions></Task>"#
-        );
-        // schtasks refuses a file that says UTF-8, and guesses wrongly without a mark.
-        let text: Vec<u8> = std::iter::once(0xFEFF)
-            .chain(xml.encode_utf16())
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        atomic(&unit()?, &text)?;
-        run(
-            "schtasks",
-            &["/Create", "/TN", &label, "/XML", &unit()?.to_string_lossy()],
-        )?;
-        run("schtasks", &["/Run", "/TN", &label])?;
-    } else if run("schtasks", &["/Query", "/TN", &label]).is_ok() {
-        let _ = run("schtasks", &["/End", "/TN", &label]);
-        run("schtasks", &["/Delete", "/TN", &label, "/F"])?;
-    }
-    Ok(())
-}
-
 fn valid_dns(dns: &str) -> bool {
     dns.len() <= 253
         && dns.ends_with(".ts.net")
@@ -320,10 +227,10 @@ fn digest(file: &Path) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(fs::read(file)?)))
 }
 
-fn load_state(marker: &Path) -> Result<V> {
-    let state = read_json(marker).context(Issue::Config)?;
+pub(super) fn load_state(place: &Place) -> Result<V> {
+    let state = read_json(place.marker()).context(Issue::Config)?;
     ensure!(
-        state["label"] == service_label()?
+        state["label"] == place.label()
             && valid_dns(s(&state["route"]["dns"]))
             && (1024..=65535).contains(&n(&state["route"]["port"])),
         Issue::Config
@@ -331,12 +238,15 @@ fn load_state(marker: &Path) -> Result<V> {
     Ok(state)
 }
 
-fn save(marker: &Path, state: &V) -> Result<()> {
-    atomic(marker, &serde_json::to_vec(state)?)
+pub(super) fn save(place: &Place, state: &V) -> Result<()> {
+    atomic(&place.marker(), &serde_json::to_vec(state)?)
 }
 
-fn validate_files(state: &V) -> Result<()> {
-    for (file, key) in [(unit()?, "unitHash"), (bin()?, "binaryHash")] {
+pub(super) fn validate_files(place: &Place, state: &V) -> Result<()> {
+    for (file, key) in [
+        (unit(place)?, "unitHash"),
+        (place.bin.clone(), "binaryHash"),
+    ] {
         if file.try_exists()? {
             ensure!(file.symlink_metadata()?.is_file(), Issue::Conflict);
             if let Some(hash) = state[key].as_str() {
@@ -347,7 +257,7 @@ fn validate_files(state: &V) -> Result<()> {
                 ensure!(
                     state.get("unitHash").is_none()
                         && definition.contains("serve")
-                        && definition.contains(bin()?.to_string_lossy().as_ref()),
+                        && definition.contains(place.bin.to_string_lossy().as_ref()),
                     Issue::Conflict
                 );
             }
@@ -356,9 +266,9 @@ fn validate_files(state: &V) -> Result<()> {
     Ok(())
 }
 
-async fn probe(state: &V) -> Option<V> {
+pub(super) async fn probe(place: &Place, state: &V) -> Option<V> {
     // Probe the per-user socket, never a public /health endpoint on a reused port.
-    let (client, base) = engine::local_client(&root().ok()?.join("engine.sock")).ok()?;
+    let (client, base) = engine::local_client(&place.root.join("engine.sock")).ok()?;
     let info: V = client
         .get(format!("{base}/service"))
         .timeout(Duration::from_secs(1))
@@ -373,7 +283,7 @@ async fn probe(state: &V) -> Option<V> {
     (info["port"] == state["route"]["port"] && info["version"].is_string()).then_some(info)
 }
 
-fn address(state: &V) -> String {
+pub(super) fn address(state: &V) -> String {
     format!(
         "https://{}:{}",
         s(&state["route"]["dns"]),
@@ -381,26 +291,31 @@ fn address(state: &V) -> String {
     )
 }
 
-async fn stop(marker: &Path, state: &mut V) -> Result<()> {
-    validate_files(state)?;
+async fn stop(place: &Place, state: &mut V) -> Result<()> {
+    validate_files(place, state)?;
     let route = &state["route"];
     if flag(&state["serve"]) {
         if managed(route, true)? {
             tailscale(&["serve", &format!("--https={}", n(&route["port"])), "off"])?;
         }
         state["serve"] = json!(false);
-        save(marker, state)?;
+        save(place, state)?;
     }
-    let file = unit()?;
+    halt(place, state).await
+}
+
+/// Ends the login service. The address on the tailnet stays registered.
+pub(super) async fn halt(place: &Place, state: &mut V) -> Result<()> {
+    let file = unit(place)?;
     if file.try_exists()? {
-        service(false)?;
+        service(place, false)?;
         // Removing the plist prevents RunAtLoad from undoing a stop at next login.
         fs::remove_file(file)?;
         state["unitHash"] = V::Null;
-        save(marker, state)?;
+        save(place, state)?;
     }
-    for _ in 0..40 {
-        if probe(state).await.is_none() {
+    for _ in 0..100 {
+        if probe(place, state).await.is_none() && available(place).is_ok() {
             return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -408,47 +323,35 @@ async fn stop(marker: &Path, state: &mut V) -> Result<()> {
     Err(Issue::Service.into())
 }
 
-async fn remove_install(marker: &Path) -> Result<()> {
-    let mut state = load_state(marker)?;
-    stop(marker, &mut state).await?;
-    let alias = legacy_alias()?;
-    let bin = bin()?;
-    if installed_slug()? == "mochi"
-        && flag(&state["alias"])
-        && alias.exists()
-        && bin.exists()
-        && fs::read(&alias)? == fs::read(&bin)?
-    {
-        fs::remove_file(alias)?
-    }
-    if bin.exists() {
-        #[cfg(unix)]
-        fs::remove_file(bin)?;
-        #[cfg(windows)]
-        {
-            let tmp = root()?.join(format!("removed-{}.exe", uid()));
-            fs::rename(bin, &tmp)?;
-            let _ = fs::remove_file(tmp);
-        }
-    }
-    fs::remove_file(marker)?;
+async fn remove_install(place: &Place) -> Result<()> {
+    let mut state = load_state(place)?;
+    stop(place, &mut state).await?;
+    remove_launcher(place)?;
+    fs::remove_file(place.marker())?;
     Ok(())
 }
 
-fn available() -> Result<()> {
-    ensure!(!unit()?.try_exists()?, Issue::Conflict);
-    #[cfg(windows)]
-    ensure!(
-        run("schtasks", &["/Query", "/TN", &service_label()?]).is_err(),
-        Issue::Conflict
-    );
-    #[cfg(target_os = "macos")]
+pub(super) fn remove_launcher(place: &Place) -> Result<()> {
+    let bin = &place.bin;
+    if bin.exists() {
+        fs::remove_file(bin)?;
+    }
+    if bin.starts_with(&place.root)
+        && let Some(dir) = bin.parent()
+    {
+        let _ = fs::remove_dir(dir);
+    }
+    Ok(())
+}
+
+pub(super) fn available(place: &Place) -> Result<()> {
+    ensure!(!unit(place)?.try_exists()?, Issue::Conflict);
     ensure!(
         run(
             "launchctl",
             &[
                 "print",
-                &format!("gui/{}/{}", unsafe { libc::getuid() }, service_label()?)
+                &format!("gui/{}/{}", unsafe { libc::getuid() }, place.label())
             ]
         )
         .is_err(),
@@ -458,77 +361,110 @@ fn available() -> Result<()> {
 }
 
 /// What went wrong first matters more than what its cleanup could not do.
-fn undone(result: Result<()>) {
+pub(super) fn undone(result: Result<()>) {
     if let Err(err) = result {
         eprintln!("Cleanup did not finish: {err:#}");
     }
 }
 
-async fn start(marker: &Path, state: &mut V) -> Result<()> {
-    validate_files(state)?;
-    let route = &state["route"];
-    let port = n(&route["port"]) as u16;
-    let settings = read_json(root()?.join("settings.json")).context(Issue::Config)?;
-    ensure!(settings["port"] == port && bin()?.is_file(), Issue::Config);
-    ensure!(identity()?.0 == route["dns"], Issue::Conflict);
-    let serving = managed(route, flag(&state["serve"]))?;
-    let running = probe(state).await.is_some();
-    if running && serving {
+/// What a start needs, found out before anything is stopped or written.
+pub(super) fn ready(place: &Place, state: &V, running: bool) -> Result<()> {
+    validate_files(place, state)?;
+    let settings = read_json(place.settings()).context(Issue::Config)?;
+    ensure!(
+        settings["port"] == state["route"]["port"] && place.bin.is_file(),
+        Issue::Config
+    );
+    ensure!(identity()?.0 == state["route"]["dns"], Issue::Conflict);
+    let choice = s(&settings["engine"]);
+    ensure!(
+        running
+            || matches!(choice, "off" | "external" | "custom")
+            || engine::detect().contains(&choice),
+        Issue::Engine
+    );
+    Ok(())
+}
+
+/// Registers the login service and waits until the hub answers. `saved` is a
+/// definition to put back as it was.
+pub(super) async fn launch(place: &Place, state: &mut V, saved: Option<Vec<u8>>) -> Result<()> {
+    let text = match saved {
+        Some(text) => text,
+        None => definition(place)?,
+    };
+    atomic(&unit(place)?, &text)?;
+    state["unitHash"] = json!(format!("{:x}", Sha256::digest(&text)));
+    save(place, state)?;
+    service(place, true)?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while probe(place, state).await.is_none() {
+        ensure!(Instant::now() < deadline, Issue::Service);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    Ok(())
+}
+
+pub(super) fn serve(place: &Place, state: &mut V) -> Result<()> {
+    if !managed(&state["route"], flag(&state["serve"]))? {
+        let port = n(&state["route"]["port"]);
+        tailscale(&[
+            "serve",
+            "--bg",
+            &format!("--https={port}"),
+            &format!("http://127.0.0.1:{port}"),
+        ])?;
+        state["serve"] = json!(true);
+        save(place, state)?;
+        ensure!(managed(&state["route"], true)?, Issue::Tailscale);
+    }
+    Ok(())
+}
+
+pub(super) async fn start(place: &Place, state: &mut V) -> Result<()> {
+    let running = probe(place, state).await.is_some();
+    ready(place, state, running)?;
+    if running && managed(&state["route"], flag(&state["serve"]))? {
         return Ok(());
     }
     if !running {
-        let choice = s(&settings["engine"]);
-        ensure!(
-            matches!(choice, "off" | "external" | "custom") || engine::detect().contains(&choice),
-            Issue::Engine
-        );
+        let port = n(&state["route"]["port"]) as u16;
         drop(std::net::TcpListener::bind(("127.0.0.1", port)).context(Issue::Conflict)?);
-        if unit()?.try_exists()? {
-            stop(marker, state).await?;
+        if unit(place)?.try_exists()? {
+            stop(place, state).await?;
         }
-        available()?;
+        available(place)?;
     }
     let result: Result<()> = async {
         if !running {
-            let registered = service(true);
-            if unit()?.try_exists()? {
-                state["unitHash"] = json!(digest(&unit()?)?);
-                save(marker, state)?;
-            }
-            registered?;
-            let deadline = Instant::now() + Duration::from_secs(12);
-            while probe(state).await.is_none() {
-                ensure!(Instant::now() < deadline, Issue::Service);
-                tokio::time::sleep(Duration::from_millis(150)).await;
-            }
+            launch(place, state, None).await?;
         }
-        if !managed(&state["route"], flag(&state["serve"]))? {
-            tailscale(&[
-                "serve",
-                "--bg",
-                &format!("--https={port}"),
-                &format!("http://127.0.0.1:{port}"),
-            ])?;
-            state["serve"] = json!(true);
-            save(marker, state)?;
-            ensure!(managed(&state["route"], true)?, Issue::Tailscale);
-        }
-        Ok(())
+        serve(place, state)
     }
     .await;
     if result.is_err() && !running {
-        undone(stop(marker, state).await);
+        undone(stop(place, state).await);
     }
     result
 }
 
-async fn install(marker: &Path) -> Result<V> {
-    let settings = root()?.join("settings.json");
+/// Puts the launcher of this version in place and returns its hash.
+pub(super) fn write_launcher(place: &Place, image: &[u8]) -> Result<String> {
+    atomic(&place.bin, image)?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&place.bin, fs::Permissions::from_mode(0o700))?
+    }
+    Ok(format!("{:x}", Sha256::digest(image)))
+}
+
+pub(super) async fn install(place: &Place, image: &[u8]) -> Result<V> {
+    let settings = place.settings();
     ensure!(
-        !marker.try_exists()? && !bin()?.try_exists()?,
+        !place.marker().try_exists()? && !place.bin.try_exists()?,
         Issue::Conflict
     );
-    available()?;
+    available(place)?;
     let (dns, login) = identity()?;
     let owner = setting("OWNER").unwrap_or(login);
     ensure!(
@@ -577,41 +513,45 @@ async fn install(marker: &Path) -> Result<V> {
     if fresh {
         prefs["assistant"] = json!(true);
     }
-    let dest = bin()?;
-    let image = fs::read(env::current_exe()?)?;
     atomic(&settings, &serde_json::to_vec_pretty(&prefs)?)?;
-    atomic(&dest, &image)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&dest, fs::Permissions::from_mode(0o700))?
-    }
-    let mut state = json!({"label":service_label()?,"version":VERSION,"route":route,
-        "binaryHash":format!("{:x}",Sha256::digest(&image)),
-        "serve":false});
-    if let Err(err) = save(marker, &state) {
-        let _ = fs::remove_file(dest);
+    let hash = write_launcher(place, image)?;
+    let mut state = json!({"label":place.label(),"version":VERSION,"route":route,
+        "binaryHash":hash,"serve":false});
+    if let Err(err) = save(place, &state) {
+        let _ = fs::remove_file(&place.bin);
         return Err(err);
     }
-    if let Err(err) = start(marker, &mut state).await {
-        undone(remove_install(marker).await);
+    if let Err(err) = start(place, &mut state).await {
+        undone(remove_install(place).await);
         return Err(err);
     }
     Ok(json!({"url":address(&state),"engine":choice}))
 }
 
-fn marker() -> Result<PathBuf> {
+/// A folder or a setting that the caller chose is the caller's to manage.
+fn installed() -> Result<Place> {
     ensure!(
         ["HOME", "CONFIG", "DB", "SOCKET", "DEV_BYPASS"]
             .iter()
             .all(|key| setting(key).is_none()),
         Issue::Config
     );
-    Ok(root()?.join("installed.json"))
+    Place::here()
+}
+
+fn lock(place: &Place) -> Result<fs::File> {
+    fs::create_dir_all(&place.root)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(place.root.join("management.lock"))?;
+    lock.try_lock().map_err(|_| Issue::Busy)?;
+    Ok(lock)
 }
 
 async fn manage(action: &str) -> Result<V> {
-    let marker = marker()?;
+    let mut place = installed()?;
     if action == "status" {
         return Ok(V::Null);
     }
@@ -619,38 +559,38 @@ async fn manage(action: &str) -> Result<V> {
         matches!(action, "install" | "start" | "stop" | "uninstall"),
         Issue::Config
     );
-    let dir = root()?;
-    fs::create_dir_all(&dir)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("management.lock"))?;
-    lock.try_lock().map_err(|_| Issue::Busy)?;
+    let lock = lock(&place)?;
+    if relocate::unfinished(&place) {
+        place = relocate::undo(&place).await?;
+    }
     match action {
-        "install" => return install(&marker).await,
-        "uninstall" if marker.try_exists()? => remove_install(&marker).await?,
+        "install" if place != Place::new(&home()?) => {
+            return relocate::relocate(&place).await;
+        }
+        "install" => return install(&place, &fs::read(env::current_exe()?)?).await,
+        "uninstall" if place.marker().try_exists()? => remove_install(&place).await?,
         "uninstall" => (),
-        "start" => start(&marker, &mut load_state(&marker)?).await?,
-        "stop" => stop(&marker, &mut load_state(&marker)?).await?,
+        "start" => start(&place, &mut load_state(&place)?).await?,
+        "stop" => stop(&place, &mut load_state(&place)?).await?,
         _ => unreachable!(),
     }
+    drop(lock);
     Ok(V::Null)
 }
 
 async fn snapshot(out: &mut V) -> Result<()> {
-    let marker = marker()?;
-    if !marker.try_exists()? {
+    let place = installed()?;
+    if !place.marker().try_exists()? {
         return Ok(());
     }
-    let state = load_state(&marker)?;
+    let state = load_state(&place)?;
     out["installed"] = json!(true);
     if state["version"].is_string() {
         out["version"] = state["version"].clone();
     }
-    let info = probe(&state).await;
+    let info = probe(&place, &state).await;
     out["running"] = json!(info.is_some());
-    let settings = read_json(root()?.join("settings.json")).context(Issue::Config)?;
+    let settings = read_json(place.settings()).context(Issue::Config)?;
     out["engine"] = settings["engine"].clone();
     if let Some(info) = info {
         out["version"] = info["version"].clone();
@@ -693,6 +633,9 @@ pub async fn command(args: &[String]) -> Result<()> {
         _ => {
             let installed = manage("install").await?;
             let url = s(&installed["url"]);
+            if flag(&installed["moved"]) {
+                println!("Moved to {}", root()?.display());
+            }
             println!(
                 "{DISPLAY_NAME} ({PRODUCT}) ({})\n{url}\n{}",
                 s(&installed["engine"]),

@@ -75,8 +75,6 @@ const _sizes = [
   (TargetPlatform.android, Size(920, 410)),
   (TargetPlatform.macOS, Size(1280, 800)),
   (TargetPlatform.macOS, Size(700, 600)),
-  (TargetPlatform.windows, Size(1280, 800)),
-  (TargetPlatform.linux, Size(1280, 800)),
 ];
 
 void main() {

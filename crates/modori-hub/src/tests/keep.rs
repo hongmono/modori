@@ -45,7 +45,6 @@ fn setup(settings: V, before: impl FnOnce(&mut Store, &str)) -> Kept {
     let path = tmp.path().join("agent/fake-acp");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, AGENT).unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -107,7 +106,6 @@ async fn the_assistant_runs_before_the_first_message_and_stays() {
     assert!(!s(&prompt["prompt"]).contains("지난번에 하던 이야기"));
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn it_starts_again_in_the_same_conversation_when_it_died() {
     let k = setup(json!({"keep":true}), |_, _| ());

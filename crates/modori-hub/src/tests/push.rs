@@ -270,7 +270,6 @@ async fn turning_alerts_off_forgets_the_phone() {
 }
 
 /// The owner's hub: an extension with a Firebase of its own next to the relay.
-#[cfg(unix)]
 fn with_extension(push: &str) -> (tempfile::TempDir, Store, PathBuf) {
     let (tmp, st) = fixture();
     let log = tmp.path().join("calls.log");
@@ -290,7 +289,6 @@ done"#,
     fs::write(&log, "").unwrap();
     (tmp, Store::open(c).unwrap(), log)
 }
-#[cfg(unix)]
 fn notified(log: &Path) -> Vec<V> {
     fs::read_to_string(log)
         .unwrap()
@@ -300,10 +298,8 @@ fn notified(log: &Path) -> Vec<V> {
         .map(|mut v| v["params"].take())
         .collect()
 }
-#[cfg(unix)]
 const OWN: &str = r#"{"result":{"enabled":true,"projectId":"own-project"}}"#;
 
-#[cfg(unix)]
 #[tokio::test]
 async fn one_phone_with_both_apps_rings_once_and_other_phones_ring_as_before() {
     let (relay, url) = Relay::start().await;
@@ -375,7 +371,6 @@ async fn one_phone_with_both_apps_rings_once_and_other_phones_ring_as_before() {
     .unwrap();
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn an_extension_without_a_relay_address_sees_no_difference() {
     let (_tmp, st, log) = with_extension(OWN);
@@ -398,7 +393,6 @@ async fn an_extension_without_a_relay_address_sees_no_difference() {
     assert_eq!(rows.unwrap(), 0);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn an_extension_without_push_leaves_phones_to_the_relay() {
     for push in [
@@ -419,7 +413,6 @@ async fn an_extension_without_push_leaves_phones_to_the_relay() {
     }
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_channel_that_is_off_or_deleted_wakes_no_phone_either_way() {
     let (relay, url) = Relay::start().await;

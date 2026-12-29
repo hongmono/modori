@@ -351,11 +351,11 @@ void main() {
     expect(hub.lines, isEmpty);
   }, variant: targets);
 
-  testWidgets('other platforms get no microphone', (t) async {
+  testWidgets('an iPhone gets no microphone', (t) async {
     await open(t);
     expect(role(t), SendRole.send);
     expect(find.byTooltip('음성 입력'), findsNothing);
-  }, variant: TargetPlatformVariant(const {TargetPlatform.iOS, TargetPlatform.windows, TargetPlatform.linux}));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('words go in at the caret between what is already there', (t) async {
     final (s, hub) = await open(t);

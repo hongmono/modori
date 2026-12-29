@@ -121,7 +121,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         !keys.isControlPressed) {
       return _perform('toggleProfilePanel') ? KeyEventResult.handled : KeyEventResult.ignored;
     }
-    if (keys.isAltPressed || keys.isShiftPressed || keys.isMetaPressed != isMac || keys.isControlPressed == isMac) {
+    if (keys.isAltPressed || keys.isShiftPressed || !keys.isMetaPressed || keys.isControlPressed) {
       return KeyEventResult.ignored;
     }
     final action =
@@ -254,7 +254,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       ..notice = (text) {
         if (mounted) showNotice(context, text);
       };
-    if (isDesktop) FocusManager.instance.addEarlyKeyEventHandler(_key);
+    if (isMac) FocusManager.instance.addEarlyKeyEventHandler(_key);
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;

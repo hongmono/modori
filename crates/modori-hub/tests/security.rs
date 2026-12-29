@@ -1,6 +1,5 @@
 //! Attacks on a real hub process, seen from outside. Each hub gets its own
 //! folder and port. Only the `tailscale` and engine commands are doubles.
-#![cfg(unix)]
 use std::{
     fs,
     io::{Read, Write},
@@ -143,8 +142,7 @@ impl Hub {
 /// forwarded address is the owner's, so asking "who is this address" says yes.
 #[test]
 fn forged_serve_headers_on_the_loopback_port_are_refused() {
-    // Without a real tailscaled to compare with, the hub cannot tell and says so.
-    let refused = |code| code == 401 || (code == 503 && !cfg!(target_os = "macos"));
+    let refused = |code| code == 401;
     let h = hub("off", "");
     let forged = [
         ("Tailscale-User-Login", OWNER),

@@ -172,12 +172,12 @@ pub fn check(data: &[u8]) -> Result<Vec<&[u8]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const MOCHI: &[u8] = include_bytes!("../../../app/assets/character/mochi.riv");
+    const CHARACTER: &[u8] = include_bytes!("../../../app/assets/character/character.riv");
 
     #[test]
     fn accepts_a_real_file_and_refuses_one_cut_inside_or_between_objects() {
-        assert!(check(MOCHI).is_ok());
-        assert_eq!(check(&MOCHI[..MOCHI.len() - 1]), Err(BROKEN));
+        assert!(check(CHARACTER).is_ok());
+        assert_eq!(check(&CHARACTER[..CHARACTER.len() - 1]), Err(BROKEN));
         // Header, artboard, then a node whose parent is missing.
         let file = |tail: &[u8]| [b"RIVE\x07\x00\x00\x00\x01\x00", tail].concat();
         assert!(check(&file(b"")).is_ok());

@@ -4,7 +4,7 @@ The hub must be built with --features test-serve, which trusts the login header
 that Tailscale Serve would have written.
 """
 from pathlib import Path
-import hashlib, json, os, platform, shutil, signal, socket, subprocess, sys, tempfile, time
+import hashlib, json, os, shutil, signal, socket, subprocess, sys, tempfile, time
 from http.client import HTTPConnection
 
 sys.dont_write_bytecode = True
@@ -41,23 +41,15 @@ elif name=="tailscale":
         port=args[2].split("=")[1]
         assert args[3]=="http://127.0.0.1:"+port
         route.write_text(json.dumps({"Web":{"example.test.ts.net:"+port:{"Handlers":{"/":{"Proxy":args[3]}}}},"TCP":{port:{"HTTPS":True}}}))
-elif name in ("launchctl","systemctl"):
-    if "daemon-reload" in args: sys.exit(0)
+elif name=="launchctl":
     if "print" in args: sys.exit(int(not pid.exists()))
-    if "bootout" in args or "disable" in args:
+    if "bootout" in args:
         os.kill(int(pid.read_text()),signal.SIGTERM)
         pid.unlink()
     else:
-        if name=="launchctl":
-            data=plistlib.loads(pathlib.Path(args[-1]).read_bytes())
-            assert data["Label"]=="app.@SLUG@.hub"
-            cmd=data["ProgramArguments"]
-        else:
-            assert "enable" in args and "--user" in args
-            unit=root/".config/systemd/user/@SLUG@-hub.service"
-            assert "Restart=on-failure" in unit.read_text()
-            cmd=[str(root/".local/bin/@SLUG@"),"serve"]
-        p=subprocess.Popen(cmd,env={"PATH":os.environ["PATH"],"HOME":str(root)},stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+        data=plistlib.loads(pathlib.Path(args[-1]).read_bytes())
+        assert data["Label"]=="app.@SLUG@.hub"
+        p=subprocess.Popen(data["ProgramArguments"],env={"PATH":os.environ["PATH"],"HOME":str(root)},stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         pid.write_text(str(p.pid))
 elif name in ("claude-agent-acp","codex-acp","pi-acp") or name=="agy" and args[:1]==["acp"]:
     # The hub speaks ACP with each CLI: Antigravity itself, the others through their adapter.
@@ -133,7 +125,7 @@ def check_surfaces(home, port, env, api, wait_for):
     assert api("character", {"action":"reset"})["current"] is None
     html = "<h1>Test</h1>"
     document = json.loads(subprocess.check_output([
-        "/usr/bin/curl", "-fsS", "--noproxy", "*", "--unix-socket", str(home/".local/share"/slug/"engine.sock"),
+        "/usr/bin/curl", "-fsS", "--noproxy", "*", "--unix-socket", str(home/("."+slug)/"engine.sock"),
         "-H", "Content-Type: application/json", "--data", json.dumps({"title":"Test","html":html}),
         "http://localhost/spaces/create-html",
     ],env=env))
@@ -149,7 +141,7 @@ def check(engine):
         tools=home/".local/bin"
         tools.mkdir(parents=True)
         adapter={"claude":"claude-agent-acp","codex":"codex-acp","omo":"pi-acp","pi":"pi-acp"}.get(engine)
-        for service in ("curl","launchctl","systemctl","tailscale",engine)+((adapter,) if adapter else ()):
+        for service in ("curl","launchctl","tailscale",engine)+((adapter,) if adapter else ()):
             path=tools/service
             path.write_text("#!"+sys.executable+"\n"+shim)
             path.chmod(0o700)
@@ -158,7 +150,8 @@ def check(engine):
             port=probe.getsockname()[1]
         assert port not in (17861,17862)
         env=dict(HOME=name,PATH=str(tools)+":/usr/bin:/bin",MODORI_NAME="Aster",MODORI_PORT=str(port))
-        data=home/".local/share"/slug
+        data=home/("."+slug)
+        launcher=data/"launcher"/slug
         # An installation from before the assistant: its AI keeps working as it did.
         data.mkdir(parents=True)
         (data/"settings.json").write_text(json.dumps({"engine":"custom","executable":str(tools/engine)} if engine=="custom" else {}))
@@ -166,14 +159,14 @@ def check(engine):
         script=(repo/"scripts/install-kit.sh").read_text().replace("@BASE@","https://test.invalid")
         script=script.replace("@SLUG@",slug).replace("@PRODUCT@",brand["nameEn"])
         checksum=hashlib.sha256(binary.read_bytes()).hexdigest()
-        for label in ("MAC_ARM","MAC_X64","LINUX_X64","LINUX_ARM"):
+        for label in ("MAC_ARM","MAC_X64"):
             script=script.replace("@"+label+"@",checksum)
         def install(code):
             p=subprocess.run(["sh"],input=script,text=True,env=env,capture_output=True,timeout=30)
             assert p.returncode==code,p.stderr
             return p.stdout
         def cli(*args):
-            return subprocess.check_output([tools/slug,*args],text=True,env=env)
+            return subprocess.check_output([launcher,*args],text=True,env=env)
         def api(path, body=None):
             conn=HTTPConnection("127.0.0.1",port,timeout=5)
             try:
@@ -190,11 +183,11 @@ def check(engine):
         try:
             (home/"download").write_bytes(b"bad")
             install(1)
-            assert not (tools/slug).exists()
+            assert not launcher.exists()
             shutil.copyfile(binary,home/"download")
             result=install(0)
             assert "https://example.test.ts.net:"+str(port) in result and len(result.splitlines())>10
-            assert (tools/slug).exists()
+            assert launcher.exists()
             assert api("profile")["name"]=="Aster"
             assert api("profile")["color"]==brand["color"]
             assert brand["nameEn"] in result and brand["name"] in result
@@ -258,13 +251,13 @@ def check(engine):
             route=home/"route"
             original=route.read_text()
             route.write_text(original.replace("127.0.0.1","localhost"))
-            assert subprocess.run([tools/slug,"uninstall"],env=env,capture_output=True).returncode!=0
+            assert subprocess.run([launcher,"uninstall"],env=env,capture_output=True).returncode!=0
             assert route.exists()
             route.write_text(original)
             cli("uninstall")
-            assert not route.exists() and not (tools/slug).exists()
+            assert not route.exists() and not launcher.exists()
             assert (data/"hub.sqlite").exists()
-            print(platform.system(),engine,"install, relay, CLI, conflict and uninstall passed")
+            print(engine,"install, relay, CLI, conflict and uninstall passed")
         finally:
             if (home/"pid").exists():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
@@ -280,7 +273,7 @@ def desktop():
         shutil.copy2(binary,bundle)
         tools=home/"bin"
         tools.mkdir()
-        for shim_name in ["launchctl","systemctl","tailscale"]:
+        for shim_name in ["launchctl","tailscale"]:
             tool=tools/shim_name
             tool.write_text("#!"+sys.executable+"\n"+shim)
             tool.chmod(0o700)
@@ -289,7 +282,8 @@ def desktop():
         local.mkdir(parents=True)
         (local/"claude").write_text("#!/bin/sh\nexit 1\n")
         (local/"claude").chmod(0o700)
-        data=home/".local/share"/slug
+        data=home/("."+slug)
+        launcher=data/"launcher"/slug
         route=home/"route"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0))
@@ -321,14 +315,14 @@ def desktop():
             (home/"offline").unlink()
             (home/"refuse").touch()
             call("install","tailscale_required")
-            assert not (home/"pid").exists() and not (local/slug).exists()
+            assert not (home/"pid").exists() and not launcher.exists()
             (home/"refuse").unlink()
             active=call("install")
             assert active["installed"] and active["running"] and active["engine"]=="claude"
             assert active["url"]==f"https://example.test.ts.net:{port}"
             assert active==call("status")==call("start")
             call("install","conflict")
-            unit=home/(f"Library/LaunchAgents/app.{slug}.hub.plist" if platform.system()=="Darwin" else f".config/systemd/user/{slug}-hub.service")
+            unit=home/f"Library/LaunchAgents/app.{slug}.hub.plist"
             content=unit.read_bytes()
             unit.write_bytes(content+b" ")
             call("stop","conflict")
@@ -338,21 +332,21 @@ def desktop():
             route.write_text(original.replace("127.0.0.1","localhost"))
             call("uninstall","conflict")
             route.write_text(original)
-            subprocess.check_call([local/slug,"send","retained"],env=env,stdout=subprocess.DEVNULL)
+            subprocess.check_call([launcher,"send","retained"],env=env,stdout=subprocess.DEVNULL)
             stopped=call("stop")
             assert stopped["installed"] and not stopped["running"] and stopped["url"] is None
             assert not unit.exists() and not route.exists() and not (home/"pid").exists()
             assert stopped==call("status")==call("stop")
-            assert (local/slug).exists() and (data/"hub.sqlite").exists()
+            assert launcher.exists() and (data/"hub.sqlite").exists()
             assert active==call("start")
             conn=HTTPConnection("127.0.0.1",port,timeout=5)
             conn.request("GET","/v1/rooms/chat/messages",headers={"Tailscale-User-Login":"owner@example.invalid"})
             assert json.loads(conn.getresponse().read())["messages"][0]["text"]=="retained"
             conn.close()
             assert empty==call("uninstall")==call("uninstall")==call("status")
-            assert (data/"hub.sqlite").exists() and not (local/slug).exists()
+            assert (data/"hub.sqlite").exists() and not launcher.exists()
             assert not unit.exists() and not route.exists()
-            print(platform.system(),"desktop lifecycle, ownership, rollback and retention passed")
+            print("desktop lifecycle, ownership, rollback and retention passed")
         finally:
             if (home/"pid").exists():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
@@ -435,7 +429,7 @@ def switching():
         home=Path(name)
         tools=home/".local/bin"
         tools.mkdir(parents=True)
-        for tool,code in {"launchctl":shim,"systemctl":shim,"tailscale":shim,"claude":fake,"codex":fake,"claude-agent-acp":fake,"codex-acp":fake}.items():
+        for tool,code in {"launchctl":shim,"tailscale":shim,"claude":fake,"codex":fake,"claude-agent-acp":fake,"codex-acp":fake}.items():
             (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
             (tools/tool).chmod(0o700)
         with socket.socket() as probe:
@@ -467,7 +461,7 @@ def switching():
         try:
             subprocess.run([binary,"install"],env=env,check=True,capture_output=True,timeout=40)
             # A new installation has the assistant.
-            assert json.loads((home/".local/share"/slug/"settings.json").read_text())["assistant"] is True
+            assert json.loads((home/("."+slug)/"settings.json").read_text())["assistant"] is True
             state=call("engines")[1]
             assert state["current"]=="claude" and state["changeable"]
             assert [(e["id"],e["installed"],e["signedIn"]) for e in state["engines"]]==[("claude",True,True),("codex",True,False),("omo",False,None),("pi",False,None),("agy",False,None)]
@@ -477,7 +471,7 @@ def switching():
             pid=first["pid"]
             assert call("engines",{"engine":"omo"})[0]==409
             assert call("engines",{"engine":"codex"})[0]==200
-            assert json.loads((home/".local/share"/slug/"settings.json").read_text())["engine"]=="codex"
+            assert json.loads((home/("."+slug)/"settings.json").read_text())["engine"]=="codex"
             assert call("engine")[1]["provider"]=="codex"
             second=send("beta","codex")
             assert second["mode"]=="read-only"
@@ -496,9 +490,9 @@ def switching():
             assert call("engines",{"engine":"claude"})[0]==200
             assert "LIMIT one" in send("after","claude")["prompt"].split("Now: ")[0]
             assert record not in send("calm","claude")["prompt"]
-            history=home/".local/share"/slug/"workspace/history/chat.jsonl"
+            history=home/("."+slug)/"workspace/history/chat.jsonl"
             assert history.stat().st_mode&0o077==0
-            print(platform.system(),"engine choice and conversation handover passed")
+            print("engine choice and conversation handover passed")
         finally:
             if (home/"pid").exists():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)
@@ -510,12 +504,13 @@ def living(engine):
         home=Path(name)
         tools=home/".local/bin"
         tools.mkdir(parents=True)
-        tools_for={"launchctl":shim,"systemctl":shim,"tailscale":shim,engine:fake}
+        tools_for={"launchctl":shim,"tailscale":shim,engine:fake}
         if engine in ADAPTERS: tools_for[ADAPTERS[engine]]=fake
         for tool,code in tools_for.items():
             (tools/tool).write_text("#!"+sys.executable+"\n"+code.replace("@SLUG@",slug))
             (tools/tool).chmod(0o700)
-        data=home/".local/share"/slug
+        data=home/("."+slug)
+        launcher=data/"launcher"/slug
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0))
             port=probe.getsockname()[1]
@@ -565,7 +560,7 @@ def living(engine):
                     q=question()
                     assert q["question"]["options"]==["허락","거절"] and not q["question"]["other"] and "touch secret.txt" in q["text"]
                     # A local program can send an event. It is no approval, and waits for its own turn.
-                    subprocess.run([tools/slug,"event",json.dumps({"kind":"button","channelId":"chat","messageId":q["id"],"key":q["question"]["key"],"label":"허락"})],env=env,capture_output=True)
+                    subprocess.run([launcher,"event",json.dumps({"kind":"button","channelId":"chat","messageId":q["id"],"key":q["question"]["key"],"label":"허락"})],env=env,capture_output=True)
                     time.sleep(.3)
                     assert page()[0]["id"]==q["id"] and not page()[0].get("closed")
                     call("rooms/chat/answer",{"messageId":q["id"],"indices":[index]})
@@ -612,7 +607,7 @@ def living(engine):
             say("fresh"); heard(engine+" answer")
             assert runs()[-1]["loaded"] is None and '"text":"one"' in runs()[-1]["prompt"]
             until(lambda:json.loads((data/"engine.work").read_text())["started"]==[],"finished work")
-            print(platform.system(),engine,"live messages, permissions, crash and restart passed")
+            print(engine,"live messages, permissions, crash and restart passed")
         finally:
             if (home/"pid").exists():
                 try: os.kill(int((home/"pid").read_text()),signal.SIGTERM)

@@ -12,8 +12,6 @@ with tempfile.TemporaryDirectory() as directory:
     dest = Path(directory)
     for file in ['scripts/branding.py', 'branding.json', 'app/macos/Runner/MacUpdate.swift',
                  'app/macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
-                 'app/linux/CMakeLists.txt', 'app/linux/runner/my_application.cc',
-                 'app/windows/runner/main.cpp', 'app/windows/runner/Runner.rc',
                  'app/android/app/build.gradle.kts', 'crates/modori-core/src/android.rs',
                  *(f'app/{os}/{part}' for os in ('macos', 'ios') for part in
                    ('Runner/Configs/AppInfo.xcconfig', 'Runner.xcodeproj/project.pbxproj'))]:
@@ -53,12 +51,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert 'Moon Star.app' in (app / 'macos/Runner.xcodeproj/project.pbxproj').read_text()
     assert 'identifier "org.example.star"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
     assert 'subject.OU] = "AA01112223"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
-    # Each app id keeps its own data folder on Linux and Windows too.
-    assert 'APPLICATION_ID "org.example.star"' in (app / 'linux/CMakeLists.txt').read_text()
-    assert 'VALUE "CompanyName", "org.example"' in (app / 'windows/runner/Runner.rc').read_text()
     assert 'updateBundle = "Moon Star.app"' in (app / 'macos/Runner/MacUpdate.swift').read_text()
     assert 'Copyright © 2026 Moon & Co. All' in (app / 'macos/Runner/Configs/AppInfo.xcconfig').read_text()
-    assert '(C) 2026 Moon & Co. All' in (app / 'windows/runner/Runner.rc').read_text()
     # The Android code, its layouts and the app core agree on the package.
     old = original['androidNamespace']
     code = list((app / 'android/app/src').rglob('*.kt'))

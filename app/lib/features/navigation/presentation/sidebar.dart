@@ -168,7 +168,7 @@ class Sidebar extends ConsumerWidget {
     final shortcuts = desktopChannels(s);
     Widget hint(String id, Widget child) {
       final index = shortcuts.indexOf(id) + 1;
-      return isDesktop && index <= 9 ? Tooltip(message: shortcutHint('이동', '$index'), child: child) : child;
+      return isMac && index <= 9 ? Tooltip(message: shortcutHint('이동', '$index'), child: child) : child;
     }
 
     void manage() {

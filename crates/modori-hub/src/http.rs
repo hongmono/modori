@@ -13,8 +13,6 @@ use axum::{
 use modori_protocol::APP_HEADER;
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::convert::Infallible;
-#[cfg(windows)]
-use tokio::net::TcpListener;
 use tokio::time::timeout;
 
 const LIMIT: usize = 112 * 1024 * 1024;
@@ -22,15 +20,13 @@ const LIMIT: usize = 112 * 1024 * 1024;
 struct Endpoint {
     hub: Hub,
     engine: bool,
-    key: Option<String>,
 }
-pub(super) fn router(hub: Hub, engine: bool, key: Option<String>) -> Router {
+pub(super) fn router(hub: Hub, engine: bool) -> Router {
     Router::new()
         .fallback(handler)
         .layer(DefaultBodyLimit::max(LIMIT))
-        .with_state(Endpoint { hub, engine, key })
+        .with_state(Endpoint { hub, engine })
 }
-#[cfg(unix)]
 fn local(hub: Hub) -> Result<()> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
     let p = &hub.c.socket;
@@ -52,30 +48,14 @@ fn local(hub: Hub) -> Result<()> {
     let listener = tokio::net::UnixListener::bind(p)?;
     fs::set_permissions(p, fs::Permissions::from_mode(0o600))?;
     tokio::spawn(async move {
-        let _ = axum::serve(listener, router(hub, true, None)).await;
-    });
-    Ok(())
-}
-#[cfg(windows)]
-async fn local(hub: Hub) -> Result<()> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-    let key = uid() + &uid();
-    atomic(
-        &hub.c.socket,
-        &serde_json::to_vec(&json!({"key":key,"port":listener.local_addr()?.port()}))?,
-    )?;
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, router(hub, true, Some(key))).await;
+        let _ = axum::serve(listener, router(hub, true)).await;
     });
     Ok(())
 }
 pub async fn serve(hub: Hub) -> Result<()> {
     let listener = door::listen(("127.0.0.1", hub.c.port)).await?;
     if !hub.c.dev {
-        #[cfg(unix)]
         local(hub.clone())?;
-        #[cfg(windows)]
-        local(hub.clone()).await?;
         engine::start(hub.clone())?;
         programs::start(hub.clone());
         kit::start(hub.clone());
@@ -154,7 +134,7 @@ pub async fn serve(hub: Hub) -> Result<()> {
     } else if !hub.c.dev {
         tokio::spawn(hub.tailnet.clone().watch(address.port(), tailnet::CHECK));
     }
-    let app = router(hub, false, None).into_make_service_with_connect_info::<Conn>();
+    let app = router(hub, false).into_make_service_with_connect_info::<Conn>();
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -261,11 +241,7 @@ async fn input(req: Request) -> Result<(V, Vec<(String, Vec<u8>)>)> {
     ))
 }
 async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
-    let Endpoint {
-        hub: h,
-        engine,
-        key,
-    } = ep;
+    let Endpoint { hub: h, engine } = ep;
     let c = &h.c;
     let get = req.method() == "GET";
     let post = req.method() == "POST";
@@ -298,7 +274,6 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
         }
         return Ok(Json(info).into_response());
     }
-    #[cfg(unix)]
     if !engine && path == "/v1/session-requests" {
         check(!c.dev, 401)?;
         check(app, 403)?;
@@ -384,9 +359,6 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
             }));
     }
     let path = if engine {
-        if let Some(key) = key {
-            check(header(headers, "x-mochi-key") == Some(&key), 403)?
-        }
         path.strip_prefix('/').unwrap_or(path)
     } else {
         let path = path.strip_prefix("/v1/").ok_or(fail(404, "not found"))?;

@@ -5,7 +5,7 @@ The stand-in keeps real releases: drafts stay hidden, "latest" redirects to a ta
 tag to a storage address, and a moved repository redirects from its old name. The published
 files are read by the real installer, a real hub with its update client, and the app core.
 Only host names and the signing key differ, in a temporary copy of the source.
-Needs OpenSSL 3 and the Cargo cache. Runs offline on macOS and Linux.
+Needs OpenSSL 3 and the Cargo cache. Runs offline on macOS.
 """
 import base64
 import hashlib
@@ -32,7 +32,7 @@ sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parents[1]
 NEW, OLD_HUB, MOVED = "example/modori", "example/modori-hub", "former/modori"
 ARCH = "arm64" if platform.machine() in ("arm64", "aarch64") else "x64"
-HOST = f"modori-{'macos' if platform.system() == 'Darwin' else 'linux'}-{ARCH}"
+HOST = f"modori-macos-{ARCH}"
 OLD_PATH = "download/hub-v{}/{}"  # what the hub published as 0.1.0 asks for
 
 
@@ -178,7 +178,7 @@ def main(base):
         return dest, kept
 
     def release(version):
-        """What a maintainer holds before publishing. Other platforms get a stand-in with the same strings."""
+        """What a maintainer holds before publishing. The other hub gets a stand-in with the same strings."""
         hub, source = build(version)
         tool = load(source / "scripts/public-release.py", "release_" + version.replace(".", "_"))
         folder = source / "dist/modori"
@@ -191,7 +191,7 @@ def main(base):
         subprocess.run(["sh", "scripts/package-kit.sh", f"https://github.com/{NEW}/releases/download/v{version}"], cwd=source, check=True, stdout=subprocess.DEVNULL)
         subprocess.run([sys.executable, "-B", "scripts/sign-hub-update.py", f"v{version}", folder], cwd=source, check=True,
                        env={**os.environ, "MODORI_HUB_SIGNING_KEY": str(base / "key.pem")})
-        for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg", *tool.DESKTOP.values()):
+        for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg"):
             (folder / name).write_bytes(f"{name} {version}".encode())
         # Reading a signed APK and a notarized app needs real ones.
         read_mac, tool.ON_MAC = tool.mac, True
@@ -231,7 +231,7 @@ def main(base):
 
     # 1. A release with a missing or foreign file never leaves the maintainer's computer.
     tool, folder = release("1.1.0")
-    names = tool.wanted()
+    names = tool.HUB + tool.APPS
     for name in names:
         hidden = folder.parent / name
         (folder / name).rename(hidden)
@@ -302,7 +302,7 @@ import os, sys
 args = [a.replace("https://github.com", "{github.base}") for a in sys.argv[1:] if a not in ("--proto", "--proto-redir", "=https")]
 os.execv("/usr/bin/curl", ["curl", "--noproxy", "*", *args])
 """)
-        for name in ("tailscale", "launchctl", "systemctl", "claude"):
+        for name in ("tailscale", "launchctl", "claude"):
             (tools / name).write_text("#!/bin/sh\nexit 1\n")
         for path in tools.iterdir():
             path.chmod(0o700)

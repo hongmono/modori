@@ -47,8 +47,7 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
     module.write_text(src)
     release=base/"release"
     release.mkdir()
-    mac=platform.system()=="Darwin"
-    asset=brand["slug"]+"-"+("macos" if mac else "linux")+("-arm64" if platform.machine() in ("arm64","aarch64") else "-x64")
+    asset=brand["slug"]+"-macos"+("-arm64" if platform.machine() in ("arm64","aarch64") else "-x64")
     binary=base/"installed"
     for v,dest in [("1.0.0",binary),("1.1.0",release/asset)]:
         env=dict(os.environ,MODORI_RELEASE_VERSION=v,CARGO_TARGET_DIR=str(base/"target"),CARGO_PROFILE_DEV_DEBUG="0")

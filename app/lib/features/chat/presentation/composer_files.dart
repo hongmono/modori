@@ -41,7 +41,7 @@ final class LocalAttachment extends PlatformFile {
 enum _Source { photos, documents, camera }
 
 Future<List<PlatformFile>> chooseAttachments(BuildContext context, int remaining) async {
-  if (const {TargetPlatform.macOS, TargetPlatform.linux, TargetPlatform.windows}.contains(defaultTargetPlatform)) {
+  if (defaultTargetPlatform == TargetPlatform.macOS) {
     return FilePicker.pickFiles();
   }
   final choice = await showModalBottomSheet<_Source>(

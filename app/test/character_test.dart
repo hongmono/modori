@@ -76,8 +76,6 @@ void main() {
     (TargetPlatform.android, const Size(880, 900), 0.0),
     (TargetPlatform.macOS, const Size(720, 480), 0.0),
     (TargetPlatform.macOS, const Size(1400, 800), 0.0),
-    (TargetPlatform.windows, const Size(1200, 760), 0.0),
-    (TargetPlatform.linux, const Size(1200, 760), 0.0),
   ]) {
     testWidgets('the capsule stands right above the composer at $size, keyboard $keyboard', (t) async {
       final hub = ChatHub()..fillChat(32);

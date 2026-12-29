@@ -41,7 +41,6 @@ impl axum::serve::Listener for Door {
 }
 
 /// launchd allows a service 256 open files, and every connection is one.
-#[cfg(unix)]
 pub fn room() {
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
@@ -62,11 +61,9 @@ mod tests {
         let (socket, _) = axum::serve::Listener::accept(&mut listener).await;
         let socket = SockRef::from(&socket);
         assert!(socket.keepalive()?);
-        #[cfg(unix)]
         assert_eq!(socket.tcp_keepalive_time()?, Duration::from_secs(60));
         Ok(())
     }
-    #[cfg(unix)]
     #[test]
     fn a_service_may_open_more_than_256_files() {
         room();

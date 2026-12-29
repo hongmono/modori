@@ -22,16 +22,21 @@ fn address(name: &str, real: &str) -> String {
     }
 }
 
-/// `MODORI_SONIOX_KEY_FILE`, `voice.keyFile` in the settings, or `~/.config/<slug>/soniox.key`.
+/// `MODORI_SONIOX_KEY_FILE`, `voice.keyFile` in the settings, or `secrets/soniox.key` in the
+/// hub's folder. Versions before 0.3.2 looked in `~/.config/<slug>`, which still counts.
 fn key_file(c: &Config) -> Result<PathBuf> {
-    match setting("SONIOX_KEY_FILE")
+    if let Some(path) = setting("SONIOX_KEY_FILE")
         .or_else(|| c.settings["voice"]["keyFile"].as_str().map(String::from))
     {
-        Some(path) => Ok(path.into()),
-        // A test must never find the key of the person who runs it.
-        None if cfg!(test) => Ok(c.dir.join("soniox.key")),
-        None => Ok(home()?.join(".config").join(SLUG).join("soniox.key")),
+        return Ok(path.into());
     }
+    let key = c.dir.join("secrets/soniox.key");
+    // A test must never find the key of the person who runs it.
+    if cfg!(test) || key.try_exists()? {
+        return Ok(key);
+    }
+    let old = place::old_key(&home()?);
+    Ok(if old.try_exists()? { old } else { key })
 }
 /// Read on every use, so a key that is added or replaced needs no restart.
 fn key(c: &Config) -> Option<String> {

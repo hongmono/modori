@@ -186,8 +186,6 @@ class ChatController extends Notifier<ChatState> {
     return root == null ? 0 : unreadCount(root);
   }
 
-  bool channelUnread(String id) => channelUnreadCount(id) > 0;
-
   void markRead() {
     final current = room;
     if (!_active ||

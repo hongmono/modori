@@ -243,45 +243,43 @@ void main() {
     existing.dispose();
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows, TargetPlatform.linux]) {
-    testWidgets('desktop navigation, IME and command popup $platform', (tester) async {
-      final app = await pumpApp(tester, const Size(1150, 800), hub: CommandsHub()..fillChat(4));
-      Future<void> command(LogicalKeyboardKey key) async {
-        final mod = platform == TargetPlatform.macOS ? LogicalKeyboardKey.metaLeft : LogicalKeyboardKey.controlLeft;
-        await tester.sendKeyDownEvent(mod);
-        await tester.sendKeyEvent(key);
-        await tester.sendKeyUpEvent(mod);
-        await tester.pumpAndSettle();
-      }
+  testWidgets('desktop navigation, IME and command popup', (tester) async {
+    final app = await pumpApp(tester, const Size(1150, 800), hub: CommandsHub()..fillChat(4));
+    Future<void> command(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
 
-      final field = find.byKey(const ValueKey('draft'));
-      await tester.showKeyboard(field);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(text: '한', selection: TextSelection.collapsed(offset: 1), composing: TextRange(start: 0, end: 1)),
-      );
-      await tester.pump();
-      await command(LogicalKeyboardKey.comma);
-      expect(find.byKey(const ValueKey('settings-done')), findsNothing);
-      await tester.enterText(field, '');
-      await command(LogicalKeyboardKey.comma);
-      expect(find.byKey(const ValueKey('settings-done')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('settings-done')));
-      await tester.pumpAndSettle();
-      await command(LogicalKeyboardKey.keyK);
-      expect(find.byType(MacRooms), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byType(MacRooms), findsNothing);
-      await command(LogicalKeyboardKey.slash);
-      expect(find.byKey(const ValueKey('command-popup')), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      final ids = desktopChannels(app);
-      await command(LogicalKeyboardKey.digit1);
-      expect(app.chat.roomId, ids.first);
-      expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(platform));
-  }
+    final field = find.byKey(const ValueKey('draft'));
+    await tester.showKeyboard(field);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(text: '한', selection: TextSelection.collapsed(offset: 1), composing: TextRange(start: 0, end: 1)),
+    );
+    await tester.pump();
+    await command(LogicalKeyboardKey.comma);
+    expect(find.byKey(const ValueKey('settings-done')), findsNothing);
+    await tester.enterText(field, '');
+    await command(LogicalKeyboardKey.comma);
+    expect(find.byKey(const ValueKey('settings-done')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.pumpAndSettle();
+    await command(LogicalKeyboardKey.keyK);
+    expect(find.byType(MacRooms), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(MacRooms), findsNothing);
+    await command(LogicalKeyboardKey.slash);
+    expect(find.byKey(const ValueKey('command-popup')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    final ids = desktopChannels(app);
+    await command(LogicalKeyboardKey.digit1);
+    expect(app.chat.roomId, ids.first);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('hidden watchers stay hidden until explicitly restored in automations', (tester) async {
     final hub = Managed()
       ..showWatchers = false

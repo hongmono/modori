@@ -15,7 +15,6 @@ pub(super) async fn is_tailscaled(peer: SocketAddr, hub: SocketAddr) -> Result<b
 }
 
 /// The other process on a local socket, as recorded by the system.
-#[cfg(unix)]
 async fn daemon(path: &str) -> Result<(i32, u32)> {
     let cred = tokio::net::UnixStream::connect(path).await?.peer_cred()?;
     Ok((cred.pid().ok_or(anyhow!("unknown daemon"))?, cred.uid()))
@@ -28,7 +27,6 @@ async fn daemon(path: &str) -> Result<(i32, u32)> {
 ///
 /// This keeps out the programs of this account. The computer's other accounts
 /// have to be trusted.
-#[cfg(target_os = "macos")]
 mod os {
     use super::*;
     use std::{ffi::c_void, io, mem::size_of};
@@ -163,127 +161,6 @@ mod os {
     }
 }
 
-#[cfg(target_os = "linux")]
-mod os {
-    use super::*;
-
-    pub async fn is_tailscaled(peer: SocketAddrV4, hub: SocketAddrV4) -> Result<bool> {
-        let Some((uid, inode)) = proc_owner(&fs::read_to_string("/proc/net/tcp")?, peer, hub)
-        else {
-            return Ok(false);
-        };
-        // Another user's connection needs no further question.
-        let own = unsafe { libc::geteuid() };
-        if uid != 0 && uid != own {
-            return Ok(false);
-        }
-        let (pid, daemon) = daemon("/var/run/tailscale/tailscaled.sock").await?;
-        if uid != daemon {
-            return Ok(false);
-        }
-        if uid != own {
-            // Linux hides which root process it is.
-            return Ok(true);
-        }
-        // A tailscaled running as the hub's user: find this very socket in it.
-        let socket = format!("socket:[{inode}]");
-        Ok(fs::read_dir(format!("/proc/{pid}/fd"))?
-            .flatten()
-            .any(|f| fs::read_link(f.path()).is_ok_and(|l| l.as_os_str() == socket.as_str())))
-    }
-}
-/// User and socket number of `peer` -> `hub` in the text of /proc/net/tcp.
-#[cfg(any(target_os = "linux", test))]
-fn proc_owner(table: &str, peer: SocketAddrV4, hub: SocketAddrV4) -> Option<(u32, u64)> {
-    let hex = |a: SocketAddrV4| {
-        format!(
-            "{:08X}:{:04X}",
-            u32::from_ne_bytes(a.ip().octets()),
-            a.port()
-        )
-    };
-    let (peer, hub) = (hex(peer), hex(hub));
-    table.lines().skip(1).find_map(|line| {
-        let f: Vec<_> = line.split_whitespace().collect();
-        (f.len() > 9 && f[1] == peer && f[2] == hub)
-            .then(|| Some((f[7].parse().ok()?, f[9].parse().ok()?)))?
-    })
-}
-
-#[cfg(windows)]
-mod os {
-    use super::*;
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    use windows_sys::Win32::{
-        NetworkManagement::IpHelper::{
-            GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_CONNECTIONS,
-        },
-        Networking::WinSock::AF_INET,
-        Storage::FileSystem::SECURITY_IDENTIFICATION,
-        System::Pipes::GetNamedPipeServerProcessId,
-    };
-    // Only administrators can create a pipe below this prefix.
-    const PIPE: &str = r"\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled";
-
-    pub async fn is_tailscaled(peer: SocketAddrV4, hub: SocketAddrV4) -> Result<bool> {
-        tokio::task::spawn_blocking(move || {
-            let Some(pid) = owner(peer, hub)? else {
-                return Ok(false);
-            };
-            Ok(daemon()? == pid)
-        })
-        .await?
-    }
-    fn owner(peer: SocketAddrV4, hub: SocketAddrV4) -> Result<Option<u32>> {
-        let end = |ip: u32, port: u32| {
-            SocketAddrV4::new(ip.to_ne_bytes().into(), u16::from_be(port as u16))
-        };
-        let mut len = 0u32;
-        for _ in 0..5 {
-            // u32 keeps the rows aligned. The first word is the row count.
-            let mut buf = vec![0u32; len as usize / 4 + 1024];
-            len = (buf.len() * 4) as u32;
-            let status = unsafe {
-                GetExtendedTcpTable(
-                    buf.as_mut_ptr().cast(),
-                    &mut len,
-                    0,
-                    AF_INET as u32,
-                    TCP_TABLE_OWNER_PID_CONNECTIONS,
-                    0,
-                )
-            };
-            if status != 0 {
-                continue;
-            }
-            let rows = unsafe {
-                std::slice::from_raw_parts(
-                    buf.as_ptr().add(1).cast::<MIB_TCPROW_OWNER_PID>(),
-                    buf[0] as usize,
-                )
-            };
-            return Ok(rows
-                .iter()
-                .find(|r| {
-                    end(r.dwLocalAddr, r.dwLocalPort) == peer
-                        && end(r.dwRemoteAddr, r.dwRemotePort) == hub
-                })
-                .map(|r| r.dwOwningPid));
-        }
-        anyhow::bail!("connection table unavailable")
-    }
-    fn daemon() -> Result<u32> {
-        let pipe = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .security_qos_flags(SECURITY_IDENTIFICATION)
-            .open(PIPE)?;
-        let mut pid = 0;
-        ensure!(unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut pid) } != 0);
-        Ok(pid)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,27 +172,12 @@ mod tests {
         let client = tokio::net::TcpStream::connect(hub).await.unwrap();
         let (_server, peer) = listener.accept().await.unwrap();
         assert_eq!(peer, client.local_addr().unwrap());
-        let answer = is_tailscaled(peer, hub).await;
-        // Elsewhere the daemon is asked first and may not be installed.
-        assert!(!answer.unwrap_or(cfg!(target_os = "macos")));
+        assert!(!is_tailscaled(peer, hub).await.unwrap());
         // A closed or unknown connection is not a yes either.
         let gone = "127.0.0.1:1".parse().unwrap();
         assert!(!is_tailscaled(gone, hub).await.unwrap_or(false));
         drop(client);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!is_tailscaled(peer, hub).await.unwrap_or(false));
-    }
-    #[test]
-    fn linux_connection_table_names_the_client_side() {
-        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 0100007F:45C6 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 100 1
-   1: 0100007F:45C6 0100007F:D431 01 00000000:00000000 00:00000000 00000000  1000        0 101 1
-   2: 0100007F:D431 0100007F:45C6 01 00000000:00000000 00:00000000 00000000     0        0 102 1
-";
-        let hub = "127.0.0.1:17862".parse().unwrap();
-        let peer = "127.0.0.1:54321".parse().unwrap();
-        assert_eq!(proc_owner(table, peer, hub), Some((0, 102)));
-        assert_eq!(proc_owner(table, hub, peer), Some((1000, 101)));
-        assert_eq!(proc_owner(table, "127.0.0.1:9".parse().unwrap(), hub), None);
     }
 }

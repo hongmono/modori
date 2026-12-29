@@ -26,7 +26,7 @@ void main() {
       final app = await pumpApp(t, size, hub: hub);
       final original = await t.runAsync(() async {
         await rive.RiveNative.init();
-        return rive.File.asset('assets/character/mochi.riv', riveFactory: rive.Factory.flutter);
+        return rive.File.asset('assets/character/character.riv', riveFactory: rive.Factory.flutter);
       });
       expect(original, isNotNull);
       CharacterRuntime.file.value = original;

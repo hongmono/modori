@@ -17,23 +17,6 @@ String relative(DateTime t, DateTime now) {
   return kstStamp(t);
 }
 
-/// List time: "방금", "7분", "3시간", "2일", then the date.
-String relativeShort(DateTime t, DateTime now) {
-  final d = now.difference(t);
-  if (d.inMinutes < 1) return '방금';
-  if (d.inMinutes < 60) return '${d.inMinutes}분';
-  if (d.inHours < 24) return '${d.inHours}시간';
-  if (d.inDays < 7) return '${d.inDays}일';
-  final k = toKst(t);
-  return '${k.month}/${k.day}';
-}
-
-String kstToday(DateTime now) {
-  final k = toKst(now);
-  const days = ['월', '화', '수', '목', '금', '토', '일'];
-  return '${k.month}월 ${k.day}일 ${days[k.weekday - 1]}요일';
-}
-
 String kstTime(DateTime t) {
   final k = toKst(t);
   final h = k.hour % 12 == 0 ? 12 : k.hour % 12;

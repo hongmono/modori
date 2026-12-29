@@ -21,7 +21,7 @@ import '../test/support/attachments.dart';
 import '../test/support/fake_hub.dart';
 
 const output = String.fromEnvironment('OUT_DIR');
-const source = String.fromEnvironment('RIVE', defaultValue: 'assets/character/mochi.riv');
+const source = String.fromEnvironment('RIVE', defaultValue: 'assets/character/character.riv');
 
 void main() {
   final files = FileSystemEntity.isDirectorySync(source)
@@ -36,7 +36,7 @@ void main() {
         'gif' => http.Response.bytes(fixture('move.gif'), 200),
         'webp' => http.Response.bytes(fixture('move.webp'), 200),
         'photo' => http.Response.bytes(fixture('photo.jpg'), 200),
-        'mochi' => http.Response.bytes(File('assets/character/mochi.riv').readAsBytesSync(), 200),
+        'character' => http.Response.bytes(File('assets/character/character.riv').readAsBytesSync(), 200),
         final id when id.startsWith('riv') || id == 'crashing' => http.Response.bytes(sample, 200),
         'broken' => http.Response.bytes(utf8.encode('RIVE is broken'), 200),
         _ => http.Response('', 404),
@@ -105,7 +105,7 @@ void main() {
   testWidgets('Rive moves only while visible and a broken file shows the default', (t) async {
     final hub = looks();
     hub.looks['english'] = {
-      'icon': {'file': '/v1/files/mochi', 'type': 'riv'},
+      'icon': {'file': '/v1/files/character', 'type': 'riv'},
     };
     hub.looks['recipe'] = {
       'icon': {'file': '/v1/files/broken', 'type': 'riv'},
@@ -123,7 +123,7 @@ void main() {
         find.descendant(of: row, matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == 'RiveArtboardWidget')),
         findsOneWidget,
       );
-      expect(app.prefs.getInt('rivePicture.mochi'), -1, reason: 'tried out of sight first');
+      expect(app.prefs.getInt('rivePicture.character'), -1, reason: 'tried out of sight first');
       int frames() => t.binding.transientCallbackCount;
       final playing = frames();
       app.setActive(false);

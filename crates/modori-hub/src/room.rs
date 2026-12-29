@@ -1060,7 +1060,6 @@ impl Room {
         };
         // The CLI runs in a group of its own, with its adapter and the commands
         // it started, so all of them go.
-        #[cfg(unix)]
         let group = {
             let pid = live.child.id();
             move |signal| {
@@ -1071,17 +1070,14 @@ impl Room {
                 }
             }
         };
-        #[cfg(unix)]
         if now {
             group(libc::SIGTERM);
         }
         live.input = None;
-        if cfg!(not(unix)) && now
-            || timeout(Duration::from_secs(5), live.child.wait())
-                .await
-                .is_err()
+        if timeout(Duration::from_secs(5), live.child.wait())
+            .await
+            .is_err()
         {
-            #[cfg(unix)]
             group(libc::SIGKILL);
             let _ = live.child.kill().await;
         }

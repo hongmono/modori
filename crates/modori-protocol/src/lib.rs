@@ -162,6 +162,3 @@ pub struct ScreenAction {
     pub values: Map<String, Value>,
 }
 wire!(Capabilities { assistant_id:String, profile:AssistantProfile, extensions:Vec<Extension> });
-
-/// Source compatibility for clients built against the first v1 Rust bindings.
-pub type ModoriRequest = AssistantRequest;

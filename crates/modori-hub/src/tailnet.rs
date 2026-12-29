@@ -120,7 +120,7 @@ type Ask = Box<dyn Fn(&[&str]) -> Result<String> + Send + Sync>;
 type Route = std::result::Result<Vec<String>, &'static str>;
 pub(super) struct Tailnet {
     /// The `tailscale` command. It finds the running Tailscale on every system,
-    /// while the socket behind it differs for each macOS version and Windows.
+    /// while the socket behind it differs for each macOS version.
     ask: Ask,
     route: AsyncMutex<Option<(Instant, Route)>>,
     devices: Mutex<HashMap<IpAddr, (Instant, Device)>>,

@@ -159,17 +159,7 @@ pub fn search_path() -> std::ffi::OsString {
             dirs.push(home.join(sub));
         }
     }
-    #[cfg(unix)]
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
-    #[cfg(windows)]
-    {
-        if let Some(dir) = env::var_os("APPDATA") {
-            dirs.push(PathBuf::from(dir).join("npm"));
-        }
-        if let Some(dir) = env::var_os("ProgramFiles") {
-            dirs.push(PathBuf::from(dir).join("Tailscale"));
-        }
-    }
     env::join_paths(dirs).unwrap_or(original)
 }
 // An in-app update leaves the installed command at its first version. This folder holds the running one.
@@ -177,7 +167,7 @@ fn command_dir(c: &Config) -> PathBuf {
     c.dir.join("bin")
 }
 pub fn command(c: &Config) -> PathBuf {
-    command_dir(c).join(format!("{}{}", crate::SLUG, env::consts::EXE_SUFFIX))
+    command_dir(c).join(crate::SLUG)
 }
 pub fn link_command(c: &Config) {
     let link = || -> Result<()> {
@@ -185,18 +175,7 @@ pub fn link_command(c: &Config) {
         fs::create_dir_all(&dir)?;
         let target = env::current_exe()?.canonicalize()?;
         let temp = dir.join(format!(".{}", uid()));
-        #[cfg(unix)]
         std::os::unix::fs::symlink(&target, &temp)?;
-        #[cfg(not(unix))]
-        {
-            // Windows renames a program in use but does not replace or delete it.
-            fs::copy(&target, &temp)?;
-            for old in fs::read_dir(&dir)?.flatten().map(|f| f.path()) {
-                if old != temp && fs::remove_file(&old).is_err() {
-                    let _ = fs::rename(&old, dir.join(format!(".{}", uid())));
-                }
-            }
-        }
         fs::rename(&temp, command(c)).inspect_err(|_| drop(fs::remove_file(&temp)))?;
         Ok(())
     };
@@ -217,22 +196,13 @@ pub(crate) fn executable_on(name: &str, path: &std::ffi::OsStr) -> Option<PathBu
         if !dir.is_absolute() {
             continue;
         }
-        for ext in if cfg!(windows) {
-            &[".exe", ".cmd", ".bat", ""][..]
-        } else {
-            &[""][..]
-        } {
-            let file = dir.join(format!("{name}{ext}"));
-            if file.is_file() {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    if file.metadata().ok()?.permissions().mode() & 0o111 == 0 {
-                        continue;
-                    }
-                }
-                return Some(file);
+        let file = dir.join(name);
+        if file.is_file() {
+            use std::os::unix::fs::PermissionsExt;
+            if file.metadata().ok()?.permissions().mode() & 0o111 == 0 {
+                continue;
             }
+            return Some(file);
         }
     }
     None
@@ -442,7 +412,11 @@ pub async fn cli(c: Config, args: &[String]) -> Result<()> {
         }
         _ => anyhow::bail!("invalid arguments"),
     };
-    let r = client.post(base + &route).json(&b).send().await?;
+    let r = client
+        .post(format!("{base}{route}"))
+        .json(&b)
+        .send()
+        .await?;
     ensure!(
         r.status().is_success(),
         "hub returned {}",
@@ -1059,7 +1033,6 @@ pub fn remember(
 }
 pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process::Child> {
     // A group of its own, so that ending it also ends what it started.
-    #[cfg(unix)]
     command.process_group(0);
     if command.as_std().get_current_dir().is_none() {
         command.current_dir(h.c.workspace());
@@ -1070,15 +1043,11 @@ pub fn spawn(h: &Hub, room: &str, mut command: Command) -> Result<tokio::process
         .env("MODORI_DB", &h.c.db)
         .env("MODORI_SOCKET", &h.c.socket)
         .env_remove("MODORI_GITHUB_TOKEN")
-        .env("MOCHI_ROOM", room)
-        .env("MOCHI_DB", &h.c.db)
-        .env("MOCHI_SOCKET", &h.c.socket)
         // Older tools of the user read these names. Without them they would
         // talk to the default hub instead of the one that started the engine.
         .env("MODORI_HUB_DB", &h.c.db)
         .env("MODORI_HUB_SOCKET", &h.c.socket)
         .env_remove("MODORI_HUB_GITHUB_TOKEN")
-        .env_remove("MOCHI_GITHUB_TOKEN")
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1148,13 +1117,10 @@ pub(crate) async fn watch(
             _ = tick.tick() => capsule.tick().await,
             _ = &mut limit => {
                 // Let the CLI stop the commands it started before it is killed.
-                #[cfg(unix)]
                 if let Some(pid) = pid {
                     unsafe { libc::kill(-(pid as i32), libc::SIGTERM); }
                     let _ = timeout(Duration::from_secs(5), child.wait()).await;
                 }
-                #[cfg(not(unix))]
-                let _ = pid;
                 anyhow::bail!("{}분이 지나 멈췄어요", minutes(&h.c))
             }
         }
@@ -1370,31 +1336,15 @@ async fn try_deliver(
     Ok(())
 }
 
-pub fn local_client(socket: &Path) -> Result<(reqwest::Client, String)> {
-    #[cfg(unix)]
-    let (client, base) = (
+pub fn local_client(socket: &Path) -> Result<(reqwest::Client, &'static str)> {
+    Ok((
         reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .unix_socket(socket.to_owned())
             .build()?,
-        "http://localhost".to_string(),
-    );
-    #[cfg(windows)]
-    let (client, base) = {
-        let endpoint = read_json(socket)?;
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert("x-mochi-key", s(&endpoint["key"]).parse()?);
-        (
-            reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .default_headers(headers)
-                .build()?,
-            format!("http://127.0.0.1:{}", n(&endpoint["port"])),
-        )
-    };
-    Ok((client, base))
+        "http://localhost",
+    ))
 }
 
 #[cfg(test)]
@@ -1408,7 +1358,6 @@ pub(crate) mod tests {
         for name in ["agy", "codex"] {
             let file = tmp.path().join(name);
             fs::write(&file, "#!/bin/sh\n").unwrap();
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();

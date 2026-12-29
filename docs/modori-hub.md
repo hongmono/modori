@@ -6,16 +6,17 @@ Cargo 패키지 `modori-hub`의 실행 파일은 `modori`입니다. 루트 워�
 
 - `crates/modori-hub/src/http.rs`는 127.0.0.1 전용 앱 HTTP, SSE와 WebSocket을 제공합니다. 요청자 확인은 `tailnet.rs` 한 곳에서 합니다. 아래 **요청자 확인**을 보세요.
 - `chat.rs`, `content.rs`, `spaces.rs`가 메시지·첨부·공간·문서 이력을 관리합니다. `messages.seq`, `deliveries.seq`, `events.id`는 독립적입니다. 메시지를 읽는 것만으로 수신 확인을 기록하지 않습니다. SSE 재접속은 Last-Event-ID로 복구합니다.
-- `engine.rs`의 Adapter는 로컬 CLI 실행, 응답 해석, 세션 검색과 재개를 담당합니다. Unix는 권한 0600인 소켓, Windows는 별도 루프백 포트와 사용자 데이터 폴더에 보관한 임의 키로 엔진 명령을 격리합니다. Windows의 사용자 프로필과 데이터 폴더를 공유하지 마세요.
+- `engine.rs`의 Adapter는 로컬 CLI 실행, 응답 해석, 세션 검색과 재개를 담당합니다. 엔진 명령은 권한 0600인 소켓으로만 받습니다.
 - `plugin.rs`는 설정에 명시된 로컬 프로그램과 표준 입출력으로 JSON 한 줄씩 교환합니다. 여러 선언형 확장을 함께 등록할 수 있습니다. 외부 프로그램은 허브 사용자 권한으로 실행되므로 신뢰할 수 있는 프로그램만 등록합니다.
 - `character.rs`는 [캐릭터](character.md) 미리보기와 적용을 처리합니다. 연결한 T3 환경을 조회할 때는 `activityProvider`가 별도 프로세스에서 실행됩니다. 조회 중에도 대화 DB를 사용할 수 있습니다.
-- `setup.rs`는 launchd의 `app.modori.hub`, systemd 사용자 단위 `modori-hub.service`, Windows의 로그인 작업 `app.modori.hub`를 등록합니다. 실행 파일은 홈 아래 `.local/bin`에 설치합니다. 기존 실행 파일은 덮어쓰지 않습니다.
+- `setup.rs`는 launchd에 `app.modori.hub`를 등록합니다. 실행 파일은 허브 폴더의 `launcher/`에 설치합니다. 기존 실행 파일은 덮어쓰지 않습니다.
+- `place.rs`는 설치된 폴더를 찾고, `relocate.rs`는 옛 폴더를 옮기거나 되돌립니다. 아래 **설치 폴더**를 보세요.
 
 ## 요청자 확인
 
 `tailnet.rs`의 `admit`은 다음을 모두 만족하는 요청만 소유자로 받습니다.
 
-1. 루프백 연결을 tailscaled가 열었습니다(`peer.rs`). 헤더는 로컬 프로그램도 쓸 수 있어서 운영체제에 연결의 주인을 묻습니다. Linux는 `/proc/net/tcp`와 tailscaled 소켓의 상대 프로세스, Windows는 TCP 연결표와 tailscaled 파이프의 프로세스를 비교합니다. macOS는 서명하지 않은 프로그램에 다른 계정의 연결을 보여 주지 않습니다. 그래서 허브 계정의 프로세스가 연 연결을 모두 거절하고, root로 도는 Tailscale이 있을 때만 나머지를 받습니다.
+1. 루프백 연결을 tailscaled가 열었습니다(`peer.rs`). 헤더는 로컬 프로그램도 쓸 수 있어서 운영체제에 연결의 주인을 묻습니다. macOS는 서명하지 않은 프로그램에 다른 계정의 연결을 보여 주지 않습니다. 그래서 허브 계정의 프로세스가 연 연결을 모두 거절하고, root로 도는 Tailscale이 있을 때만 나머지를 받습니다.
 2. `tailscale serve status --json`에 이 포트로 오는 HTTPS 경로가 있습니다. Funnel이 켜져 있거나 TCP 전달이 이 포트를 가리키면 앱 요청을 모두 멈춥니다. 시작할 때와 30초마다 검사합니다.
 3. Host가 Serve의 주소입니다. `127.0.0.1`과 `localhost`는 `/v1/health`와 읽기 전용 개발 모드에만 씁니다. `Origin`이 있는 웹 페이지 요청은 거절합니다.
 4. 로그인 헤더가 소유자이고, `tailscale whois`가 알려 준 요청 기기의 주인도 소유자입니다.
@@ -86,13 +87,13 @@ Tailscale에 물을 수 없으면 거절합니다. 오류 응답의 `error`는 �
 
 ## 이름과 설치 경로
 
-`branding.json`에서 `name`, `nameEn`, `slug`, `color`를 읽어 허브에 적용합니다. `cargo build --locked --release -p modori-hub`로 만든 `target/release/modori`를 설치하면 실행 파일은 `~/.local/bin/<slug>`, 설정·대화는 `~/.local/share/<slug>`에 놓입니다. Windows 실행 파일은 `.exe`를 붙입니다. 새 비서의 기본 색은 `color`입니다. 기존 비서 프로필은 그대로 유지합니다. 설치 파일과 서비스 등록에는 앱 기본 서버 주소를 넣지 않습니다.
+`branding.json`에서 `name`, `nameEn`, `slug`, `color`를 읽어 허브에 적용합니다. `cargo build --locked --release -p modori-hub`로 만든 `target/release/modori`를 설치하면 설정, 대화, 실행 파일이 모두 `~/.<slug>`에 놓입니다. 새 비서의 기본 색은 `color`입니다. 기존 비서 프로필은 그대로 유지합니다. 설치 파일과 서비스 등록에는 앱 기본 서버 주소를 넣지 않습니다.
 
-기본 브랜드는 이전 Mochi 데스크톱 허브가 설치되어 있으면 기존 등록 기록과 데이터 폴더를 사용합니다. 등록 기록이 있는 서비스만 관리합니다.
+허브는 등록 기록(`installed.json`)이 있는 서비스만 관리합니다.
 
 ## 설정과 로컬 명령
 
-`MODORI_CONFIG`는 설정 파일 경로, `MODORI_HOME`은 데이터 기본 폴더입니다. `MODORI_DB`, `MODORI_SOCKET`, `MODORI_LOGIN_DIR`, `MODORI_POLL_MS`로 위치와 주기를 지정합니다. 공통 환경 변수는 `MODORI_*`를 우선하고 예전 `MOCHI_*`와 `MODORI_HUB_*`도 읽습니다. `MODORI_DEV_BYPASS=1`은 소유자 인증을 생략하므로 폐기할 시험 데이터에서만 사용합니다. 이 모드에서는 앱 쓰기와 로컬 엔진이 꺼집니다.
+`MODORI_CONFIG`는 설정 파일 경로, `MODORI_HOME`은 데이터 기본 폴더입니다. `MODORI_DB`, `MODORI_SOCKET`, `MODORI_LOGIN_DIR`, `MODORI_POLL_MS`로 위치와 주기를 지정합니다. 공통 환경 변수는 `MODORI_*`를 우선하고 예전 `MODORI_HUB_*`도 읽습니다. `MODORI_DEV_BYPASS=1`은 소유자 인증을 생략하므로 폐기할 시험 데이터에서만 사용합니다. 이 모드에서는 앱 쓰기와 로컬 엔진이 꺼집니다.
 
 ```sh
 modori detect
@@ -163,19 +164,40 @@ modori settings fontPercent 120 Mac
 
 말로 바꾸면 대화에 바뀐 내용과 `되돌리기` 버튼이 나타납니다. 버튼은 AI를 부르지 않습니다. 밖에서 온 글을 처리하는 동안에는 비서가 설정을 바꿀 수 없습니다. 허브 주소, 로그인, 알림 권한은 이 목록에 없어서 말로 바꿀 수 없습니다.
 
+### 설치 폴더
+
+홈 폴더에는 `~/.modori` 하나만 생깁니다. 이 폴더 밖에는 macOS가 정한 자리의 서비스 등록 `~/Library/LaunchAgents/app.modori.hub.plist`만 있습니다.
+
+| 안에 있는 것 | 내용 |
+|---|---|
+| `settings.json`, `hub.sqlite` | 설정, 대화와 기록 |
+| `workspace/` | 채널과 화면(확장), 프로그램, 기억, 예약 |
+| `launcher/modori` | 서비스가 켜는 실행 파일. 설치한 버전 그대로 남음 |
+| `bin/modori` | 지금 실행 중인 버전의 명령 |
+| `hub-updates/` | 앱에서 받은 버전. 현재와 직전만 남음 |
+| `secrets/` | 음성 키, 확장에 넣은 비밀 값 |
+
+0.3.1까지는 `~/.local/share/modori`와 `~/.local/bin/modori`를 썼습니다. 허브는 `~/.modori/settings.json`이 없고 옛 폴더에 설치가 있으면 옛 폴더를 그대로 씁니다. 앱에서 업데이트만 하면 옮기지 않습니다. `MODORI_HOME`으로 폴더를 직접 정한 허브도 그대로입니다.
+
+설치 명령을 다시 실행하면 옮깁니다. 서비스를 멈추고, 폴더 이름을 바꾸고, 새 자리에서 켜서 응답을 확인한 뒤에 옛 실행 파일과 옛 음성 키 파일을 지웁니다. 설정과 `workspace` 안의 글 파일(1MB 이하)에 적힌 옛 경로도 새 경로로 고칩니다. `logs`, `history`, `node_modules`, `.git` 안은 고치지 않습니다.
+
+- 중간에 실패하면 폴더, 고친 파일, 서비스 등록을 되돌리고 옛 자리에서 다시 켭니다. 컴퓨터가 꺼져 끊겼으면 설치 명령을 다시 실행했을 때 되돌린 뒤 새로 옮깁니다.
+- `~/.modori`가 이미 있거나, 옛 폴더가 링크이거나 홈 폴더와 다른 디스크에 있으면 옮기지 않고 이유를 알립니다. 허브는 옛 자리에서 계속 돕니다.
+- `workspace` 밖에 직접 만든 스크립트나 다른 프로그램의 설정에 옛 경로를 적어 두었으면 직접 고쳐야 합니다.
+
 ### 음성 입력
 
-허브에 [Soniox](https://soniox.com) 키가 있으면 Android와 macOS 앱의 입력창에서 말로 쓸 수 있다. 키는 저장소와 허브 데이터 폴더 밖의 파일에 한 줄로 둔다.
+허브에 [Soniox](https://soniox.com) 키가 있으면 Android와 macOS 앱의 입력창에서 말로 쓸 수 있다. 키는 허브 폴더의 `secrets/`에 있는 파일에 한 줄로 둔다.
 
 허브가 키 파일을 찾는 순서는 다음과 같다.
 
 1. 환경 변수 `MODORI_SONIOX_KEY_FILE`에 적은 경로
 2. `settings.json`의 `voice.keyFile`에 적은 전체 경로
-3. `~/.config/modori/soniox.key`
+3. `~/.modori/secrets/soniox.key`(`MODORI_HOME`을 정했으면 그 폴더의 `secrets/soniox.key`)
+4. 0.3.1까지 쓰던 `~/.config/modori/soniox.key`
 
 ```sh
-mkdir -p ~/.config/modori
-(umask 077; cat > ~/.config/modori/soniox.key)   # 키를 붙여 넣고 Enter, Ctrl-D
+(umask 077; mkdir -p ~/.modori/secrets; cat > ~/.modori/secrets/soniox.key)   # 키를 붙여 넣고 Enter, Ctrl-D
 ```
 
 키 파일은 쓸 때마다 읽으므로 넣거나 바꾼 뒤 허브를 다시 시작하지 않아도 된다. 앱은 다음에 비서 정보를 읽을 때(앱을 다시 앞으로 가져올 때 등) 마이크를 보여 준다. Soniox에서는 키에 임시 API 키를 만들 권한과 실시간 받아쓰기 권한이 있어야 한다.
@@ -291,12 +313,12 @@ python3 scripts/app-fixtures.py target/debug/modori
 
 | 읽는 쪽 | 파일 |
 |---|---|
-| 설치 명령 | `install.sh`, `install.ps1`, 플랫폼별 허브 5개 |
-| 허브 업데이트 | `hub-update.json`, 플랫폼별 허브 5개 |
+| 설치 명령 | `install.sh`, 허브 2개(Apple 칩, Intel) |
+| 허브 업데이트 | `hub-update.json`, 허브 2개 |
 | Android 앱 업데이트 | `release.json`, `modori.apk` |
 | Mac 앱 업데이트 | `release-macos.json`, `modori-macos.zip` |
 | Mac 앱 첫 설치 | `modori-macos.dmg` |
-| 사람 | `modori-linux-x64.tar.gz`, `modori-windows-x64.zip`, `SHA256SUMS`, `SHA256SUMS.sig` |
+| 사람 | `SHA256SUMS`, `SHA256SUMS.sig` |
 
 `scripts/public-release.py`가 이 순서를 지킵니다.
 

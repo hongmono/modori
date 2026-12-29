@@ -127,7 +127,6 @@ extension PaletteOf on BuildContext {
 }
 
 const fontFamily = 'Pretendard';
-const logoFamily = 'Lora';
 
 ThemeData buildTheme(Brightness brightness,{Color? accent}) {
   final mac = defaultTargetPlatform == TargetPlatform.macOS;

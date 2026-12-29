@@ -51,7 +51,6 @@ fn setup() -> (tempfile::TempDir, Hub) {
     let path = tmp.path().join("agent/fake-acp");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, AGENT).unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();

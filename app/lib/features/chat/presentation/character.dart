@@ -61,7 +61,7 @@ class CharacterRuntime {
     await refreshPower();
     try {
       await rive.RiveNative.init();
-      final decoded = await rive.File.asset('assets/character/mochi.riv', riveFactory: rive.Factory.flutter);
+      final decoded = await rive.File.asset('assets/character/character.riv', riveFactory: rive.Factory.flutter);
       if (generation == _generation) {
         file.value = decoded;
       } else {
@@ -69,7 +69,7 @@ class CharacterRuntime {
       }
     } catch (_) {
       // Use the still from the same character if native playback is unavailable.
-      debugPrint('Mochi character unavailable');
+      debugPrint('Character unavailable');
     }
   }
 }

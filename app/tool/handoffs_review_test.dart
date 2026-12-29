@@ -29,8 +29,6 @@ const devices = {
   '펼친폴드': (Size(880, 900), TargetPlatform.android),
   '맥': (Size(1280, 800), TargetPlatform.macOS),
   '좁은맥': (Size(860, 640), TargetPlatform.macOS),
-  '윈도': (Size(1280, 800), TargetPlatform.windows),
-  '리눅스': (Size(1280, 800), TargetPlatform.linux),
 };
 const screens = ['패널', '패널-많음', '펼침', '비서일하는중', '사이드바', '허브상태', '사용량', '상세'];
 

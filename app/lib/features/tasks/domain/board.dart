@@ -161,16 +161,6 @@ List<BoardItem> openHandoffs({
   return [...review.where(asks), ...review.where((item) => !asks(item)), ...lanes[Lane.running]!, ...lanes[Lane.pending]!];
 }
 
-/// "맡긴 일 2개 · 답 필요 1"
-String handoffSummary(List<BoardItem> items) {
-  final marks = [for (final item in items) item.session!.mark];
-  return [
-    '맡긴 일 ${items.length}개',
-    for (final mark in const ['답 필요', '멈춤', '확인 못 함'])
-      if (marks.where((m) => m == mark).length case final count when count > 0) '$mark $count',
-  ].join(' · ');
-}
-
 Map<Lane, List<BoardItem>> buildBoard({
   required Iterable<Task> tasks,
   required Iterable<WorkSession> sessions,

@@ -21,11 +21,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = json.loads((ROOT / "branding.json").read_text(encoding="utf8"))["slug"]
-WINDOWS = os.name == "nt"
 HOME = Path.home()
-DATA = HOME / ".local/share" / SLUG
+DATA = HOME / f".{SLUG}"
 TOOLS = HOME / ".local/bin"
-HUB = TOOLS / (SLUG + (".exe" if WINDOWS else ""))
+HUB = DATA / "launcher" / SLUG
+# Where versions before 0.3.2 are.
+FORMER = (HOME / ".local/share" / SLUG, TOOLS / HUB.name)
 MARK = HOME / f".{SLUG}-install-test"
 STAND_IN = r'''
 import hashlib, json, os, pathlib, re, shutil, subprocess, sys
@@ -103,13 +104,9 @@ else:
 def stand_in(name):
     script = MARK / "stand-in.py"
     script.write_text(STAND_IN, encoding="utf8")
-    if WINDOWS:
-        path = TOOLS / f"{name}.cmd"
-        path.write_text(f'@"{sys.executable}" "{script}" {name} %*\r\n')
-    else:
-        path = TOOLS / name
-        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" {name} "$@"\n')
-        path.chmod(0o700)
+    path = TOOLS / name
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" {name} "$@"\n')
+    path.chmod(0o700)
     return path
 
 
@@ -132,15 +129,7 @@ def wait(what, ready, seconds):
 
 
 def install(folder):
-    if WINDOWS:
-        # The installer's own text runs. Only the function it downloads with reads the folder.
-        script = (f"function Invoke-WebRequest {{ param([switch]$UseBasicParsing, $Uri, $OutFile) "
-                  f"Copy-Item -LiteralPath (Join-Path '{folder}' ($Uri -split '/')[-1]) -Destination $OutFile }}; "
-                  f"iex (Get-Content -Raw -LiteralPath '{folder / 'install.ps1'}')")
-        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]
-    else:
-        command = ["sh", str(folder / "install.sh")]
-    return subprocess.run(command, capture_output=True, timeout=120)
+    return subprocess.run(["sh", str(folder / "install.sh")], capture_output=True, timeout=120)
 
 
 def status():
@@ -162,8 +151,15 @@ def same_command(binary):
     print("ok the assistant has the running version", flush=True)
 
 
+def home():
+    """What lies in the home folder, and in the folders of it that a system keeps for programs."""
+    places = [HOME, *(HOME / x for x in (".local", ".local/bin", ".local/share", ".config", "Library/LaunchAgents"))]
+    return {str(p.relative_to(HOME)) for place in places if place.is_dir() for p in place.iterdir()}
+
+
 def check(folder):
     (MARK / "folder").write_text(str(folder))
+    before = home()
     made = install(folder)
     output = made.stdout.decode("utf8", "replace")
     if made.returncode:
@@ -172,6 +168,11 @@ def check(folder):
     state = status()
     assert state["installed"] and state["running"] and state["engine"] == "claude", state
     print("ok installed and running", state["version"], flush=True)
+    new = sorted(home() - before)
+    print("New in the home folder:", ", ".join(new), flush=True)
+    # The first service of a user makes the folder above it.
+    allowed = {DATA.name, "Library/LaunchAgents", f"Library/LaunchAgents/app.{SLUG}.hub.plist"}
+    assert DATA.name in new and set(new) <= allowed, new
     assert install(folder).returncode, "A second install must not replace the first"
     print("ok a second install is refused", flush=True)
 
@@ -200,7 +201,7 @@ def check(folder):
     same_command(HUB)
     hub("hub", "stop", "--json")
     assert status()["running"] is False
-    # An earlier version is left there, and Windows keeps a program in use from being replaced.
+    # An earlier version is left there, and still in use.
     linked = DATA / "bin" / HUB.name
     linked.unlink()
     linked.write_bytes(HUB.read_bytes() + b"earlier")
@@ -227,14 +228,14 @@ def check(folder):
 def main():
     if len(sys.argv) != 2 or not Path(sys.argv[1]).is_dir():
         raise SystemExit(__doc__)
-    for path in (HUB, DATA, MARK):
+    for path in (HUB, DATA, *FORMER, MARK):
         if path.exists():
             raise SystemExit(f"This is for a throwaway computer. Already here: {path}")
     MARK.mkdir()
     TOOLS.mkdir(parents=True, exist_ok=True)
     made = []
     try:
-        for name in ("tailscale", "claude", "claude-agent-acp") + (() if WINDOWS else ("curl",)):
+        for name in ("tailscale", "claude", "claude-agent-acp", "curl"):
             if (TOOLS / name).exists():
                 raise SystemExit(f"{TOOLS / name} is already here")
             made.append(stand_in(name))

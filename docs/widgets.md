@@ -28,7 +28,7 @@ echo '[{"type":"text","text":"날씨 위젯을 만들었어요."},{"type":"widge
 ```
 
 - 크기는 4x2 위젯에 가까운 340x170dp(화면이 좁으면 그 폭)이다. `when`도 이 크기로 고른다. 밝은 화면과 어두운 화면을 따르고, 투명한 위젯은 사진 대신 회청색 바탕 위에 그린다.
-- 그림 층은 안드로이드와 같은 Rust 렌더러(`modori-art`)로 앱이 직접 그린다. 모든 플랫폼(Android, iOS, macOS, Linux, Windows)이 같은 Flutter 코드를 쓴다.
+- 그림 층은 안드로이드와 같은 Rust 렌더러(`modori-art`)로 앱이 직접 그린다. 모든 플랫폼(Android, iOS, macOS)이 같은 Flutter 코드를 쓴다.
 - 값이 바뀌면(위젯 변경 이벤트) 채팅 안의 위젯도 다시 그린다. Toggle과 Button은 홈 화면 위젯과 같은 `/v1/widgets/<id>/actions` 명령을 보낸다.
 - 위젯 아래 “고치기”를 누르면 그 메시지에 답장하는 입력창이 열린다. 답장 이벤트의 `replyingTo.widgets`에 위젯 ID가 들어 있으므로 `widget show`로 읽고 `widget set`으로 고친 뒤 다시 위젯 블록으로 보여 준다.
 

@@ -68,7 +68,6 @@ fn agent(h: &Hub, dir: &Path) -> PathBuf {
     let path = dir.join("agent").join("fake-acp");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, AGENT).unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -315,7 +314,6 @@ async fn a_custom_program_runs_once_and_a_crash_leaves_no_capsule() {
     let (tmp, mut st) = fixture();
     let program = tmp.path().join("custom");
     fs::write(&program, "#!/bin/sh\ncat >/dev/null\necho '  답이에요 '\n").unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();

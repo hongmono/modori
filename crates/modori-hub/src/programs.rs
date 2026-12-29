@@ -741,25 +741,7 @@ pub(super) fn launch(
         .env_clear();
     // Nothing of the hub's own settings, sockets and tokens is passed on.
     for k in [
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "LANG",
-        "LC_ALL",
-        "TZ",
-        "TMPDIR",
-        "SHELL",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "SystemRoot",
-        "SystemDrive",
-        "TEMP",
-        "TMP",
-        "ComSpec",
-        "PATHEXT",
-        "ProgramFiles",
-        "ProgramData",
+        "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL",
     ] {
         if let Some(v) = env::var_os(k) {
             p.env(k, v);
@@ -939,13 +921,11 @@ pub(super) async fn guard(args: &[String]) -> Result<()> {
     let program = args.first().ok_or_else(|| anyhow!("invalid argument"))?;
     // A service manager that stops the hub's process group must not stop the
     // guard before it has cleaned up.
-    #[cfg(unix)]
     unsafe {
         libc::setsid();
     }
     let mut p = Command::new(program);
     p.args(&args[1..]).stdin(Stdio::piped()).kill_on_drop(true);
-    #[cfg(unix)]
     p.process_group(0);
     let mut child = match p.spawn() {
         Ok(child) => child,
@@ -956,14 +936,11 @@ pub(super) async fn guard(args: &[String]) -> Result<()> {
     };
     let pid = child.id();
     let group = move |signal: i32| {
-        #[cfg(unix)]
         if let Some(pid) = pid {
             unsafe {
                 libc::kill(-(pid as i32), signal);
             }
         }
-        #[cfg(not(unix))]
-        let _ = (pid, signal);
     };
     let mut pipe = child.stdin.take();
     let mut input = BufReader::new(tokio::io::stdin());

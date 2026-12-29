@@ -62,7 +62,7 @@ fn send(st: &mut Store, engine: bool, t: &str) -> String {
 /// The app's router behind a working Tailscale Serve. Development mode has
 /// none and is opened by its local address.
 fn served(h: &Hub) -> axum::Router {
-    http::router(h.clone(), false, None)
+    http::router(h.clone(), false)
         .layer(axum::middleware::map_request(if h.c.dev {
             |r| add(r, "127.0.0.1:17862")
         } else {
@@ -204,7 +204,7 @@ async fn dev_is_read_only_and_has_no_previews() {
         .header("host", "evil.example:17862")
         .body(Body::empty())
         .unwrap();
-    let resp = http::router(h.clone(), false, None).oneshot(other).await;
+    let resp = http::router(h.clone(), false).oneshot(other).await;
     assert_eq!(resp.unwrap().status(), 403);
     let r = req(&h, "deliveries?preview=1&since=0", "", true, None).await;
     assert_eq!(r.0, 200);
@@ -464,7 +464,6 @@ fn a_form_sends_plain_answers_once_and_secrets_only_to_a_private_file() {
     );
     let path = tmp.path().join("secrets/login/trip.json");
     assert_eq!(read_json(path.clone()).unwrap(), json!({"pw":private}));
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = fs::metadata(path).unwrap().permissions().mode();
@@ -938,14 +937,14 @@ async fn the_engine_socket_reads_events_and_follows_the_stream() {
     let (_tmp, mut st) = fixture();
     send(&mut st, true, "one");
     let h = hub(st);
-    let local = || http::router(h.clone(), true, None);
+    let local = || http::router(h.clone(), true);
     let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
     let listed = local().oneshot(get("/events?since=0")).await.unwrap();
     assert_eq!(listed.status(), 200);
     let listed: V =
         serde_json::from_slice(&to_bytes(listed.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert!(!items(&listed["events"]).is_empty());
-    let mut first = |mut response: axum::response::Response| async move {
+    let first = |mut response: axum::response::Response| async move {
         let data = tokio::time::timeout(
             Duration::from_secs(3),
             std::future::poll_fn(|cx| std::pin::Pin::new(response.body_mut()).poll_frame(cx)),
@@ -1843,7 +1842,6 @@ async fn library_reads_workspace_files_and_schedules_fire_once() {
     )
     .unwrap();
     fs::write(ws.join("secret.md"), "outside").unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(ws.join("secret.md"), ws.join("memory/link.md")).unwrap();
     let h = hub(st);
     let list = async |q: &str| {

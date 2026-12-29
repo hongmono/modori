@@ -156,20 +156,11 @@ String productName(Locale locale) => locale.languageCode == 'ko' ? productNameKo
             write(f'{os}/Runner/{lang}.lproj/InfoPlist.strings',
                   f'"CFBundleName" = "{name}";\n"CFBundleDisplayName" = "{name}";\n')
     replace('macos/Runner/Configs/AppInfo.xcconfig', r'(?<=© \d{4} ).+(?=\. All rights)', b['copyright'])
-    replace('windows/runner/Runner.rc', r'(?<=\(C\) \d{4} ).+(?=\. All rights)', b['copyright'])
     replace('macos/Runner/MacUpdate.swift', r'updateBundle = "[^"]+"', f'updateBundle = "{b["macUpdateBundle"] or en + ".app"}"')
     replace('macos/Runner/MacUpdate.swift', r'anchor apple generic and identifier "[^"]+"',
             f'anchor apple generic and identifier "{bundle}"')
     replace('macos/Runner/MacUpdate.swift', r'certificate leaf\[subject\.OU\] = "[A-Z0-9]{10}"',
             f'certificate leaf[subject.OU] = "{b["appleTeamId"]}"')
-    replace('linux/CMakeLists.txt', r'set\(APPLICATION_ID "[^"]+"\)', f'set(APPLICATION_ID "{bundle}")')
-    for target in ('header_bar', 'window'):
-        replace('linux/runner/my_application.cc', rf'set_title\({target}, "[^"]+"', f'set_title({target}, "{en}"')
-    replace('windows/runner/main.cpp', r'window.Create\(L"[^"]+"', f'window.Create(L"{en}"')
-    # Windows keeps app data in %APPDATA%/CompanyName/ProductName, so the company follows the app id.
-    replace('windows/runner/Runner.rc', 'VALUE "CompanyName", "[^"]+"', f'VALUE "CompanyName", "{bundle.rpartition(".")[0]}"')
-    for key in ('ProductName', 'FileDescription', 'InternalName'):
-        replace('windows/runner/Runner.rc', f'VALUE "{key}", "[^"]+"', f'VALUE "{key}", "{en}"')
 
 
 def icons(b, force):

@@ -2,7 +2,7 @@ use super::*;
 use crate::looks;
 use image::{Delay, Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
 
-const MOCHI: &[u8] = include_bytes!("../../../../app/assets/character/mochi.riv");
+const CHARACTER: &[u8] = include_bytes!("../../../../app/assets/character/character.riv");
 
 fn picture(format: image::ImageFormat, w: u32, h: u32) -> Vec<u8> {
     let mut out = std::io::Cursor::new(vec![]);
@@ -108,7 +108,7 @@ async fn icon_uploads_keep_motion_and_shrink_stills() {
     for (data, kind) in [
         (gif(8, 8, 3), "gif"),
         (webp(), "webp"),
-        (MOCHI.to_vec(), "riv"),
+        (CHARACTER.to_vec(), "riv"),
     ] {
         let (code, reply) = upload(&h, true, &data).await;
         assert_eq!((code, s(&reply["icon"]["type"])), (200, kind));
@@ -140,7 +140,7 @@ fn broken_heavy_and_unsafe_icons_are_refused() {
         gif(32, 32, 3),
         webp(),
         picture(image::ImageFormat::Png, 32, 32),
-        MOCHI.to_vec(),
+        CHARACTER.to_vec(),
     ] {
         assert_eq!(refused(data[..data.len() * 2 / 3].to_vec()), "icon broken");
     }

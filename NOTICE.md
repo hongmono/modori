@@ -15,7 +15,7 @@
 
 ## 다른 사람이 만든 것
 
-- 글꼴 Pretendard, Lora, JetBrains Mono는 SIL Open Font License 1.1입니다. 전문은 `app/assets/fonts/`에 있습니다.
+- 글꼴 Pretendard와 JetBrains Mono는 SIL Open Font License 1.1입니다. 전문은 `app/assets/fonts/`에 있습니다.
 - Rust와 Flutter 패키지는 각 패키지의 라이선스를 따릅니다.
 
 ## English summary

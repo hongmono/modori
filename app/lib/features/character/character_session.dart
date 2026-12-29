@@ -33,8 +33,8 @@ enum CharacterMood {
 
 rive.RiveWidgetController characterController(rive.File file) => rive.RiveWidgetController(
   file,
-  artboardSelector: const rive.ArtboardNamed('Mochi'),
-  stateMachineSelector: const rive.StateMachineNamed('Mochi'),
+  artboardSelector: const rive.ArtboardDefault(),
+  stateMachineSelector: const rive.StateMachineDefault(),
 );
 
 class CharacterRig {

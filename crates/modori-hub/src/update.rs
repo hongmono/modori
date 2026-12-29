@@ -1,5 +1,5 @@
 //! The installed service is a stable launcher. Versioned workers are never
-//! overwritten in place (also works when Windows holds the executable open).
+//! overwritten in place.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -21,7 +21,7 @@ const RELEASES: &str = env!("BRAND_HUB_RELEASES");
 const KEY: &str = env!("BRAND_HUB_UPDATE_KEY");
 const MAX: usize = 128 * 1024 * 1024;
 const RESTART: i32 = 75;
-const BIN: &str = if cfg!(windows) { "hub.exe" } else { "hub" };
+const BIN: &str = "hub";
 const POLL: Duration = Duration::from_millis(200);
 static RELEASE: AsyncMutex<Option<(std::time::Instant, Option<Package>)>> =
     AsyncMutex::const_new(None);
@@ -61,12 +61,9 @@ fn version(v: &str) -> Result<[u32; 3]> {
     Ok([parts[0], parts[1], parts[2]])
 }
 fn asset() -> Result<String> {
-    let suffix = match (env::consts::OS, env::consts::ARCH) {
-        ("macos", "aarch64") => "macos-arm64",
-        ("macos", "x86_64") => "macos-x64",
-        ("linux", "aarch64") => "linux-arm64",
-        ("linux", "x86_64") => "linux-x64",
-        ("windows", "x86_64") => "windows-x64.exe",
+    let suffix = match env::consts::ARCH {
+        "aarch64" => "macos-arm64",
+        "x86_64" => "macos-x64",
         _ => anyhow::bail!("unsupported platform"),
     };
     Ok(format!("{SLUG}-{suffix}"))
@@ -112,7 +109,6 @@ impl Package {
         self.check(data)?;
         let path = dir.join(&self.hash).join(BIN);
         atomic(&path, data)?;
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
@@ -218,6 +214,98 @@ async fn apply(h: &Hub, dir: &Path, pkg: &Package) -> Result<()> {
     std::process::exit(RESTART)
 }
 
+/// Deletes the versions before the previous one. The worker does it, because the
+/// launcher that started it can be older than this rule.
+pub fn tidy(c: &Config) {
+    if !enabled(c) {
+        return;
+    }
+    let dir = directory(c);
+    tokio::spawn(async move {
+        // The launcher needs the version before until it has accepted this one.
+        for _ in 0..60 {
+            sleep(Duration::from_secs(1)).await;
+            let Ok(_guard) = JOB.try_lock() else { continue };
+            let dir = dir.clone();
+            match tokio::task::spawn_blocking(move || prune(&dir, &env::current_exe()?)).await {
+                Ok(Ok(true)) => return,
+                Ok(Ok(false)) => (),
+                other => return eprintln!("cannot delete old versions: {other:?}"),
+            }
+        }
+    });
+}
+/// The folder name of the version that a signed pointer names.
+fn pointed(dir: &Path, name: &str) -> Result<Option<String>> {
+    let file = dir.join(name);
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    let payload = STANDARD.decode(s(&read_json(file)?["manifest"]))?;
+    let doc: V = serde_json::from_slice(&payload)?;
+    Ok(Some(s(&doc["assets"][asset()?]["sha256"]).to_owned()))
+}
+/// False while the launcher has not accepted the running version yet.
+fn prune(dir: &Path, own: &Path) -> Result<bool> {
+    let dir = &dir.canonicalize()?;
+    let hash = |exe: &Path| {
+        let name = exe.strip_prefix(dir).ok()?.components().next()?;
+        Some(name.as_os_str().to_string_lossy().into_owned())
+    };
+    // Empty for the launcher itself, which runs until the first update.
+    let own = hash(&own.canonicalize()?).unwrap_or_default();
+    let active = pointed(dir, "active.json")?.unwrap_or_default();
+    if !own.is_empty() && own != active {
+        return Ok(false);
+    }
+    let mut system = sysinfo::System::new()?;
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always),
+    );
+    let running: Vec<_> = system
+        .processes()
+        .values()
+        .filter_map(|p| p.exe())
+        .collect();
+    ensure!(!running.is_empty(), "the running programs are unknown");
+    let running: Vec<_> = running.into_iter().filter_map(hash).collect();
+    let pending = pointed(dir, "pending.json")?.unwrap_or_default();
+
+    let mut versions = Vec::new();
+    for entry in fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
+            versions.push((entry.metadata()?.modified()?, name));
+        }
+    }
+    versions.sort();
+    let file = dir.join("versions.json");
+    let previous = match read_json(&file) {
+        Ok(known) if known["current"] == own.as_str() => s(&known["previous"]).to_owned(),
+        Ok(known) => s(&known["current"]).to_owned(),
+        // Earlier versions did not note this. The latest download is the best guess.
+        Err(_) => versions
+            .iter()
+            .rev()
+            .map(|(_, name)| name)
+            .find(|name| **name != own && **name != pending)
+            .cloned()
+            .unwrap_or_default(),
+    };
+    atomic(
+        &file,
+        &serde_json::to_vec(&json!({"current":own,"previous":previous}))?,
+    )?;
+    for (_, name) in versions {
+        if ![&own, &active, &pending, &previous].contains(&&name) && !running.contains(&name) {
+            let _ = fs::remove_dir_all(dir.join(&name));
+        }
+    }
+    Ok(true)
+}
+
 // Parent death closes the pipe on every supported OS, including forced logout.
 pub fn watch_parent() -> Result<()> {
     ensure!(envvar("MODORI_WORKER_PROBE").is_some());
@@ -317,20 +405,15 @@ pub async fn supervise(c: &Config) -> Result<()> {
         )?;
     }
     let mut worker = launch(&current, &running, c.port).await?;
-    #[cfg(unix)]
     let supervision = super::supervisor::run();
-    #[cfg(unix)]
     tokio::pin!(supervision);
     loop {
         // Child::wait closes stdin unless we retain the pipe here.
         let _keep_alive = worker.stdin.take();
-        #[cfg(unix)]
         let status = tokio::select! {
             status=worker.wait()=>status?,
             result=&mut supervision=>return result,
         };
-        #[cfg(not(unix))]
-        let status = worker.wait().await?;
         ensure!(status.code() == Some(RESTART), "worker stopped");
         // The previous pointer stays valid through verification, launch and health.
         let next: Result<_> = async {
@@ -403,5 +486,66 @@ mod tests {
             assert!(Package::verify(signed(&invalid), pk).is_err());
         }
         assert!(version("1.2.10").unwrap() > version("1.2.9").unwrap());
+    }
+    #[test]
+    fn only_the_current_the_previous_and_running_versions_stay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let name = |c: &str| c.repeat(64);
+        let add = |c: &str, data: &[u8]| {
+            let path = dir.join(name(c)).join(BIN);
+            atomic(&path, data).unwrap();
+            // The time of a folder tells which one came later.
+            std::thread::sleep(Duration::from_millis(20));
+            path
+        };
+        let point = |file: &str, c: &str| {
+            let doc = json!({"assets":{(asset().unwrap()):{"sha256":name(c)}}});
+            let text = json!({"manifest":STANDARD.encode(doc.to_string())});
+            atomic(&dir.join(file), text.to_string().as_bytes()).unwrap();
+        };
+        let left = || {
+            let mut all: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy()[..1].to_owned())
+                .collect();
+            all.sort();
+            all.concat()
+        };
+        for c in ["1", "2", "3"] {
+            add(c, b"x");
+        }
+        fs::create_dir(dir.join("other")).unwrap();
+        let four = add("4", b"x");
+        point("active.json", "3");
+        // Still a trial of the launcher, which goes back to 3 when it fails.
+        assert!(!prune(&dir, &four).unwrap());
+        assert_eq!(left(), "1234o");
+        point("active.json", "4");
+        assert!(prune(&dir, &four).unwrap());
+        assert_eq!(left(), "34o");
+        // 5 was downloaded and never ran, so 4 stays the one before 6.
+        add("5", b"x");
+        let six = add("6", b"x");
+        point("active.json", "6");
+        assert!(prune(&dir, &six).unwrap());
+        assert_eq!(left(), "46o");
+        assert!(prune(&dir, &six).unwrap());
+        assert_eq!(left(), "46o");
+        {
+            let old = dir.join(name("7")).join(BIN);
+            fs::create_dir_all(old.parent().unwrap()).unwrap();
+            fs::copy("/bin/sleep", &old).unwrap();
+            let mut busy = std::process::Command::new(&old).arg("60").spawn().unwrap();
+            prune(&dir, &six).unwrap();
+            let kept = left();
+            busy.kill().unwrap();
+            busy.wait().unwrap();
+            assert_eq!(kept, "467o");
+            prune(&dir, &six).unwrap();
+            assert_eq!(left(), "46o");
+        }
     }
 }

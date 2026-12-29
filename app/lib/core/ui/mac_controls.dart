@@ -5,8 +5,7 @@ import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 
-bool get isDesktop => isMac || defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux;
-String shortcutHint(String label, String key) => !isDesktop ? label : '$label  ${isMac ? "⌘" : "Ctrl+"}$key';
+String shortcutHint(String label, String key) => isMac ? '$label  ⌘$key' : label;
 bool get isMac => defaultTargetPlatform == TargetPlatform.macOS;
 
 Future<String?> macMenu(BuildContext context, Offset at, List<(String, String, IconData)> items, {Widget? header, Set<String> danger = const {}}) {

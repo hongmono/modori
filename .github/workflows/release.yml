@@ -1,7 +1,7 @@
 name: Release
 
-# Builds, signs and publishes one version: the hub for five systems, the apps for Android,
-# macOS, Linux and Windows, and the iPhone app on TestFlight. Every file is built on GitHub's
+# Builds, signs and publishes one version: the hub for macOS, the apps for Android and
+# macOS, and the iPhone app on TestFlight. Every file is built on GitHub's
 # own computers, or for Apple's systems in a new virtual Mac of the owner's (docs/build.md).
 # Nothing is published unless every build, signature and test passed.
 #
@@ -55,13 +55,6 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - name: Use the newest Xcode
-        if: runner.os == 'macOS'
-        run: |
-          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          echo "MODORI_IOS_DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version
       - id: check
         env:
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -79,31 +72,18 @@ jobs:
 
   hub:
     needs: source
-    name: hub ${{ matrix.target }}
-    runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
+    name: hub
+    runs-on: ${{ needs.source.outputs.mac }}
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest system in use decides which Linux versions can run the hub.
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, test: true }
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, test: true }
-          - { os: windows-2025, target: x86_64-pc-windows-msvc, test: true }
-          # Both in one job: a Mac is slow to get. Only the Apple Silicon one is started here.
-          - { os: mac, target: apple-darwin, test: true }
     defaults:
       run:
         shell: bash
-    env:
-      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
       - name: Use the newest Xcode
-        if: runner.os == 'macOS'
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
@@ -111,40 +91,27 @@ jobs:
           xcodebuild -version
       - name: Build
         run: |
-          # The builder's temporary folder must be a path every tool understands.
-          if command -v cygpath >/dev/null; then TMPDIR=$(cygpath -u "$RUNNER_TEMP"); export TMPDIR; fi
-          targets=$TARGET
-          if [[ "$TARGET" = apple-darwin ]]; then targets="aarch64-apple-darwin x86_64-apple-darwin"; fi
-          for target in $targets; do
+          # Both in one job: a Mac is slow to get. Only the Apple Silicon one is started here.
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
             rustup target add "$target"
             bash scripts/build-public.sh hub "$target"
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: hub-${{ matrix.target }}
+          name: hub
           path: dist/*
           if-no-files-found: error
           retention-days: 7
       - name: Install, use and remove it
-        if: matrix.test
         run: |
-          python=$(command -v python3 || command -v python)
-          export PYTHONUTF8=1
           official=$RUNNER_TEMP/official
-          if command -v cygpath >/dev/null; then official=$(cygpath -m "$official"); fi
           mkdir "$official"
           bash scripts/build-public.sh source "$official"
           slug=$(cd "$official" && sh scripts/package-kit.sh --slug)
           mkdir -p "$official/dist/$slug"
           cp dist/* "$official/dist/$slug/"
           (cd "$official" && sh scripts/package-kit.sh "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG")
-          if [[ "$RUNNER_OS" = Linux ]]; then
-            # A login service needs a user session, which a build job does not have.
-            sudo loginctl enable-linger "$USER"
-            export XDG_RUNTIME_DIR=/run/user/$(id -u)
-            for _ in $(seq 20); do systemctl --user is-system-running >/dev/null 2>&1 && break; sleep 1; done
-          fi
-          "$python" -B "$official/scripts/test-install.py" "$official/dist/$slug"
+          python3 -B "$official/scripts/test-install.py" "$official/dist/$slug"
 
   # Half of the Android build is its Rust core. It is made here while the app is built, and
   # "app android" picks it up when it gets that far. That job cannot name this one in `needs`:
@@ -195,9 +162,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, target: android }
           - { os: mac, target: macos }
-          # Rive ships Linux libraries that need glibc 2.38.
-          - { os: ubuntu-24.04, target: linux }
-          - { os: windows-2022, target: windows }
     defaults:
       run:
         shell: bash
@@ -222,12 +186,6 @@ jobs:
             git clone -q --depth 1 --branch "${{ needs.source.outputs.flutter }}" https://github.com/flutter/flutter.git "$flutter"
           fi
           echo "$flutter/bin" >> "$GITHUB_PATH"
-          # The app names its build folder. On Windows the default is inside the home folder.
-          if command -v cygpath >/dev/null; then echo "TMPDIR=$(cygpath -u "$RUNNER_TEMP")" >> "$GITHUB_ENV"; fi
-      - if: matrix.target == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
       - if: matrix.target == 'android'
         uses: actions/setup-java@v4
         with:
@@ -290,7 +248,6 @@ jobs:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
       - name: Use the newest Xcode
-        if: runner.os == 'macOS'
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
@@ -349,7 +306,6 @@ jobs:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
       - name: Use the newest Xcode
-        if: runner.os == 'macOS'
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
@@ -357,7 +313,7 @@ jobs:
           xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
-          pattern: hub-*
+          name: hub
           path: ${{ runner.temp }}/built
       - name: Signing identities
         env:
@@ -369,7 +325,7 @@ jobs:
           rel=$RUNNER_TEMP/release; official=$RUNNER_TEMP/official
           mkdir "$rel" "$official"
           echo "REL=$rel" >> "$GITHUB_ENV"; echo "OFFICIAL=$official" >> "$GITHUB_ENV"
-          cp "$RUNNER_TEMP"/built/hub-*/modori-* "$rel/"
+          cp "$RUNNER_TEMP"/built/modori-* "$rel/"
           bash scripts/build-public.sh source "$official"
           ls -l "$rel"
       - name: Sign and notarize the Mac hubs
@@ -385,7 +341,7 @@ jobs:
           mkdir -p "$OFFICIAL/dist/$slug"
           cp "$REL"/"$slug"-* "$OFFICIAL/dist/$slug/"
           (cd "$OFFICIAL" && sh scripts/package-kit.sh "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG")
-          cp "$OFFICIAL/dist/$slug"/{install.sh,install.ps1,SHA256SUMS} "$REL/"
+          cp "$OFFICIAL/dist/$slug"/{install.sh,SHA256SUMS} "$REL/"
       - name: Sign the hub update
         env:
           HUB_UPDATE_SIGNING_KEY: ${{ secrets.HUB_UPDATE_SIGNING_KEY }}
@@ -396,22 +352,6 @@ jobs:
           (cd "$OFFICIAL" && MODORI_HUB_SIGNING_KEY="$key" python3 scripts/sign-hub-update.py "$TAG" "$REL")
           rm -f "$key"
       # The update test needs one hub and the signed list, not the 250 MB of apps.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: update-linux-x64
-          path: |
-            ${{ runner.temp }}/release/modori-linux-x64
-            ${{ runner.temp }}/release/hub-update.json
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: update-windows-x64.exe
-          path: |
-            ${{ runner.temp }}/release/modori-windows-x64.exe
-            ${{ runner.temp }}/release/hub-update.json
-          if-no-files-found: error
-          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: update-macos-arm64
@@ -449,7 +389,6 @@ jobs:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
       - name: Use the newest Xcode
-        if: runner.os == 'macOS'
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
@@ -472,7 +411,6 @@ jobs:
           echo "REL=$rel" >> "$GITHUB_ENV"; echo "OFFICIAL=$official" >> "$GITHUB_ENV"
           built=$RUNNER_TEMP/built
           cp "$built"/signed-hub/* "$rel/"
-          cp "$built"/app-linux/modori-linux-x64.tar.gz "$built"/app-windows/modori-windows-x64.zip "$rel/"
           # The official identity and keys, which the checks below compare with.
           bash scripts/build-public.sh source "$official"
           ls -l "$rel"
@@ -515,16 +453,9 @@ jobs:
 
   update-test:
     needs: [source, sign-hub]
-    name: update ${{ matrix.target }}
-    runs-on: ${{ matrix.os == 'mac' && needs.source.outputs.mac || matrix.os }}
+    name: update
+    runs-on: ${{ needs.source.outputs.mac }}
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-22.04, target: linux-x64 }
-          - { os: windows-2025, target: windows-x64.exe }
-          - { os: mac, target: macos-arm64 }
     defaults:
       run:
         shell: bash
@@ -534,7 +465,6 @@ jobs:
           ref: ${{ needs.source.outputs.tag }}
           persist-credentials: false
       - name: Use the newest Xcode
-        if: runner.os == 'macOS'
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
@@ -542,18 +472,11 @@ jobs:
           xcodebuild -version
       - uses: actions/download-artifact@v4
         with:
-          name: update-${{ matrix.target }}
+          name: update-macos-arm64
           path: newer
       - name: Start the published hub with the signed newer one
         run: |
-          python=$(command -v python3 || command -v python)
-          export PYTHONUTF8=1
-          if [[ "$RUNNER_OS" = Linux ]]; then
-            sudo loginctl enable-linger "$USER"
-            export XDG_RUNTIME_DIR=/run/user/$(id -u)
-            for _ in $(seq 20); do systemctl --user is-system-running >/dev/null 2>&1 && break; sleep 1; done
-          fi
-          "$python" -B scripts/test-installed-update.py "newer/modori-${{ matrix.target }}" newer/hub-update.json
+          python3 -B scripts/test-installed-update.py "newer/modori-macos-arm64" newer/hub-update.json
 
   approve:
     needs: [source, iphone, sign, update-test]

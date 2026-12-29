@@ -46,8 +46,8 @@ Gradle이 요청된 ABI별로 Rust 라이브러리를 빌드한다. 기기에 �
 
 Apple Silicon에서 `python3 scripts/build-macos.py`를 실행한다. 두 아키텍처를 포함하려면 `rustup target add x86_64-apple-darwin`을 실행한 뒤 `MODORI_UNIVERSAL=1 python3 scripts/build-macos.py`로 빌드한다. 최소 버전은 arm64에서 macOS 12, Intel에서 macOS 14다. 로컬 서명과 배포 서명은 구분한다.
 
-### iPhone·iPad, Linux, Windows
+### iPhone·iPad
 
-공용 iOS 러너는 iPhone과 iPad를 대상으로 한다. iOS의 실제 기기 링크와 서명, 플랫폼 채널은 출시 전에 준비해야 한다. Linux와 Windows는 CMake가 호스트용 Rust 라이브러리를 앱에 포함한다. 각 호스트에서 Flutter 앱 실행과 OS 통합을 별도로 검증해야 한다.
+공용 iOS 러너는 iPhone과 iPad를 대상으로 한다. iOS의 실제 기기 링크와 서명, 플랫폼 채널은 출시 전에 준비해야 한다.
 
-`rustup target add <target>` 이후 `cargo check --locked -p modori-core --target <target>`으로 코어를 검사한다. iOS 기기는 `aarch64-apple-ios`, Linux는 `x86_64-unknown-linux-gnu`, Windows는 `x86_64-pc-windows-gnu`를 사용한다. SQLite와 TLS 네이티브 의존성 때문에 타깃용 C 컴파일러와 SDK도 필요하다.
+`rustup target add aarch64-apple-ios` 이후 `cargo check --locked -p modori-core --target aarch64-apple-ios`로 코어를 검사한다.

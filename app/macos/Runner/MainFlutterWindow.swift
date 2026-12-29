@@ -15,7 +15,7 @@ final class MainFlutterWindow: NSWindow, NSWindowDelegate, NSDraggingDestination
     titlebarAppearsTransparent = true
     titlebarSeparatorStyle = .none
     toolbarStyle = .unified
-    let bar = NSToolbar(identifier: "Mochi")
+    let bar = NSToolbar(identifier: "Main")
     bar.showsBaselineSeparator = false
     toolbar = bar
     isOpaque = false

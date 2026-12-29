@@ -60,7 +60,7 @@ fn bot(row: &V) -> Bot {
             model: text("model"),
             effort: text("effort"),
         },
-        folder: text("folder").map(PathBuf::from),
+        folder: text("folder").map(|f| place::moved(f.into())),
         home: text("room"),
     }
 }

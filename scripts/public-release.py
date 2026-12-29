@@ -5,7 +5,6 @@ usage: scripts/public-release.py prepare TAG DIR   write release.json and releas
        scripts/public-release.py check TAG DIR     every file is there and belongs to TAG
        scripts/public-release.py draft TAG DIR     check, then put the files in a draft nobody else sees
        scripts/public-release.py publish TAG DIR   the same, then make it the latest
-       add --without linux or --without windows to leave a desktop app out on purpose
 
 All but publish read Apple's signatures and need a Mac. Elsewhere publish only takes a draft
 that holds exactly these files already.
@@ -30,10 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BRAND = json.loads((ROOT / "branding.json").read_text(encoding="utf8"))
 SLUG = BRAND["slug"]
-BINARIES = [f"{SLUG}-{target}" for target in ("macos-arm64", "macos-x64", "linux-arm64", "linux-x64", "windows-x64.exe")]
-HUB = [*BINARIES, "install.sh", "install.ps1", "SHA256SUMS", "SHA256SUMS.sig", "hub-update.json"]
+BINARIES = [f"{SLUG}-{target}" for target in ("macos-arm64", "macos-x64")]
+HUB = [*BINARIES, "install.sh", "SHA256SUMS", "SHA256SUMS.sig", "hub-update.json"]
 APPS = ["modori.apk", "release.json", "modori-macos.zip", "release-macos.json", "modori-macos.dmg"]
-DESKTOP = {"linux": "modori-linux-x64.tar.gz", "windows": "modori-windows-x64.zip"}
 
 
 def sha256(path):
@@ -47,10 +45,6 @@ def need(ok, problem):
 
 def run(*args, **options):
     return subprocess.run([str(a) for a in args], check=True, stdout=subprocess.PIPE, **options).stdout
-
-
-def wanted(without=()):
-    return HUB + APPS + [name for kind, name in DESKTOP.items() if kind not in without]
 
 
 def android_tool(name):
@@ -140,10 +134,10 @@ def prepare(tag, folder, notes=""):
         (folder / name).write_text(json.dumps(PLATFORMS[name] | listed, ensure_ascii=False) + "\n", encoding="utf8")
 
 
-def check(tag, folder, without=()):
+def check(tag, folder):
     repo, version = repository(), version_of(tag)
     present = {p.name for p in folder.iterdir()}
-    names = wanted(without)
+    names = HUB + APPS
     need(not set(names) - present, "missing " + ", ".join(sorted(set(names) - present)))
     need(not present - set(names), "unexpected " + ", ".join(sorted(present - set(names))))
     need(all((folder / n).stat().st_size for n in names), "an empty file")
@@ -155,7 +149,7 @@ def check(tag, folder, without=()):
         need(listed.get("platform") == PLATFORMS[name].get("platform"), f"{name} must say platform {PLATFORMS[name].get('platform')}")
     need(not ON_MAC or disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
     # Installed hubs trust only this key, whatever the release page says.
-    hashes = {name: sha256(folder / name) for name in [*BINARIES, "install.sh", "install.ps1"]}
+    hashes = {name: sha256(folder / name) for name in [*BINARIES, "install.sh"]}
     sums = (folder / "SHA256SUMS").read_text(encoding="utf8").splitlines()
     need(sorted(sums) == sorted(f"{value}  {name}" for name, value in hashes.items()), "SHA256SUMS does not match the files")
     signed = json.loads((folder / "hub-update.json").read_text(encoding="utf8"))
@@ -169,7 +163,7 @@ def check(tag, folder, without=()):
     for name in BINARIES:
         data = (folder / name).read_bytes()
         need(repo.encode() in data and version.encode() in data, f"{name} was not built as {version} for {repo}")
-    for name in ("install.sh", "install.ps1"):
+    for name in ("install.sh",):
         need(f"'https://github.com/{repo}/releases/download/{tag}'" in (folder / name).read_text(encoding="utf8"),
              f"{name} loads from another address")
     return names
@@ -186,9 +180,9 @@ def verify(data, signature, name):
     need(done.returncode == 0, f"{name} is not signed with hubUpdateKey")
 
 
-def draft(tag, folder, without=(), fill=True):
+def draft(tag, folder, fill=True):
     """Fill the draft and compare every file that GitHub holds."""
-    names, repo = check(tag, folder, without), repository()
+    names, repo = check(tag, folder), repository()
     local = {name: "sha256:" + sha256(folder / name) for name in names}
 
     def view():
@@ -212,9 +206,9 @@ def draft(tag, folder, without=(), fill=True):
     return repo
 
 
-def publish(tag, folder, without=()):
+def publish(tag, folder):
     # Elsewhere than on a Mac the signatures cannot be read again, so the draft has to be complete already.
-    repo = draft(tag, folder, without, fill=ON_MAC)
+    repo = draft(tag, folder, fill=ON_MAC)
     run("gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest")
     latest = json.loads(run("gh", "release", "view", "--repo", repo, "--json", "tagName"))["tagName"]
     need(latest == tag, f"GitHub still shows {latest} as the latest")
@@ -222,21 +216,19 @@ def publish(tag, folder, without=()):
 
 
 def main(args):
-    without = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--without"]
-    rest = [a for i, a in enumerate(args) if a != "--without" and (i == 0 or args[i - 1] != "--without")]
-    if len(rest) != 3 or rest[0] not in ("prepare", "check", "draft", "publish") or set(without) - DESKTOP.keys() or not Path(rest[2]).is_dir():
+    if len(args) != 3 or args[0] not in ("prepare", "check", "draft", "publish") or not Path(args[2]).is_dir():
         sys.exit(__doc__)
-    action, tag, folder = rest[0], rest[1], Path(rest[2])
+    action, tag, folder = args[0], args[1], Path(args[2])
     need(ON_MAC or action == "publish", f"{action} reads Apple's signatures and needs a Mac")
     if action == "prepare":
         prepare(tag, folder)
         print("Wrote release.json and release-macos.json")
     elif action == "check":
-        print(f"{len(check(tag, folder, without))} files ready for {tag}")
+        print(f"{len(check(tag, folder))} files ready for {tag}")
     elif action == "draft":
-        print(f"The draft {tag} in {draft(tag, folder, without)} holds these files. It is not published")
+        print(f"The draft {tag} in {draft(tag, folder)} holds these files. It is not published")
     else:
-        publish(tag, folder, without)
+        publish(tag, folder)
 
 
 if __name__ == "__main__":

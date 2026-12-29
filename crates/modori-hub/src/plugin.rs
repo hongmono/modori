@@ -305,7 +305,6 @@ impl Store {
             ["schedules" | "memories" | "memory"] if self.builtin_library() => {
                 self.library(route[0], q)
             }
-            #[cfg(unix)]
             ["schedules"] if !self.c.dev && envvar("MODORI_SUPERVISOR").is_some() => {
                 self.rpc("schedules", json!({"jobs":supervisor::schedules()?}))
             }

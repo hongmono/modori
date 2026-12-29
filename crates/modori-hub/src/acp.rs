@@ -221,21 +221,11 @@ impl Agent {
 fn script(c: &Config, name: &str, cli: &Path, flags: &str) -> Result<PathBuf> {
     let dir = c.dir.join("engines");
     fs::create_dir_all(&dir)?;
-    let (path, text) = if cfg!(windows) {
-        (
-            dir.join(format!("{name}.cmd")),
-            format!("@\"{}\" {flags} %*\r\n", cli.display()),
-        )
-    } else {
-        let quoted = cli.to_string_lossy().replace('\'', r"'\''");
-        (
-            dir.join(name),
-            format!("#!/bin/sh\nexec '{quoted}' {flags} \"$@\"\n"),
-        )
-    };
+    let quoted = cli.to_string_lossy().replace('\'', r"'\''");
+    let path = dir.join(name);
+    let text = format!("#!/bin/sh\nexec '{quoted}' {flags} \"$@\"\n");
     if fs::read_to_string(&path).ok().as_deref() != Some(&text) {
         atomic(&path, text.as_bytes())?;
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
@@ -251,7 +241,6 @@ pub async fn options(c: &Config, program: &str) -> Option<Vec<V>> {
     let agent = agent(program)?;
     let folder = env::temp_dir();
     let mut command = agent.command(c, &folder).ok()?;
-    #[cfg(unix)]
     command.process_group(0);
     let mut child = command
         .env("PATH", engine::search_path())
@@ -295,10 +284,8 @@ pub async fn options(c: &Config, program: &str) -> Option<Vec<V>> {
     // The first time `npx` fetches the adapter.
     let options = timeout(Duration::from_secs(60), asked).await.ok().flatten();
     drop(input);
-    #[cfg(unix)]
     let pid = child.id();
     if timeout(Duration::from_secs(3), child.wait()).await.is_err() {
-        #[cfg(unix)]
         if let Some(pid) = pid {
             unsafe {
                 libc::kill(-(pid as i32), libc::SIGKILL);
@@ -1063,7 +1050,6 @@ mod tests {
         let add = |name: &str| {
             let file = bin.join(name);
             fs::write(&file, "#!/bin/sh\n").unwrap();
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();

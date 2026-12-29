@@ -96,8 +96,6 @@ void main() {
     (TargetPlatform.android, const Size(880, 900)),
     (TargetPlatform.iOS, const Size(393, 852)),
     (TargetPlatform.macOS, mac),
-    (TargetPlatform.windows, mac),
-    (TargetPlatform.linux, mac),
   ]) {
     testWidgets('the written answer opens and closes smoothly at $size', (tester) async {
       final hub = InputHub('single');

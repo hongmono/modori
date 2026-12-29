@@ -348,9 +348,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     super.initState();
     _call.addListener(_callChanged);
     _app = readApp(context)..revealMessage = _showMessage;
-    if (isDesktop) {
-      _desktopApp = readApp(context)..jumpChat = _jumpChat;
-    }
+    if (isMac) _app!.jumpChat = _jumpChat;
     _scroll.addListener(_scrolled);
   }
 
@@ -379,7 +377,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     });
   }
 
-  AppState? _desktopApp, _app;
+  AppState? _app;
 
   // Tiles far back are not laid out yet, so their place is found by walking there.
   Future<void> _revealMessage(int seq) async {
@@ -455,7 +453,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   @override
   void dispose() {
     _flight = null;
-    if (_desktopApp?.jumpChat == _jumpChat) _desktopApp?.jumpChat = null;
+    if (_app?.jumpChat == _jumpChat) _app?.jumpChat = null;
     if (_app?.revealMessage == _showMessage) _app?.revealMessage = null;
     _call.removeListener(_callChanged);
     imageCache.clear();
@@ -1659,7 +1657,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
             !DrawerCover.of(context),
       );
     }
-    if (isDesktop) {
+    if (isMac) {
       _desktopApp = state
         ..composerShortcut = _shortcut
         ..focusComposer = _focusCurrentComposer;

@@ -71,7 +71,7 @@ class PetFrames implements PetArtist {
   static Future<PetFrames> open(Uint8List? animation) async {
     await rive.RiveNative.init();
     final file = animation == null
-        ? await rive.File.asset('assets/character/mochi.riv', riveFactory: rive.Factory.flutter)
+        ? await rive.File.asset('assets/character/character.riv', riveFactory: rive.Factory.flutter)
         : await rive.File.decode(animation, riveFactory: rive.Factory.flutter);
     if (file == null) throw const FormatException();
     try {

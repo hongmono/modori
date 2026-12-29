@@ -16,7 +16,7 @@ os.chdir(Path(__file__).resolve().parents[1] / "app")
 out = Path("build/mac-out")
 # Kept beside the app: `flutter symbolize` needs them to read a stack trace of this build.
 symbols = Path("build/mac-symbols")
-archs = ["arm64", "x86_64"] if os.environ.get("MODORI_UNIVERSAL", os.environ.get("MOCHI_UNIVERSAL")) == "1" else ["arm64"]
+archs = ["arm64", "x86_64"] if os.environ.get("MODORI_UNIVERSAL") == "1" else ["arm64"]
 run_branding = Path("../scripts/branding.py")
 subprocess.run(["python3", run_branding], check=True)
 product = json.loads(Path("../branding.json").read_text())["nameEn"]

@@ -31,7 +31,7 @@ Future<void> initializeCore({String? testLibrary}) async {
     return;
   }
   final dir = await getApplicationSupportDirectory();
-  final file = File('${dir.path}/mochi.sqlite3');
+  final file = File('${dir.path}/modori.sqlite3');
   final legacy = await SharedPreferences.getInstance();
   final values = {for (final key in legacy.getKeys()) key: legacy.get(key)};
   coreStore = await Store.open(path: file.path, legacy: jsonEncode(values));

@@ -30,7 +30,7 @@ Future<void> main() async {
   // Android 15 and later always draw behind the system bars. Older ones have to be asked.
   if (Platform.isAndroid) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final state = AppState(
-    desktop: isDesktop,
+    desktop: isMac,
     prefs: await PreferencesStore.load(),
     connect: (url) => HttpHubRepository(url, mac: Platform.isMacOS),
     installer: (Platform.isAndroid || Platform.isMacOS) ? ChannelInstaller() : null,

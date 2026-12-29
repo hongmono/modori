@@ -435,7 +435,6 @@ void main() {
       'link': null,
     });
     expect(odd.state, SessionState.working);
-    final items = openHandoffs(sessions: [row], archivedIds: const {}, now: fixedNow);
-    expect(handoffSummary(items), '맡긴 일 1개');
+    expect(openHandoffs(sessions: [row], archivedIds: const {}, now: fixedNow), hasLength(1));
   });
 }

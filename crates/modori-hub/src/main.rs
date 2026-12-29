@@ -35,17 +35,18 @@ mod looks;
 mod machine;
 mod models;
 mod peer;
+mod place;
 mod plugin;
 mod posts;
 mod prefs;
 mod profile;
 mod programs;
 mod push;
+mod relocate;
 mod room;
 mod screens;
 mod setup;
 mod spaces;
-#[cfg(unix)]
 mod supervisor;
 mod tailnet;
 mod update;
@@ -53,6 +54,9 @@ mod voice;
 mod widget_art;
 mod widgets;
 mod works;
+
+#[cfg(not(target_os = "macos"))]
+compile_error!("The hub runs on macOS only.");
 
 const SLUG: &str = env!("BRAND_SLUG");
 const PRODUCT: &str = env!("BRAND_NAME_EN");
@@ -62,36 +66,18 @@ fn envvar(key: &str) -> Option<String> {
     env::var(key).ok().filter(|v| !v.is_empty())
 }
 fn setting(name: &str) -> Option<String> {
-    envvar(&format!("MODORI_{name}"))
-        .or_else(|| envvar(&format!("MOCHI_{name}")))
-        .or_else(|| envvar(&format!("MODORI_HUB_{name}")))
+    envvar(&format!("MODORI_{name}")).or_else(|| envvar(&format!("MODORI_HUB_{name}")))
 }
 fn home() -> Result<PathBuf> {
     Ok(PathBuf::from(
-        envvar(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-            .ok_or(anyhow!("home unavailable"))?,
+        envvar("HOME").ok_or(anyhow!("home unavailable"))?,
     ))
 }
 fn root() -> Result<PathBuf> {
-    Ok(match setting("HOME") {
-        Some(x) => x.into(),
-        None => {
-            let share = home()?.join(".local/share");
-            let current = share.join(SLUG);
-            let old = share.join("mochi");
-            // Keep a pre-rename desktop installation and its SQLite data in place.
-            // The separate production TS hub uses modori-hub, never this directory.
-            if SLUG == "modori"
-                && !current.join("settings.json").try_exists()?
-                && (old.join("installed.json").try_exists()?
-                    || old.join("settings.json").try_exists()?)
-            {
-                old
-            } else {
-                current
-            }
-        }
-    })
+    match setting("HOME") {
+        Some(x) => Ok(x.into()),
+        None => place::root_in(&home()?),
+    }
 }
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -402,7 +388,6 @@ impl Store {
     fn open(mut c: Config) -> Result<Self> {
         fs::create_dir_all(&c.dir)?;
         let db = Connection::open(&c.db)?;
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&c.db, fs::Permissions::from_mode(0o600))?;
@@ -556,17 +541,13 @@ impl Hub {
 }
 #[tokio::main]
 async fn main() -> Result<()> {
-    #[cfg(unix)]
     unsafe {
         libc::umask(0o077);
     }
-    #[cfg(unix)]
     door::room();
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
-        #[cfg(unix)]
         Some("supervise-jobs") => supervisor::serve().await,
-        #[cfg(unix)]
         Some("check-plan") => supervisor::check_plan(Path::new(
             args.get(1).ok_or_else(|| anyhow!("invalid argument"))?,
         )),
@@ -605,6 +586,7 @@ async fn main() -> Result<()> {
                 turns: Default::default(),
             };
             engine::link_command(&hub.c);
+            update::tidy(&hub.c);
             http::serve(hub).await
         }
         Some("program-guard") => programs::guard(&args[1..]).await,

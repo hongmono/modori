@@ -38,6 +38,7 @@ cd app && flutter pub get --enforce-lockfile && flutter analyze && flutter test
 
 ## Changing code
 
+- Keep only code that is needed now. Delete what a change makes unnecessary in the same commit: functions, options, files, dependencies, tests, scripts and docs. Do not keep it for later or turn it into a comment. Git remembers it.
 - People update the app and the hub separately. Each must keep working with the released version of the other.
 - Read `DESIGN.md` before changing a screen.
 - Do not edit generated files. Names, ids and icons come from `branding.json` through `python3 scripts/branding.py`. `app/lib/core/generated` and `crates/modori-core/src/frb_generated.rs` come from `flutter_rust_bridge_codegen generate` (`docs/modori-core.md`).

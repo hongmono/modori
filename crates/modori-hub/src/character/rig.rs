@@ -5,7 +5,7 @@ use image::{
 };
 use std::{collections::HashMap, io::Cursor};
 
-const TEMPLATE: &[u8] = include_bytes!("../../../../app/assets/character/mochi.riv");
+const TEMPLATE: &[u8] = include_bytes!("../../../../app/assets/character/character.riv");
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 pub(crate) fn decode(bytes: &[u8], reference: bool) -> Result<DynamicImage> {

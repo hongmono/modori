@@ -12,8 +12,7 @@ import tempfile
 
 BRAND = json.loads((Path(__file__).resolve().parents[1] / "branding.json").read_text(encoding="utf8"))
 PUBLIC_KEY = BRAND["hubUpdateKey"]
-ASSETS = [BRAND["slug"] + "-" + suffix for suffix in
-          ("macos-arm64", "macos-x64", "linux-arm64", "linux-x64", "windows-x64.exe")] + ["install.sh", "install.ps1"]
+ASSETS = [BRAND["slug"] + "-" + suffix for suffix in ("macos-arm64", "macos-x64")] + ["install.sh"]
 
 
 def sign_bytes(payload, secret, expected):

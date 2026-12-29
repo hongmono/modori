@@ -296,12 +296,6 @@ class TaskController extends Notifier<WorkState> {
     }
   }
 
-  void openTask(Task task) {
-    app.selectTab(AppTab.tasks);
-    if (!activeToday(task)) setTaskScope(TaskScope.all);
-    selectTask(task.id);
-  }
-
   Future<void> refreshSelection() async {
     final id = state.selectedTaskId;
     if (!state.showingSession && id != null) await loadTask(id, force: true);
