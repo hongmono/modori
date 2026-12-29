@@ -502,6 +502,7 @@ fn the_first_offer_comes_once_and_never_in_the_way() {
 #[tokio::test]
 async fn the_example_with_tools_works_as_it_is() {
     let (_tmp, mut st) = fixture();
+    super::extension::programs::guard(&st);
     st.c.settings = json!({"assistant":true});
     put(
         &st,

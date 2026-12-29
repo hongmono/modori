@@ -339,12 +339,12 @@ fn the_day_and_missed_notices_come_from_a_file() {
     assert_eq!(st.dashboard(&["today"], &V::Null).unwrap(), empty);
 }
 
-mod programs {
+pub(super) mod programs {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
     /// The guard itself is the hub's binary and is covered by `test-kit.py`.
-    fn guard(st: &Store) {
+    pub(in crate::tests) fn guard(st: &Store) {
         static ONCE: std::sync::Once = std::sync::Once::new();
         let _ = st;
         ONCE.call_once(|| {
