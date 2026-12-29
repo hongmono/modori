@@ -30,6 +30,8 @@ def use(data, hub):
 
 
 def update(new, manifest, data, hub):
+    # From then on it knows that no version in this folder ever ran.
+    kit["wait"]("the installed hub notes that it runs", (data / "hub-updates/versions.json").exists, 60)
     kit["hub"]("hub", "stop", "--json")
     digest = kit["sha256"](new)
     target = data / "hub-updates" / digest / "hub"
@@ -47,8 +49,8 @@ def update(new, manifest, data, hub):
         kit["hub"]("hub", "start", "--json")
         assert kit["status"]()["running"]
         kit["same_command"](target)
-        kit["wait"]("only the running and the previous version stay",
-                    lambda: [f.exists() for f in leftovers] == [False, False, True] and target.exists(), 60)
+        kit["wait"]("versions that never ran are deleted",
+                    lambda: not any(f.exists() for f in leftovers) and target.exists(), 60)
         kit["hub"]("hub", "stop", "--json")
     assert kit["sha256"](hub) != digest
     kit["hub"]("hub", "start", "--json")
