@@ -137,8 +137,6 @@ impl Work {
 struct Waiting {
     ask: String,
     message: String,
-    /// The same question in the thread of the work.
-    thread: Option<String>,
     text: String,
     since: Instant,
 }
@@ -394,6 +392,10 @@ impl Room {
     /// Where the owner sees questions. The foreman's channel is not seen, so what
     /// it handed over asks where the foreman itself does.
     fn face(&self) -> String {
+        // Work is seen in its thread.
+        if works::is(&self.name) {
+            return self.name.clone();
+        }
         match self.home() {
             Some(home) if home == foreman::ROOM => self
                 .h
@@ -1220,55 +1222,31 @@ impl Room {
     }
     async fn permission(&mut self, ask: Ask) {
         let room = self.face();
-        let plain = ask.text.clone();
-        let (key, text) = if self.home().is_some() {
-            let id = self.name.clone();
+        let mut text = ask.text;
+        let mut key = format!("{PERMISSION}{}", uid());
+        if self.home().is_some() {
+            key = format!("{PERMISSION}{}.{}", self.name, uid());
+        }
+        if self.foreman() {
             let event = self.work.as_ref().and_then(|w| w.events.last());
-            let title = match event.filter(|_| self.foreman()) {
-                Some(event) => s(&event["title"]).to_owned(),
-                None => self
-                    .h
-                    .run(move |st| {
-                        let row = st.one("SELECT title FROM works WHERE id=?", [id])?;
-                        Ok(s(&row["title"]).to_owned())
-                    })
-                    .await
-                    .unwrap_or_default(),
-            };
-            (
-                format!("{PERMISSION}{}.{}", self.name, uid()),
-                format!("맡긴 일 **{title}**\n{}", ask.text),
-            )
-        } else {
-            (format!("{PERMISSION}{}", uid()), ask.text)
-        };
+            let title = s(&event.unwrap_or(&V::Null)["title"]).to_owned();
+            text = format!("맡긴 일 **{title}**\n{text}");
+        }
         let ask = Ask { id: ask.id, text };
         let body =
             json!({"key":key,"question":ask.text,"options":[YES,NO],"multi":false,"other":false});
-        let own = Some(self.name.clone()).filter(|name| works::is(name) && *name != room);
         let posted = self
             .h
-            .run(move |st| {
-                let posted = st.command(true, &room, "ask", &body, vec![])?;
-                let Some(own) = own else {
-                    return Ok((posted, None));
-                };
-                let mut body = body;
-                body["question"] = json!(plain);
-                let twin = st.command(true, &own, "ask", &body, vec![])?;
-                st.link_works(s(&posted["id"]), &[own], false)?;
-                Ok((posted, twin["id"].as_str().map(str::to_owned)))
-            })
+            .run(move |st| st.command(true, &room, "ask", &body, vec![]))
             .await;
         self.h.notify();
         match (posted, &mut self.work) {
-            (Ok((v, thread)), Some(work)) => {
+            (Ok(v), Some(work)) => {
                 // The question took the capsule away, like a reply does.
                 work.capsule.replied().await;
                 work.asks.push(Waiting {
                     ask: ask.id,
                     message: s(&v["id"]).into(),
-                    thread,
                     text: ask.text,
                     since: Instant::now(),
                 })
@@ -1289,10 +1267,7 @@ impl Room {
         let id = s(&event["messageId"]).to_owned();
         let words = event["kind"] != "button";
         let found = self.work.as_mut().and_then(|work| {
-            let at = work
-                .asks
-                .iter()
-                .position(|a| a.message == id || a.thread.as_ref() == Some(&id))?;
+            let at = work.asks.iter().position(|a| a.message == id)?;
             Some(work.asks.remove(at))
         });
         let Some(waiting) = found else {
@@ -1307,20 +1282,6 @@ impl Room {
         };
         self.permit(&waiting.ask, !words && event["label"] == YES)
             .await;
-        // The same question in the other place.
-        if let Some(thread) = waiting.thread {
-            let other = if thread == id {
-                waiting.message
-            } else {
-                thread
-            };
-            let label = s(&event["label"]).to_owned();
-            let _ = self
-                .h
-                .run(move |st| st.settle_elsewhere(&other, &label))
-                .await;
-            self.h.notify();
-        }
         if words {
             self.tell(event).await;
         } else {
@@ -1343,20 +1304,11 @@ impl Room {
         };
         let old = work.asks.remove(at);
         let room = self.face();
-        let own = self.name.clone();
         let body =
             json!({"messageId":old.message,"text":format!("{}\n\n_{why}_", old.text),"clear":true});
         let _ = self
             .h
-            .run(move |st| {
-                st.command(true, &room, "edit", &body, vec![])?;
-                if let Some(thread) = old.thread {
-                    let mut body = body;
-                    body["messageId"] = json!(thread);
-                    st.command(true, &own, "edit", &body, vec![])?;
-                }
-                Ok(())
-            })
+            .run(move |st| st.command(true, &room, "edit", &body, vec![]))
             .await;
         self.h.notify();
     }

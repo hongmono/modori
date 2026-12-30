@@ -185,7 +185,14 @@ class ChatController extends Notifier<ChatState> {
 
   bool get showingForum => room?.forum == null && activeChannel?.isForum == true;
   Iterable<Room> threads(String forum) => rooms.where((r) => r.forum == forum);
-  void backToParent() => openRoom(room?.forum ?? 'chat', conversation: true);
+  void backToParent() {
+    if (_fromTasks) {
+      _fromTasks = false;
+      app.selectTab(AppTab.tasks);
+    } else {
+      openRoom(room?.forum ?? 'chat', conversation: true);
+    }
+  }
 
   Room? get room => _find(roomId);
   Room? _find(String id) =>
@@ -194,7 +201,14 @@ class ChatController extends Notifier<ChatState> {
   /// The thread of a piece of work. Null for channels, and once it is too old to be listed.
   Room? workThread(String id) =>
       directory.threads.where((r) => r.id == id).firstOrNull;
-  void openWork(String id) => openRoom(id, conversation: true);
+  void openWork(String id) {
+    final list = app.tab == AppTab.tasks;
+    openRoom(id, conversation: true);
+    _fromTasks = list;
+  }
+
+  /// The open thread was reached from the page of work, so going back leads there.
+  bool _fromTasks = false;
 
   /// Stops the work whose thread is open.
   Future<String?> stopWork() async {
@@ -204,6 +218,17 @@ class ChatController extends Notifier<ChatState> {
       return null;
     } catch (_) {
       return '멈추지 못했어요. 연결을 확인해 주세요.';
+    }
+  }
+
+  /// Puts the thread away, or takes it out again.
+  Future<String?> archiveWork(String id, bool archived) async {
+    try {
+      await conversations!.action(id, 'archive', {'archived': archived});
+      await Future.wait([syncChat(), app.work.syncSessions(quiet: true)]);
+      return null;
+    } catch (_) {
+      return archived ? '보관하지 못했어요. 연결을 확인해 주세요.' : '꺼내지 못했어요. 연결을 확인해 주세요.';
     }
   }
 
@@ -376,6 +401,7 @@ class ChatController extends Notifier<ChatState> {
 
   void openRoom(String id, {bool conversation = false}) {
     _openingRoom = true;
+    _fromTasks = false;
     app.boards.showSpaceChat(conversation);
     app.showConversation();
     if (roomId != id) {

@@ -123,6 +123,7 @@ _WorkSession _$WorkSessionFromJson(Map<String, dynamic> json) => _WorkSession(
       : DateTime.parse(json['progressAt'] as String),
   stale: json['stale'] as bool? ?? false,
   own: json['own'] as bool? ?? false,
+  thread: json['thread'] as bool? ?? false,
   origin: json['origin'] == null
       ? null
       : WorkOrigin.fromJson(json['origin'] as Map<String, dynamic>),

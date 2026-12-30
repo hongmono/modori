@@ -32,6 +32,7 @@ _Room _$RoomFromJson(Map<String, dynamic> json) => _Room(
   updatedAt: json['updatedAt'] == null
       ? null
       : DateTime.parse(json['updatedAt'] as String),
+  archived: json['archived'] as bool?,
 );
 
 const _$ThreadStateEnumMap = {

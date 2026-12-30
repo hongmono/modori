@@ -12,6 +12,7 @@ import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/tasks/presentation/archived_work.dart';
 import 'package:modori/features/tasks/domain/board.dart';
 
 import 'session_row.dart';
@@ -148,8 +149,14 @@ class _KanbanState extends State<Kanban> {
       primary: false,
       padding: const EdgeInsets.only(top: 8, bottom: 16),
       physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: items.isEmpty ? 1 : items.length,
+      itemCount: (items.isEmpty ? 1 : items.length) + (lane == Lane.done ? 1 : 0),
       itemBuilder: (context, i) {
+        if (lane == Lane.done && i == (items.isEmpty ? 1 : items.length)) {
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: bleed),
+            child: ArchivedWork(query: widget.query),
+          );
+        }
         if (items.isEmpty) {
           return Padding(
             padding: const EdgeInsets.only(top: 24),
@@ -224,13 +231,23 @@ class _Card extends StatelessWidget {
     final app = readApp(context);
     final api = app.repository;
     final link = item.link;
-    if (link == null && item.session?.own == true) return;
+    final thread = app.chat.workThread(item.id);
+    if (link == null && (item.session?.own == true || thread != null && !(thread.archived == false && item.lane == Lane.done))) return;
     final result = await macMenu(context, point, [
       if (link != null) ('open', '열기', Symbols.open_in_new),
-      if (item.session?.own != true) ('archive', '${context.assistant.name}에게 보관 요청', Symbols.archive),
+      if (thread?.archived == false && item.lane == Lane.done)
+        ('put-away', '보관하기', Symbols.archive)
+      else if (thread == null && item.session?.own != true)
+        ('archive', '${context.assistant.name}에게 보관 요청', Symbols.archive),
     ]);
     if (!context.mounted || api != app.repository) return;
     if (result == 'open' && link != null) return openThread(context, link);
+    if (result == 'put-away') {
+      final notices = Notices.of(context);
+      final error = await app.chat.archiveWork(item.id, true);
+      if (error != null) notices.show(error);
+      return;
+    }
     if (result == 'archive') {
       final notices = Notices.of(context);
       final assistant = context.assistant;

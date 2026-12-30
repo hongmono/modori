@@ -578,9 +578,12 @@ impl Store {
                 403,
             )?
         }
-        if !engine && cmd == "stop" {
+        if !engine && matches!(cmd, "stop" | "archive") {
             check(files.is_empty(), 400)?;
-            return self.thread_stop(room);
+            return match cmd {
+                "stop" => self.thread_stop(room),
+                _ => self.thread_archive(room, b),
+            };
         }
         if !engine {
             check(

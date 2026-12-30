@@ -37,7 +37,9 @@ fn busy(state: &V) -> bool {
 /// like work that is done.
 fn needs_owner(row: &V, now: i64) -> bool {
     row["state"] == "needs_input"
-        || row["state"] == "stopped" && now - millis(&row["updatedAt"]) < DAY
+        || row["state"] == "stopped"
+            && row["thread"] != true
+            && now - millis(&row["updatedAt"]) < DAY
 }
 /// Marks what was not checked for too long. Nothing is stored: only the clock decides.
 fn age(row: &mut V, minutes: i64, now: i64) {

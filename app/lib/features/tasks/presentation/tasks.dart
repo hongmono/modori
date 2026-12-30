@@ -19,6 +19,7 @@ import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/tasks/domain/board.dart';
+import 'package:modori/features/tasks/presentation/archived_work.dart';
 import 'package:modori/features/tasks/presentation/reply_field.dart';
 import 'package:modori/features/tasks/presentation/session_row.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
@@ -44,8 +45,10 @@ class _TaskWorkspaceState extends ConsumerState<TaskWorkspace> {
   void open(BuildContext card, BoardItem item, {bool checks = false}) {
     origin = AttachmentOrigin(card);
     source = item.id;
-    final work = readApp(context).work;
-    if (!checks && item.session != null) {
+    final app = readApp(context), work = app.work;
+    if (!checks && app.chat.workThread(item.id) != null) {
+      app.chat.openWork(item.id);
+    } else if (!checks && item.session != null) {
       work.selectSession(item.id);
     } else {
       work.selectTask(item.id);
@@ -153,7 +156,8 @@ class _TaskListState extends ConsumerState<TaskList> {
         work.tasks != null &&
         !work.sessionError &&
         work.disconnected.isEmpty &&
-        lanes.values.every((list) => list.isEmpty);
+        lanes.values.every((list) => list.isEmpty) &&
+        archivedWork(ref).isEmpty;
 
     final Widget body;
     if (s.workState.waitingForWork) {

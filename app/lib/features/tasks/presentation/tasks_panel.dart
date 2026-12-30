@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:modori/core/state/app_state.dart';
+import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/tasks/domain/board.dart';
 import 'package:modori/features/tasks/domain/tasks.dart';
+import 'package:modori/features/tasks/presentation/archived_work.dart';
 import 'package:modori/features/tasks/presentation/session_row.dart';
 import 'package:modori/features/tasks/presentation/task_controller.dart';
 import 'package:modori/features/tasks/presentation/task_look.dart';
@@ -258,6 +260,7 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with MinuteTicker {
                     padding: const EdgeInsets.fromLTRB(8, 18, 8, 0),
                     child: Text('지금은 없어요', style: t.bodyMedium!.copyWith(color: p.textMuted)),
                   ),
+                ArchivedWork(onOpen: widget.onClose),
                 const TodaySections(),
               ],
             ),
@@ -444,6 +447,7 @@ class _Details extends StatelessWidget {
     final running = item.lane == Lane.running;
     final link = item.link;
     final where = workPlace(item);
+    final thread = readApp(context).chat.workThread(item.id);
     return Container(
       key: ValueKey('tasks-details-${item.id}'),
       width: double.infinity,
@@ -518,8 +522,17 @@ class _Details extends StatelessWidget {
               TextButton(
                 key: const ValueKey('tasks-more'),
                 onPressed: onOpen,
-                child: Text(readApp(context).chat.workThread(item.id) == null ? '자세히' : '대화 열기'),
+                child: Text(thread == null ? '자세히' : '대화 열기'),
               ),
+              if (thread?.archived == false && item.lane == Lane.done)
+                TextButton(
+                  key: const ValueKey('tasks-archive'),
+                  onPressed: () async {
+                    final notices = Notices.of(context);
+                    if (await readApp(context).chat.archiveWork(item.id, true) case final error?) notices.show(error);
+                  },
+                  child: const Text('보관하기'),
+                ),
             ],
           ),
         ],

@@ -94,14 +94,21 @@ class WorkHeader extends StatefulWidget {
 }
 
 class _WorkHeaderState extends State<WorkHeader> with MinuteTicker {
-  bool _stopping = false;
+  bool _busy = false;
 
-  Future<void> _stop() async {
-    setState(() => _stopping = true);
-    final error = await readApp(context).chat.stopWork();
+  Future<void> _run(Future<String?> Function() action) async {
+    setState(() => _busy = true);
+    final error = await action();
     if (!mounted) return;
-    setState(() => _stopping = false);
+    setState(() => _busy = false);
     if (error != null) showNotice(context, error);
+  }
+
+  Future<String?> _archive() async {
+    final chat = readApp(context).chat, id = widget.work.id;
+    final error = await chat.archiveWork(id, true);
+    if (error == null && chat.roomId == id) chat.backToParent();
+    return error;
   }
 
   @override
@@ -109,7 +116,10 @@ class _WorkHeaderState extends State<WorkHeader> with MinuteTicker {
     final p = context.palette, t = Theme.of(context).textTheme;
     final work = widget.work;
     final state = work.state!;
+    final chat = readApp(context).chat;
     final running = state == ThreadState.working;
+    // A hub that cannot put threads away does not say whether it did.
+    final over = (state == ThreadState.done || state == ThreadState.stopped) && work.archived != null;
     final since = work.startedAt;
     final time = since == null ? null : span(readApp(context).now().difference(since));
     final facts = [
@@ -158,14 +168,35 @@ class _WorkHeaderState extends State<WorkHeader> with MinuteTicker {
             ),
           ),
         ),
-        if (running) ...[
+        if (running || over) ...[
           const SizedBox(width: 8),
           FloatCircle(
-            key: const ValueKey('work-stop'),
+            key: ValueKey('work-${running ? 'stop' : 'archive'}'),
             size: isMac ? 34 : 44,
-            tooltip: '작업 멈추기',
-            onTap: _stopping ? null : _stop,
-            child: Icon(Symbols.stop, fill: 1, size: isMac ? 16 : 20, color: _stopping ? p.textMuted : null),
+            tooltip: running
+                ? '작업 멈추기'
+                : work.archived!
+                ? '보관함에서 꺼내기'
+                : '보관하기',
+            onTap: _busy
+                ? null
+                : () => _run(
+                    running
+                        ? chat.stopWork
+                        : work.archived!
+                        ? () => chat.archiveWork(work.id, false)
+                        : _archive,
+                  ),
+            child: Icon(
+              running
+                  ? Symbols.stop
+                  : work.archived!
+                  ? Symbols.unarchive
+                  : Symbols.archive,
+              fill: running ? 1 : 0,
+              size: isMac ? 16 : 20,
+              color: _busy ? p.textMuted : null,
+            ),
           ),
         ],
       ],

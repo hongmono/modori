@@ -177,18 +177,17 @@ async fn work_is_done_elsewhere_and_its_end_wakes_the_assistant() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn questions_and_permissions_of_work_come_to_the_chat() {
+async fn questions_and_permissions_of_work_stand_in_its_thread() {
     let (_tmp, h) = setup();
     let id = start(&h, json!({"title":"정리","task":"ASK-ME"}));
     let question = until("permission", || {
-        let page = h.store.lock().unwrap().page("chat", 1_000_000).unwrap();
+        let page = h.store.lock().unwrap().page(&id, 1_000_000).unwrap();
         items(&page["messages"])
             .iter()
             .find(|m| s(&m["question"]["key"]).contains(&id))
             .cloned()
     })
     .await;
-    assert!(question.to_string().contains("정리"), "{question}");
     let shown = h.store.lock().unwrap().own_works().unwrap();
     assert_eq!(shown[0]["state"], "needs_input");
     h.store
@@ -196,7 +195,7 @@ async fn questions_and_permissions_of_work_come_to_the_chat() {
         .unwrap()
         .command(
             false,
-            "chat",
+            &id,
             "answer",
             &json!({"messageId":question["id"],"indices":[0]}),
             vec![],

@@ -25,7 +25,8 @@ class BoardItem {
   Lane get lane {
     final row = session;
     if (row != null) {
-      if (row.state == SessionState.needsInput || row.state == SessionState.stopped) return Lane.review;
+      if (row.state == SessionState.needsInput) return Lane.review;
+      if (row.state == SessionState.stopped) return row.thread ? Lane.done : Lane.review;
       if (row.pending || row.state == SessionState.waiting) return Lane.pending;
       if (row.state == SessionState.done) return Lane.done;
       // Nobody knows whether it still runs.
@@ -187,7 +188,8 @@ Map<Lane, List<BoardItem>> buildBoard({
     final at = item.updated?.toLocal();
     // The dot beside the channel list drops work that stopped after the same day.
     final over = lane == Lane.done || item.session?.state == SessionState.stopped;
-    if (over && (at == null || at.isBefore(cutoff))) continue;
+    // A thread stays until it is put away.
+    if (over && item.session?.thread != true && (at == null || at.isBefore(cutoff))) continue;
     if (today &&
         search.isEmpty &&
         lane != Lane.review &&

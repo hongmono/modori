@@ -4,10 +4,12 @@
 //!
 //! - What the owner says there goes to that work at once. The one who handed it
 //!   over reads those words with the report.
-//! - A question stands in the thread and in the chat. An answer in one place
-//!   closes the other.
-//! - A message of the chat about a piece of work names it in `works`, so that the
-//!   app can open it from there.
+//! - Its questions stand only there, with their buttons, also those of the foreman
+//!   about it (`cards.rs`). The chat hears that work was handed over and once how it
+//!   ended. What is said in the thread after that stays there.
+//! - The message that says it was handed over names it in `works`, so that the app
+//!   can open it from there.
+//! - The owner puts a thread away. One that ended is put away by itself after a week.
 use super::*;
 use chat::parse;
 
@@ -15,8 +17,27 @@ use chat::parse;
 const DAYS: i64 = 60;
 const MOST: usize = 60;
 const STEPS: usize = 40;
+/// It stays in the list of work this long after its end.
+const LISTED: i64 = 7;
 const QUESTION: &str = "modori-hub-work-";
 
+fn ago(days: i64) -> String {
+    (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+/// The oldest work that the app gets.
+pub fn since() -> String {
+    ago(DAYS)
+}
+/// Whether this row of `works` is put away.
+pub fn archived(work: &V) -> bool {
+    match work["archived"].as_i64() {
+        Some(by_owner) => by_owner == 1,
+        None => {
+            !matches!(s(&work["state"]), "working" | "needs_input")
+                && s(&work["updated"]) < ago(LISTED).as_str()
+        }
+    }
+}
 /// Words as they stand under a question that was answered elsewhere.
 pub fn answer(words: &str) -> String {
     let words = words.strip_prefix(cards::ANSWERED).unwrap_or(words);
@@ -26,19 +47,17 @@ pub fn answer(words: &str) -> String {
 impl Store {
     /// The threads for the app, shaped like rooms. The newest come first.
     pub(super) fn threads(&self) -> Result<Vec<V>> {
-        let since = (chrono::Utc::now() - chrono::Duration::days(DAYS))
-            .to_rfc3339_opts(SecondsFormat::Millis, true);
         self.rows(
             "SELECT w.*,r.version,r.activity,p.status,
              coalesce((SELECT max(seq) FROM messages WHERE room=w.id AND json_extract(data,'$.author')='engine'),0) AS lastReply
              FROM works w JOIN rooms r ON r.id=w.id LEFT JOIN progress p ON p.room=w.id
              WHERE w.state='working' OR w.updated>? ORDER BY w.updated DESC LIMIT ?",
-            params![since, MOST as i64],
+            params![since(), MOST as i64],
         )?
         .iter()
         .map(|r| {
             let busy = r["state"] == "working";
-            let waits = busy && self.work_waits(s(&r["id"]))?;
+            let waits = self.work_waits(s(&r["id"]))?;
             let status = match busy && !waits {
                 true => r["status"].as_str().unwrap_or("준비하는 중이에요").into(),
                 false => V::Null,
@@ -46,7 +65,7 @@ impl Store {
             Ok(json!({"id":r["id"],"title":r["title"],"forum":null,"tags":[],"version":r["version"],"activity":r["activity"],
                 "typing":!status.is_null(),"status":status,"lastReply":r["lastReply"],"readSeq":null,"unreadCount":0,
                 "state":if waits { json!("needs_input") } else { r["state"].clone() },
-                "ai":works::ai(s(&r["program"])),"startedAt":r["begun"],"updatedAt":r["updated"]}))
+                "archived":!waits && archived(r),"ai":works::ai(s(&r["program"])),"startedAt":r["begun"],"updatedAt":r["updated"]}))
         })
         .collect()
     }
@@ -118,25 +137,18 @@ impl Store {
         }
         Ok(())
     }
-    /// The same question in the chat, once the answer came from the thread.
-    fn settle_chat(&self, id: &str, words: &str) -> Result<()> {
-        for r in self.rows(
-            "SELECT id FROM messages WHERE room<>?1 AND json_extract(data,'$.works') IS NOT NULL
-             AND json_extract(data,'$.question.key') IS NOT NULL AND coalesce(json_extract(data,'$.closed'),0)=0
-             AND json_extract(data,'$.question.key') NOT LIKE ?2
-             AND EXISTS(SELECT 1 FROM json_each(data,'$.works') w WHERE json_extract(w.value,'$.id')=?1)",
-            params![id, format!("{}%", room::PERMISSION)],
-        )? {
-            self.settle_elsewhere(s(&r["id"]), words)?;
-        }
-        Ok(())
-    }
     /// The owner wrote in the thread or answered there. `message` is what they sent.
     pub(super) fn thread_spoke(&self, id: &str, cmd: &str, message: &str) -> Result<()> {
         let row = self.work(id)?;
         let mut m = parse(&self.one("SELECT data FROM messages WHERE id=?", [message])?)?;
         if s(&m["question"]["key"]).starts_with(room::PERMISSION) {
             return Ok(());
+        }
+        self.execute("UPDATE works SET archived=NULL WHERE id=?", [id])?;
+        // The foreman asked, so the answer is for the foreman and not for the work.
+        if s(&m["question"]["key"]).starts_with(cards::KEY) {
+            self.thread_moved(id)?;
+            return self.works_moved();
         }
         let words = match cmd {
             "send" => {
@@ -146,12 +158,16 @@ impl Store {
             }
             _ => s(&m["answer"]),
         };
+        if let Some(key) = self.asked_in_thread(id)? {
+            self.execute(
+                "UPDATE deliveries SET data=json_set(data,'$.key',?1,'$.label',?2) WHERE audience='engine' AND json_extract(data,'$.id')=?3",
+                [&key, words, message],
+            )?;
+            self.thread_moved(id)?;
+            return self.works_moved();
+        }
         if row["state"] == "needs_input" {
             self.settle_thread(id, words)?;
-            self.settle_chat(id, words)?;
-            if let Some(task) = self.task_of(id)? {
-                self.task_goes_on(&task)?;
-            }
         }
         // The words count from the event on that carries them.
         let begun = self.query_row(
@@ -185,15 +201,14 @@ impl Store {
             })
             .collect())
     }
-    /// The work that an event for the chat is about, or that was begun for it.
+    /// The work that was begun for this event of the chat.
     pub(super) fn event_works(&self, event: &V) -> Result<Vec<String>> {
-        let mut ids: Vec<String> = items(&event["threads"])
+        let mut ids: Vec<String> = items(&event["handed"])
             .iter()
-            .map(|x| s(x).to_owned())
+            .map(|x| &x["id"])
+            .chain([&event["thread"]])
+            .filter_map(|id| id.as_str().map(str::to_owned))
             .collect();
-        if ids.is_empty() && works::is(s(&event["workId"])) {
-            ids.push(s(&event["workId"]).into());
-        }
         if ids.is_empty()
             && let Some(id) = event["id"].as_str().or(event["messageId"].as_str())
         {
@@ -205,27 +220,83 @@ impl Store {
         }
         Ok(ids)
     }
-    /// Names the work in a message about it. A question that was answered in the
-    /// thread while the chat put it into words is closed at once.
-    pub(super) fn link_works(&self, message: &str, ids: &[String], asked: bool) -> Result<()> {
+    /// Names the work in the message that says it was handed over. One message for
+    /// each piece of work: everything else about it is in the thread.
+    pub(super) fn link_works(&self, message: &str, ids: &[String]) -> Result<()> {
         if ids.is_empty() || message.is_empty() {
             return Ok(());
         }
         let row = self.one("SELECT room,data FROM messages WHERE id=?", [message])?;
         let mut m = parse(&row)?;
         let mut list = vec![];
-        let mut open = false;
         for id in ids {
-            let work = self.work(id)?;
-            open |= work["state"] == "needs_input";
-            list.push(json!({"id":id,"title":work["title"]}));
+            let named = self.scalar(
+                "SELECT count(*) FROM messages m, json_each(m.data,'$.works') w WHERE json_extract(w.value,'$.id')=?",
+                [id],
+            )?;
+            if named == 0 {
+                list.push(json!({"id":id,"title":self.work(id)?["title"]}));
+            }
+        }
+        if list.is_empty() {
+            return Ok(());
         }
         m["works"] = json!(list);
         self.save_message(s(&row["room"]), &m)?;
-        if asked && !open {
-            self.settle_elsewhere(message, "스레드에서 답했어요")?;
-        }
         self.change(s(&row["room"]), "chat.updated")
+    }
+    /// Until 0.4.5 every message about a piece of work named it, and the chat told
+    /// everything that was said in a thread.
+    pub(super) fn threads_only(&self) -> Result<()> {
+        let old = self.scalar(
+            "SELECT count(*) FROM pragma_table_info('works') WHERE name='told'",
+            [],
+        )? == 0;
+        if !old {
+            return Ok(());
+        }
+        self.transactionally(|| {
+            self.execute_batch(
+                "ALTER TABLE works ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE works ADD COLUMN archived INTEGER;
+                 ALTER TABLE tasks ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
+                 UPDATE works SET told=1 WHERE state NOT IN ('working','needs_input');
+                 UPDATE tasks SET told=1 WHERE state NOT IN ('working','needs_input');",
+            )?;
+            let mut named = std::collections::HashSet::new();
+            for row in self.rows(
+                "SELECT room,data FROM messages WHERE json_extract(data,'$.works') IS NOT NULL ORDER BY seq",
+                [],
+            )? {
+                let mut m = parse(&row)?;
+                let first: Vec<V> = items(&m["works"])
+                    .iter()
+                    .filter(|w| named.insert(s(&w["id"]).to_owned()))
+                    .cloned()
+                    .collect();
+                if first.len() == items(&m["works"]).len() {
+                    continue;
+                }
+                match first.is_empty() {
+                    true => remove(&mut m, "works"),
+                    false => m["works"] = json!(first),
+                }
+                self.save_message(s(&row["room"]), &m)?;
+            }
+            Ok(())
+        })
+    }
+    /// The owner puts a thread away, or takes it out again.
+    pub(super) fn thread_archive(&self, id: &str, b: &V) -> Result<V> {
+        fields(b, "archived")?;
+        check(works::is(id) && b["archived"].is_boolean(), 400)?;
+        check(self.work(id)?["state"] != "working", 409)?;
+        self.execute(
+            "UPDATE works SET archived=? WHERE id=?",
+            params![flag(&b["archived"]), id],
+        )?;
+        self.works_moved()?;
+        Ok(json!({"status":200,"id":id}))
     }
     /// The owner stops the work from its thread.
     pub(super) fn thread_stop(&mut self, id: &str) -> Result<V> {

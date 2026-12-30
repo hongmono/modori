@@ -214,9 +214,9 @@ impl Store {
         if room == "chat" {
             return Ok(true);
         }
-        // The chat tells of it.
+        // The chat tells how it ends. Everything after that is only in the thread.
         if works::is(room) {
-            return Ok(false);
+            return Ok(question || self.work(room)?["told"] == 1);
         }
         if !question && !flag(&self.c.channel(room)["notify"]) || self.quiet.contains(room) {
             return Ok(false);

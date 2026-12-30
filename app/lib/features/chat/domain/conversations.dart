@@ -52,6 +52,9 @@ abstract class Room with _$Room {
     String? ai,
     DateTime? startedAt,
     DateTime? updatedAt,
+
+    /// Put away by the owner or by itself. Null on a hub that cannot do it.
+    bool? archived,
   }) = _Room;
   factory Room.fromJson(Map<String, dynamic> json) => _$RoomFromJson(json);
   bool get typing => status != null;

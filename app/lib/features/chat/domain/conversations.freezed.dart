@@ -19,7 +19,8 @@ mixin _$Room {
  String get id; String get title; String? get forum; String? get version; List<String> get tags; bool get readOnly;/// Whether there is a place to write. Buttons in messages work without it.
  bool get input; int get activity;@JsonKey(readValue: _status) String? get status; int get lastReply; int? get readSeq; int get unreadCount;/// The one piece of work that [status] is about.
  String? get thread;/// Set on the thread of handed-over work, see [RoomDirectory.threads].
-@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? get state; String? get ai; DateTime? get startedAt; DateTime? get updatedAt;
+@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? get state; String? get ai; DateTime? get startedAt; DateTime? get updatedAt;/// Put away by the owner or by itself. Null on a hub that cannot do it.
+ bool? get archived;
 /// Create a copy of Room
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -31,20 +32,20 @@ $RoomCopyWith<Room> get copyWith => _$RoomCopyWithImpl<Room>(this as Room, _$ide
 @override
 bool operator ==(Object other) {
   final _this = this as Room;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Room&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.forum, _this.forum) || other.forum == _this.forum)&&(identical(other.version, _this.version) || other.version == _this.version)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&(identical(other.readOnly, _this.readOnly) || other.readOnly == _this.readOnly)&&(identical(other.input, _this.input) || other.input == _this.input)&&(identical(other.activity, _this.activity) || other.activity == _this.activity)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.lastReply, _this.lastReply) || other.lastReply == _this.lastReply)&&(identical(other.readSeq, _this.readSeq) || other.readSeq == _this.readSeq)&&(identical(other.unreadCount, _this.unreadCount) || other.unreadCount == _this.unreadCount)&&(identical(other.thread, _this.thread) || other.thread == _this.thread)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.ai, _this.ai) || other.ai == _this.ai)&&(identical(other.startedAt, _this.startedAt) || other.startedAt == _this.startedAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Room&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.forum, _this.forum) || other.forum == _this.forum)&&(identical(other.version, _this.version) || other.version == _this.version)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&(identical(other.readOnly, _this.readOnly) || other.readOnly == _this.readOnly)&&(identical(other.input, _this.input) || other.input == _this.input)&&(identical(other.activity, _this.activity) || other.activity == _this.activity)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.lastReply, _this.lastReply) || other.lastReply == _this.lastReply)&&(identical(other.readSeq, _this.readSeq) || other.readSeq == _this.readSeq)&&(identical(other.unreadCount, _this.unreadCount) || other.unreadCount == _this.unreadCount)&&(identical(other.thread, _this.thread) || other.thread == _this.thread)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.ai, _this.ai) || other.ai == _this.ai)&&(identical(other.startedAt, _this.startedAt) || other.startedAt == _this.startedAt)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.archived, _this.archived) || other.archived == _this.archived));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Room;
-  return Object.hash(runtimeType,_this.id,_this.title,_this.forum,_this.version,const DeepCollectionEquality().hash(_this.tags),_this.readOnly,_this.input,_this.activity,_this.status,_this.lastReply,_this.readSeq,_this.unreadCount,_this.thread,_this.state,_this.ai,_this.startedAt,_this.updatedAt);
+  return Object.hash(runtimeType,_this.id,_this.title,_this.forum,_this.version,const DeepCollectionEquality().hash(_this.tags),_this.readOnly,_this.input,_this.activity,_this.status,_this.lastReply,_this.readSeq,_this.unreadCount,_this.thread,_this.state,_this.ai,_this.startedAt,_this.updatedAt,_this.archived);
 }
 
 @override
 String toString() {
   final _this = this as Room;
-  return 'Room(id: ${_this.id}, title: ${_this.title}, forum: ${_this.forum}, version: ${_this.version}, tags: ${_this.tags}, readOnly: ${_this.readOnly}, input: ${_this.input}, activity: ${_this.activity}, status: ${_this.status}, lastReply: ${_this.lastReply}, readSeq: ${_this.readSeq}, unreadCount: ${_this.unreadCount}, thread: ${_this.thread}, state: ${_this.state}, ai: ${_this.ai}, startedAt: ${_this.startedAt}, updatedAt: ${_this.updatedAt})';
+  return 'Room(id: ${_this.id}, title: ${_this.title}, forum: ${_this.forum}, version: ${_this.version}, tags: ${_this.tags}, readOnly: ${_this.readOnly}, input: ${_this.input}, activity: ${_this.activity}, status: ${_this.status}, lastReply: ${_this.lastReply}, readSeq: ${_this.readSeq}, unreadCount: ${_this.unreadCount}, thread: ${_this.thread}, state: ${_this.state}, ai: ${_this.ai}, startedAt: ${_this.startedAt}, updatedAt: ${_this.updatedAt}, archived: ${_this.archived})';
 }
 
 
@@ -55,7 +56,7 @@ abstract mixin class $RoomCopyWith<$Res>  {
   factory $RoomCopyWith(Room value, $Res Function(Room) _then) = _$RoomCopyWithImpl;
 @useResult
 $Res call({
- String id, String title, String? forum, String? version, List<String> tags, bool readOnly, bool input, int activity,@JsonKey(readValue: _status) String? status, int lastReply, int? readSeq, int unreadCount, String? thread,@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? state, String? ai, DateTime? startedAt, DateTime? updatedAt
+ String id, String title, String? forum, String? version, List<String> tags, bool readOnly, bool input, int activity,@JsonKey(readValue: _status) String? status, int lastReply, int? readSeq, int unreadCount, String? thread,@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? state, String? ai, DateTime? startedAt, DateTime? updatedAt, bool? archived
 });
 
 
@@ -72,7 +73,7 @@ class _$RoomCopyWithImpl<$Res>
 
 /// Create a copy of Room
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? forum = freezed,Object? version = freezed,Object? tags = null,Object? readOnly = null,Object? input = null,Object? activity = null,Object? status = freezed,Object? lastReply = null,Object? readSeq = freezed,Object? unreadCount = null,Object? thread = freezed,Object? state = freezed,Object? ai = freezed,Object? startedAt = freezed,Object? updatedAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? forum = freezed,Object? version = freezed,Object? tags = null,Object? readOnly = null,Object? input = null,Object? activity = null,Object? status = freezed,Object? lastReply = null,Object? readSeq = freezed,Object? unreadCount = null,Object? thread = freezed,Object? state = freezed,Object? ai = freezed,Object? startedAt = freezed,Object? updatedAt = freezed,Object? archived = freezed,}) {
   return _then(Room(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -91,7 +92,8 @@ as String?,state: freezed == state ? _self.state : state // ignore: cast_nullabl
 as ThreadState?,ai: freezed == ai ? _self.ai : ai // ignore: cast_nullable_to_non_nullable
 as String?,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
-as DateTime?,
+as DateTime?,archived: freezed == archived ? _self.archived : archived // ignore: cast_nullable_to_non_nullable
+as bool?,
   ));
 }
 
@@ -176,10 +178,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt,  bool? archived)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Room() when $default != null:
-return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt);case _:
+return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt,_that.archived);case _:
   return orElse();
 
 }
@@ -197,10 +199,10 @@ return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt,  bool? archived)  $default,) {final _that = this;
 switch (_that) {
 case _Room():
-return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt);case _:
+return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt,_that.archived);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -217,10 +219,10 @@ return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String? forum,  String? version,  List<String> tags,  bool readOnly,  bool input,  int activity, @JsonKey(readValue: _status)  String? status,  int lastReply,  int? readSeq,  int unreadCount,  String? thread, @JsonKey(unknownEnumValue: ThreadState.done)  ThreadState? state,  String? ai,  DateTime? startedAt,  DateTime? updatedAt,  bool? archived)?  $default,) {final _that = this;
 switch (_that) {
 case _Room() when $default != null:
-return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt);case _:
+return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.readOnly,_that.input,_that.activity,_that.status,_that.lastReply,_that.readSeq,_that.unreadCount,_that.thread,_that.state,_that.ai,_that.startedAt,_that.updatedAt,_that.archived);case _:
   return null;
 
 }
@@ -232,7 +234,7 @@ return $default(_that.id,_that.title,_that.forum,_that.version,_that.tags,_that.
 @JsonSerializable(createToJson: false)
 
 class _Room extends Room {
-  const _Room({required this.id, required this.title, required this.forum, required this.version, required  List<String> tags, this.readOnly = false, this.input = true, this.activity = 0, @JsonKey(readValue: _status) required this.status, this.lastReply = 0, required this.readSeq, this.unreadCount = 0, this.thread, @JsonKey(unknownEnumValue: ThreadState.done) this.state, this.ai, this.startedAt, this.updatedAt}): _tags = tags,super._();
+  const _Room({required this.id, required this.title, required this.forum, required this.version, required  List<String> tags, this.readOnly = false, this.input = true, this.activity = 0, @JsonKey(readValue: _status) required this.status, this.lastReply = 0, required this.readSeq, this.unreadCount = 0, this.thread, @JsonKey(unknownEnumValue: ThreadState.done) this.state, this.ai, this.startedAt, this.updatedAt, this.archived}): _tags = tags,super._();
   factory _Room.fromJson(Map<String, dynamic> json) => _$RoomFromJson(json);
 
 @override final  String id;
@@ -261,6 +263,8 @@ class _Room extends Room {
 @override final  String? ai;
 @override final  DateTime? startedAt;
 @override final  DateTime? updatedAt;
+/// Put away by the owner or by itself. Null on a hub that cannot do it.
+@override final  bool? archived;
 
 /// Create a copy of Room
 /// with the given fields replaced by the non-null parameter values.
@@ -272,18 +276,18 @@ _$RoomCopyWith<_Room> get copyWith => __$RoomCopyWithImpl<_Room>(this, _$identit
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Room&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.forum, forum) || other.forum == forum)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.tags, _tags)&&(identical(other.readOnly, readOnly) || other.readOnly == readOnly)&&(identical(other.input, input) || other.input == input)&&(identical(other.activity, activity) || other.activity == activity)&&(identical(other.status, status) || other.status == status)&&(identical(other.lastReply, lastReply) || other.lastReply == lastReply)&&(identical(other.readSeq, readSeq) || other.readSeq == readSeq)&&(identical(other.unreadCount, unreadCount) || other.unreadCount == unreadCount)&&(identical(other.thread, thread) || other.thread == thread)&&(identical(other.state, state) || other.state == state)&&(identical(other.ai, ai) || other.ai == ai)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Room&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.forum, forum) || other.forum == forum)&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.tags, _tags)&&(identical(other.readOnly, readOnly) || other.readOnly == readOnly)&&(identical(other.input, input) || other.input == input)&&(identical(other.activity, activity) || other.activity == activity)&&(identical(other.status, status) || other.status == status)&&(identical(other.lastReply, lastReply) || other.lastReply == lastReply)&&(identical(other.readSeq, readSeq) || other.readSeq == readSeq)&&(identical(other.unreadCount, unreadCount) || other.unreadCount == unreadCount)&&(identical(other.thread, thread) || other.thread == thread)&&(identical(other.state, state) || other.state == state)&&(identical(other.ai, ai) || other.ai == ai)&&(identical(other.startedAt, startedAt) || other.startedAt == startedAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.archived, archived) || other.archived == archived));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,title,forum,version,const DeepCollectionEquality().hash(_tags),readOnly,input,activity,status,lastReply,readSeq,unreadCount,thread,state,ai,startedAt,updatedAt);
+    return Object.hash(runtimeType,id,title,forum,version,const DeepCollectionEquality().hash(_tags),readOnly,input,activity,status,lastReply,readSeq,unreadCount,thread,state,ai,startedAt,updatedAt,archived);
 }
 
 @override
 String toString() {
-    return 'Room(id: $id, title: $title, forum: $forum, version: $version, tags: $tags, readOnly: $readOnly, input: $input, activity: $activity, status: $status, lastReply: $lastReply, readSeq: $readSeq, unreadCount: $unreadCount, thread: $thread, state: $state, ai: $ai, startedAt: $startedAt, updatedAt: $updatedAt)';
+    return 'Room(id: $id, title: $title, forum: $forum, version: $version, tags: $tags, readOnly: $readOnly, input: $input, activity: $activity, status: $status, lastReply: $lastReply, readSeq: $readSeq, unreadCount: $unreadCount, thread: $thread, state: $state, ai: $ai, startedAt: $startedAt, updatedAt: $updatedAt, archived: $archived)';
 }
 
 
@@ -294,7 +298,7 @@ abstract mixin class _$RoomCopyWith<$Res> implements $RoomCopyWith<$Res> {
   factory _$RoomCopyWith(_Room value, $Res Function(_Room) _then) = __$RoomCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String title, String? forum, String? version, List<String> tags, bool readOnly, bool input, int activity,@JsonKey(readValue: _status) String? status, int lastReply, int? readSeq, int unreadCount, String? thread,@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? state, String? ai, DateTime? startedAt, DateTime? updatedAt
+ String id, String title, String? forum, String? version, List<String> tags, bool readOnly, bool input, int activity,@JsonKey(readValue: _status) String? status, int lastReply, int? readSeq, int unreadCount, String? thread,@JsonKey(unknownEnumValue: ThreadState.done) ThreadState? state, String? ai, DateTime? startedAt, DateTime? updatedAt, bool? archived
 });
 
 
@@ -311,7 +315,7 @@ class __$RoomCopyWithImpl<$Res>
 
 /// Create a copy of Room
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? forum = freezed,Object? version = freezed,Object? tags = null,Object? readOnly = null,Object? input = null,Object? activity = null,Object? status = freezed,Object? lastReply = null,Object? readSeq = freezed,Object? unreadCount = null,Object? thread = freezed,Object? state = freezed,Object? ai = freezed,Object? startedAt = freezed,Object? updatedAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? forum = freezed,Object? version = freezed,Object? tags = null,Object? readOnly = null,Object? input = null,Object? activity = null,Object? status = freezed,Object? lastReply = null,Object? readSeq = freezed,Object? unreadCount = null,Object? thread = freezed,Object? state = freezed,Object? ai = freezed,Object? startedAt = freezed,Object? updatedAt = freezed,Object? archived = freezed,}) {
   return _then(_Room(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -330,7 +334,8 @@ as String?,state: freezed == state ? _self.state : state // ignore: cast_nullabl
 as ThreadState?,ai: freezed == ai ? _self.ai : ai // ignore: cast_nullable_to_non_nullable
 as String?,startedAt: freezed == startedAt ? _self.startedAt : startedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
-as DateTime?,
+as DateTime?,archived: freezed == archived ? _self.archived : archived // ignore: cast_nullable_to_non_nullable
+as bool?,
   ));
 }
 

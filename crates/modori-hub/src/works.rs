@@ -76,6 +76,7 @@ pub fn ai(program: &str) -> &str {
 impl Store {
     /// Work goes on after a restart in the same conversation.
     pub(super) fn load_works(&self) -> Result<()> {
+        self.threads_only()?;
         // Until 0.4.4 only the assistant wrote here.
         self.execute(
             "UPDATE messages SET data=json_set(data,'$.order',json('true'))
@@ -160,7 +161,10 @@ impl Store {
     pub(super) fn work_send(&self, b: &V) -> Result<V> {
         fields(b, "id text stop")?;
         let row = self.work(s(&b["id"]))?;
-        let (id, busy) = (s(&row["id"]), row["state"] == "working");
+        let (id, busy) = (
+            s(&row["id"]),
+            matches!(s(&row["state"]), "working" | "needs_input"),
+        );
         if flag(&b["stop"]) {
             if !busy {
                 return Ok(
@@ -168,9 +172,11 @@ impl Store {
                 );
             }
             self.execute(
-                "UPDATE works SET state='stopped',result='멈추라고 하셔서 멈췄어요',updated=? WHERE id=?",
+                "UPDATE works SET state='stopped',result='멈추라고 하셔서 멈췄어요',told=1,updated=? WHERE id=?",
                 params![now(), id],
             )?;
+            self.settle_thread(id, "멈췄어요")?;
+            self.thread_moved(id)?;
             self.emit(
                 "engine",
                 json!({"kind":"halt","channelId":id,"timestamp":now(),"wake":true}),
@@ -182,7 +188,7 @@ impl Store {
         self.settle_thread(id, text)?;
         let time = now();
         self.execute(
-            "UPDATE works SET state='working',begun=CASE WHEN state='working' THEN begun ELSE ?1 END,updated=?1 WHERE id=?2",
+            "UPDATE works SET state='working',begun=CASE WHEN state='working' THEN begun ELSE ?1 END,updated=?1,told=0,archived=NULL WHERE id=?2",
             params![time, id],
         )?;
         self.order(id, text)?;
@@ -234,6 +240,9 @@ impl Store {
         if r["state"] == "working" {
             out["doing"] = self.doing(s(&r["id"]))?;
         }
+        if r["state"] == "needs_input" {
+            out["asksInItsThread"] = r["result"].clone();
+        }
         Ok(out)
     }
     fn doing(&self, id: &str) -> Result<V> {
@@ -244,13 +253,12 @@ impl Store {
     }
     /// Rows for the app's list of work, in the form of `data/tasks.json`.
     pub(super) fn own_works(&self) -> Result<Vec<V>> {
-        let day = (chrono::Utc::now() - chrono::Duration::days(1))
-            .to_rfc3339_opts(SecondsFormat::Millis, true);
         self.rows(
             "SELECT * FROM works WHERE state='working' OR updated>? ORDER BY created",
-            [day],
+            [threads::since()],
         )?
         .iter()
+        .filter(|r| !threads::archived(r))
         .map(|r| {
             let busy = r["state"] == "working";
             let name = ai(s(&r["program"]));
@@ -258,20 +266,21 @@ impl Store {
                 true => self.doing(s(&r["id"]))?.as_str().unwrap_or("준비하는 중이에요").to_owned(),
                 false => s(&r["result"]).lines().next().unwrap_or_default().chars().take(160).collect(),
             };
-            let waits = busy && self.work_waits(s(&r["id"]))?;
-            // A question in the report is one that the assistant passes on.
+            let waits = self.work_waits(s(&r["id"]))?;
             let state = if waits { &json!("needs_input") } else { &r["state"] };
             Ok(json!({"id":r["id"],"title":r["title"],"state":state,"progress":progress,"sessionTitle":null,
                 "steps":[],"requests":[],"source":name,"progressAt":if busy {json!(now())} else {r["updated"].clone()},
-                "startedAt":r["created"],"turnStartedAt":r["begun"],"updatedAt":r["updated"],"link":null,"origin":r["message"]}))
+                "startedAt":r["created"],"turnStartedAt":r["begun"],"updatedAt":r["updated"],"link":null,"origin":r["message"],"thread":true}))
         })
         .collect()
     }
-    /// It cannot go on without a permission.
+    /// A permission, or what the foreman asks about it, waits for the owner in its thread.
     pub(super) fn work_waits(&self, id: &str) -> Result<bool> {
         Ok(self.scalar(
-            "SELECT count(*) FROM messages WHERE json_extract(data,'$.question.key') LIKE ? AND coalesce(json_extract(data,'$.closed'),0)=0 AND json_extract(data,'$.answer') IS NULL",
-            [format!("{}{id}.%", room::PERMISSION)],
+            "SELECT count(*) FROM messages m JOIN works w ON w.id=m.room WHERE m.room=?1
+             AND coalesce(json_extract(data,'$.closed'),0)=0 AND json_extract(data,'$.answer') IS NULL
+             AND (w.state='working' AND json_extract(data,'$.question.key') LIKE ?2 OR json_extract(data,'$.question.key') LIKE ?3)",
+            params![id, format!("{}%", room::PERMISSION), format!("{}%", cards::KEY)],
         )? > 0)
     }
     /// The list of work and the capsule of the chat both show it.
@@ -299,7 +308,8 @@ impl Store {
         Ok(s(&v["id"]).into())
     }
     /// The end of a turn of the work. Only the first one counts: after a stop
-    /// nothing is told any more. `ask` is the question it ended with.
+    /// nothing is told any more. `ask` is the question it ended with, which is
+    /// only the owner's to answer, in the thread.
     pub(super) fn work_ended(
         &mut self,
         id: &str,
@@ -316,6 +326,7 @@ impl Store {
         {
             return Ok(());
         }
+        let again = by_user || row["told"] == 1;
         // What it answered in between, while more was still to come.
         let earlier = self.rows(
             "SELECT json_extract(data,'$.text') text FROM messages WHERE room=? AND json_extract(data,'$.part')=1 AND json_extract(data,'$.timestamp')>=? ORDER BY seq",
@@ -330,6 +341,11 @@ impl Store {
         if items(&ask["options"]).is_empty() || self.work_asks(id, ask).is_err() {
             self.work_says(id, text)?;
         }
+        if state == "needs_input" {
+            return self.works_moved();
+        }
+        // Only now, so that what is said in the thread does not ring for the first outcome.
+        self.execute("UPDATE works SET told=1 WHERE id=?", [id])?;
         let mut home = s(&row["room"]);
         let open = self.scalar(
             "SELECT count(*) FROM rooms WHERE id=? AND id NOT IN (SELECT id FROM hidden_rooms)",
@@ -338,6 +354,10 @@ impl Store {
         let mine = home == foreman::ROOM && foreman::on(&self.c);
         if !open && !mine {
             home = room::MAIN;
+        }
+        // The owner has read it in the thread. Only the foreman learns from it.
+        if again && !mine {
+            return self.works_moved();
         }
         let mut report: String = told.chars().take(REPORT).collect();
         if report.len() < told.len() {
@@ -348,6 +368,9 @@ impl Store {
         let said = self.thread_said(id, s(&row["begun"]))?;
         if !said.is_empty() {
             event["saidInThread"] = json!(said);
+        }
+        if again {
+            event["again"] = json!(true);
         }
         if by_user {
             event["stoppedBy"] = json!("the user, in the thread");

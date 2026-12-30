@@ -1403,10 +1403,7 @@ async fn try_deliver(
     let posted = h
         .run(move |st| {
             let works = st.event_works(&about)?;
-            let link = |st: &Store, id: &V| {
-                let asked = flag(&about["asked"]) && about["state"] == "needs_input";
-                st.link_works(s(id), &works, asked)
-            };
+            let link = |st: &Store, id: &V| st.link_works(s(id), &works);
             if let Some(id) = &talk {
                 if !notes.is_empty() {
                     st.command(true, "chat", "send", &json!({"text":notes}), vec![])?;

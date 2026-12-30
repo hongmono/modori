@@ -11,7 +11,7 @@ use super::*;
 
 /// Before the label of a button that was pressed.
 pub const ANSWERED: &str = "The user answered: ";
-const KEY: &str = "modori-hub-task-";
+pub const KEY: &str = "modori-hub-task-";
 /// What words cannot show as well. Everything else is said in the words above.
 const KINDS: [&str; 4] = ["calendar", "table", "bar_chart", "line_chart"];
 
@@ -65,8 +65,17 @@ pub async fn takes(h: &Hub, event: &V) -> bool {
     if !engine::acknowledged(event) || !foreman::on(&h.c) {
         return false;
     }
-    let said = json!({"id":id,"text":format!("{ANSWERED}{}", s(&event["label"]))});
-    if h.run(move |st| st.task_send(&said, &[])).await.is_err() {
+    let mut said = json!({"id":id,"text":format!("{ANSWERED}{}", s(&event["label"]))});
+    let room = s(&event["channelId"]);
+    if works::is(room) {
+        said["thread"] = json!(room);
+    }
+    // With words of their own come the files.
+    let own: Vec<String> = match event["kind"] == "message" {
+        true => vec![s(&event["id"]).into()],
+        false => vec![],
+    };
+    if h.run(move |st| st.task_send(&said, &own)).await.is_err() {
         eprintln!("cannot pass on an answer");
     }
     engine::received(h, event).await;
@@ -94,7 +103,43 @@ impl Store {
         };
         m["closed"] = json!(true);
         m["answer"] = json!(threads::answer(words));
-        self.save_message(&room, &m)
+        self.save_message(&room, &m)?;
+        self.change(&room, "chat.updated")
+    }
+    /// Asks in the thread of `work` what the foreman wants to know for `task`.
+    pub(super) fn ask_in_thread(
+        &mut self,
+        work: &str,
+        task: &str,
+        text: &str,
+        more: &V,
+    ) -> Result<()> {
+        let options = &more["options"];
+        // The buttons show them.
+        let listed = works::asking(&json!({"question":"","options":options}));
+        let question = text.strip_suffix(&listed).unwrap_or(text);
+        let event = json!({"workId":task,"channelId":work,"options":options,"card":more["card"]});
+        if !items(options).is_empty() && matches!(self.show_card(&event, question), Ok(Some(_))) {
+            return Ok(());
+        }
+        // Without choices the owner writes the answer.
+        let options = match items(options).is_empty() {
+            true => json!(["알아서 해 주세요"]),
+            false => options.clone(),
+        };
+        let body = json!({"key":format!("{KEY}{task}"),"question":question,"options":options,"multi":false,"other":true});
+        self.command(true, work, "ask", &body, vec![]).map(drop)
+    }
+    /// The task whose question is open in this thread.
+    pub(super) fn asked_in_thread(&self, work: &str) -> Result<Option<String>> {
+        Ok(self
+            .query_row(
+                "SELECT json_extract(data,'$.question.key') FROM messages WHERE room=? AND json_extract(data,'$.question.key') LIKE ?
+                 AND coalesce(json_extract(data,'$.closed'),0)=0 ORDER BY seq DESC LIMIT 1",
+                params![work, format!("{KEY}%")],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
     /// Posts what the foreman reported with `words` above it. Nothing when an
     /// earlier card shows it now, so that the words are all there is to send.

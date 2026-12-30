@@ -22,7 +22,7 @@ const PROGRAM: &str = "omo";
 const RULES: &str = r#"You are the working half of a personal assistant. The other half talks with the user in a messaging app. To the user the two of you are one person, so you never speak of the other half, of a foreman or of handing over. You run on the user's own computer with all of its tools, and the user does not see this conversation.
 
 How you work
-- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over. The user can open that work as a thread, read its whole report there and talk to it: `saidInThread` is what they said there, and it counts like `said`. With `stoppedBy` they stopped it themselves and know it: return none, unless something else is left to do.
+- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over. The user can open that work as a thread, read its whole report there and talk to it: `saidInThread` is what they said there, and it counts like `said`. What it asked the user it asked there, and it has the answer. With `again` the user has already read the answer in the thread: return none, unless you have to do more for it or it is wrong. With `stoppedBy` they stopped it themselves and know it: return none, unless something else is left to do.
 - Look up what you need before you ask: files, the calendar, the web, your memory. Ask only what you cannot find out and what changes the result.
 - Do short things yourself, up to a few minutes. Everything longer goes to `work_start`, so that the next event does not wait. You are told when it ends. Then check that it is what was asked for, and go on or report.
 - Do what is asked without asking back. Only what cannot be undone or what other people will see needs a yes: sending, publishing, buying, deleting. Prepare it completely, then ask.
@@ -39,7 +39,7 @@ What you are doing now
 Your reply is the report, in the user's language. It is passed on to the user in the chat.
 - Say what is true now, in as few sentences as it takes. Numbers, dates, names and links stay exactly as you found them. Say what you could not check.
 - After you handed something over, say in one sentence what has been started.
-- Of work that has ended say only the outcome, in one to three sentences, with what the user has to know or decide. The rest is in its thread. When it ends with a question that is the user's to answer, pass it on with the same options.
+- Of work that has ended say only the outcome, in one to three sentences, with what the user has to know. The rest is in its thread. The chat hears it once: while other work of the same task still goes on return none, and at the end say the outcome of all of it. A question about it is shown in its thread, so it has to be complete by itself, with the whole draft that it is about.
 - Plain words are the rule. Write the way one person tells another, a few short sentences, without headings, labels or lists of facts.
 - When the user has to choose, return only {"action":"ask","question":"...","options":["..."]}. Look up first what they need to decide. The options are what you can go on with at once, such as "등록", "다른 시간", "무시", two or three of them, and the question says what one of them means when its name does not. Ask only when it is really theirs to decide, not to confirm what they said.
 - A card is the exception, at most one and only when a picture shows what words cannot. Add it to the object: {"action":"report","text":"...","card":[...]}, or "card" to a question. A report on what was done, found or is still open never has one. It holds one of these:
@@ -210,7 +210,7 @@ impl Store {
             "INSERT INTO tasks(id,title,room,message,state,created,updated) VALUES(?1,?2,?3,?4,'working',?5,?5)",
             params![id, title, room, messages.last(), time],
         )?;
-        self.instruct(&id, title, &text, room, messages)?;
+        self.instruct(&id, title, &text, room, messages, None)?;
         Ok(
             json!({"started":true,"id":id,"title":title,"note":"it is being done; you will be told how it ends"}),
         )
@@ -222,6 +222,7 @@ impl Store {
         text: &str,
         room: &str,
         messages: &[String],
+        thread: Option<&str>,
     ) -> Result<()> {
         let mut said = vec![];
         for m in messages {
@@ -243,13 +244,14 @@ impl Store {
         let message = uid();
         let m = json!({"id":message,"channelId":ROOM,"author":"owner","timestamp":now(),"text":format!("{title}\n{text}"),"attachments":[],"reactions":[]});
         self.execute_insert(&message, ROOM, &m)?;
-        self.emit(
-            "engine",
-            json!({"kind":"task","channelId":ROOM,"from":room,"task":id,"messageId":message,"title":title,"text":text,"said":said,"timestamp":now(),"wake":true}),
-        )
+        let mut event = json!({"kind":"task","channelId":ROOM,"from":room,"task":id,"messageId":message,"title":title,"text":text,"said":said,"timestamp":now(),"wake":true});
+        if let Some(thread) = thread {
+            event["thread"] = json!(thread);
+        }
+        self.emit("engine", event)
     }
     pub(super) fn task_send(&self, b: &V, messages: &[String]) -> Result<V> {
-        fields(b, "id text stop")?;
+        fields(b, "id text stop thread")?;
         let row = self.task(s(&b["id"]))?;
         let (id, title) = (s(&row["id"]), s(&row["title"]));
         if flag(&b["stop"]) {
@@ -270,23 +272,14 @@ impl Store {
         }
         let text = short(&b["text"], "text", 20_000)?;
         self.close_card(id, text)?;
-        for work in self.rows(
-            "SELECT w.id FROM works w JOIN task_works t ON t.work=w.id WHERE t.task=? AND w.state='needs_input'",
-            [id],
-        )? {
-            self.settle_thread(s(&work["id"]), text)?;
+        // Said in the thread, it is not something new for the chat.
+        let thread = b["thread"].as_str();
+        if thread.is_none() {
+            self.execute("UPDATE tasks SET told=0 WHERE id=?", [id])?;
         }
         self.close_task(id, "working", s(&row["result"]))?;
-        self.instruct(id, title, text, s(&row["room"]), messages)?;
+        self.instruct(id, title, text, s(&row["room"]), messages, thread)?;
         Ok(json!({"sent":true,"title":title,"note":"it goes on; you will be told how it ends"}))
-    }
-    /// The owner answered in the thread of the work behind it.
-    pub(super) fn task_goes_on(&self, id: &str) -> Result<()> {
-        let row = self.task(id)?;
-        if row["state"] == "needs_input" {
-            self.close_task(id, "working", s(&row["result"]))?;
-        }
-        Ok(())
     }
     fn close_task(&self, id: &str, state: &str, result: &str) -> Result<()> {
         self.execute(
@@ -298,14 +291,14 @@ impl Store {
     /// Work of this task that still goes on.
     fn works_of(&self, task: &str) -> Result<Vec<V>> {
         self.rows(
-            "SELECT w.id,w.title FROM works w JOIN task_works t ON t.work=w.id WHERE t.task=? AND w.state='working'",
+            "SELECT w.id,w.title FROM works w JOIN task_works t ON t.work=w.id WHERE t.task=? AND w.state IN ('working','needs_input')",
             [task],
         )
     }
     /// Work of the foreman that another AI has begun and the user has not heard of.
     fn just_handed(&self) -> Result<Vec<V>> {
         let rows = self.rows(
-            "SELECT id,title,program FROM works w WHERE room=?1 AND state='working' AND NOT EXISTS
+            "SELECT id,title,program FROM works w WHERE room=?1 AND state IN ('working','needs_input') AND NOT EXISTS
              (SELECT 1 FROM deliveries d, json_each(d.data,'$.handed') h WHERE d.audience='engine' AND json_extract(h.value,'$.id')=w.id)
              ORDER BY created",
             [ROOM],
@@ -319,14 +312,20 @@ impl Store {
             })
             .collect())
     }
-    /// Whether more waits for this task behind the event.
+    /// Whether this task has more to come after the event. What the user goes on
+    /// with in the thread of work that had ended is not part of it.
     fn goes_on(&self, task: &str, event: &V) -> Result<bool> {
+        let works = self.rows(
+            "SELECT 1 FROM works w JOIN task_works t ON t.work=w.id WHERE t.task=? AND w.state IN ('working','needs_input') AND w.told=0 LIMIT 1",
+            [task],
+        )?;
         let more = self.rows(
             "SELECT 1 FROM deliveries WHERE audience='engine' AND seq>?1 AND json_extract(data,'$.channelId')=?2
-             AND json_extract(data,'$.kind') IN ('task','work') AND json_extract(data,'$.task')=?3 LIMIT 1",
+             AND json_extract(data,'$.kind') IN ('task','work') AND json_extract(data,'$.task')=?3
+             AND json_extract(data,'$.again') IS NULL LIMIT 1",
             params![n(&event["seq"]), ROOM, task],
         )?;
-        Ok(!more.is_empty())
+        Ok(!works.is_empty() || !more.is_empty())
     }
     pub(super) fn task_of(&self, work: &str) -> Result<Option<String>> {
         Ok(self
@@ -414,16 +413,15 @@ impl Store {
         )
     }
     /// The end of a turn of the foreman.
-    fn foreman_said(&self, event: &V, state: &str, text: &str, more: V) -> Result<()> {
-        let about = Some(s(&event["workId"])).filter(|id| works::is(id));
-        // The owner was faster and answered in the thread.
-        if let Some(id) = about
-            && state == "needs_input"
-            && event["state"] == "needs_input"
-            && self.work(id)?["state"] != "needs_input"
-        {
-            return Ok(());
-        }
+    ///
+    /// What it says about work of another AI is for the thread of that work, except
+    /// for the outcome of a task, which the chat hears once.
+    fn foreman_said(&self, event: &V, state: &str, text: &str, more: V) -> Result<Option<Aside>> {
+        let thread = [&event["thread"], &event["workId"]]
+            .into_iter()
+            .map(s)
+            .find(|id| works::is(id));
+        let mut again = flag(&event["again"]);
         let mut task = event["task"].as_str().map(str::to_owned);
         if task.is_none() && state == "needs_input" {
             // The answer has to find its way back.
@@ -446,14 +444,14 @@ impl Store {
         self.execute_insert(&message, ROOM, &m)?;
         let mut state = state;
         let mut out = json!({"kind":"work","channelId":event["from"].as_str().unwrap_or(room::MAIN),"text":text,"timestamp":now(),"wake":true});
-        merge(&mut out, more);
+        merge(&mut out, more.clone());
         if let Some(id) = &task {
             let row = self.task(id)?;
             // After a stop nothing is told any more.
             if row["state"] == "stopped" {
-                return Ok(());
+                return Ok(None);
             }
-            let open = !self.works_of(id)?.is_empty() || self.goes_on(id, event)?;
+            let open = self.goes_on(id, event)?;
             if state == "done" && open {
                 state = "working";
             }
@@ -466,6 +464,10 @@ impl Store {
                 _ => state,
             };
             self.close_task(id, kept, text)?;
+            again |= row["told"] == 1;
+            if matches!(kept, "done" | "failed") && !text.is_empty() {
+                self.execute("UPDATE tasks SET told=1 WHERE id=?", [id])?;
+            }
             out["workId"] = json!(id);
             out["title"] = row["title"].clone();
             out["askedIn"] = row["message"].clone();
@@ -478,8 +480,29 @@ impl Store {
             }
         }
         let handed = self.just_handed()?;
+        let mut text = text;
+        let mut aside = None;
+        if let Some(thread) = thread
+            && !text.is_empty()
+        {
+            let task = task.as_deref().unwrap_or_default();
+            // Other work of the task still goes on, so this is not its outcome.
+            let part = state == "working";
+            if state == "needs_input" || again || part && event["kind"] == "task" {
+                aside = Some(Aside {
+                    thread: thread.into(),
+                    text: text.into(),
+                    asks: (state == "needs_input").then(|| (task.into(), more)),
+                });
+            }
+            if state == "needs_input" || again || part && handed.is_empty() {
+                text = "";
+                remove(&mut out, "options card");
+                out["text"] = json!("");
+            }
+        }
         if text.is_empty() && handed.is_empty() {
-            return Ok(());
+            return Ok(aside);
         }
         if !handed.is_empty() {
             if text.is_empty() {
@@ -487,17 +510,32 @@ impl Store {
             }
             out["handed"] = json!(handed);
         }
-        let mut threads: Vec<V> = handed.iter().map(|w| w["id"].clone()).collect();
-        threads.extend(about.map(|id| json!(id)));
-        if !threads.is_empty() {
-            out["threads"] = json!(threads);
-        }
-        if about.is_some() && event["state"] == "needs_input" {
-            out["asked"] = json!(true);
+        // It ended before the chat had said that it was handed over.
+        if let Some(thread) = thread.filter(|_| !text.is_empty()) {
+            out["thread"] = json!(thread);
         }
         out["state"] = json!(if state == "working" { "started" } else { state });
-        self.emit("engine", out)
+        self.emit("engine", out)?;
+        Ok(aside)
     }
+    fn say_aside(&mut self, aside: Aside) -> Result<()> {
+        let Aside { thread, text, asks } = aside;
+        match asks {
+            Some((task, more)) => self.ask_in_thread(&thread, &task, &text, &more)?,
+            None => {
+                self.command(true, &thread, "send", &json!({"text":text}), vec![])?;
+            }
+        }
+        self.works_moved()
+    }
+}
+
+/// What the foreman says in the thread of the work it is about. With `asks` it is
+/// a question for this task.
+struct Aside {
+    thread: String,
+    text: String,
+    asks: Option<(String, V)>,
 }
 
 /// `words` with every hand-over of the event in them. The chat may find that it
@@ -522,9 +560,12 @@ pub async fn report(h: &Hub, event: &V, state: &'static str, text: String) {
 }
 async fn pass_on(h: &Hub, event: &V, state: &'static str, text: String, more: V) {
     let event = event.clone();
-    if h.run(move |st| st.transactionally(|| st.foreman_said(&event, state, &text, more)))
-        .await
-        .is_err()
+    if h.run(move |st| {
+        let aside = st.transactionally(|| st.foreman_said(&event, state, &text, more))?;
+        aside.map_or(Ok(()), |a| st.say_aside(a))
+    })
+    .await
+    .is_err()
     {
         eprintln!("cannot pass on what the foreman said");
     }

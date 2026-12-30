@@ -118,6 +118,9 @@ abstract class WorkSession with _$WorkSession {
 
     /// The assistant does this itself.
     @Default(false) bool own,
+
+    /// It has a conversation of its own, which the owner opens and puts away.
+    @Default(false) bool thread,
     WorkOrigin? origin,
     required DateTime startedAt,
 
