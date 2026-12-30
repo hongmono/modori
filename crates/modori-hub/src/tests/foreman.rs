@@ -584,9 +584,19 @@ async fn a_call_talks_with_the_same_chat_as_long_as_it_is_on() {
     }
     assert!(told.iter().all(|v| v["for"] == asked["id"]));
     let said = told.iter().find(|v| v["type"] == "said").unwrap();
-    let reply = newest(&h);
+    // It stands in the thread of the call and not in the chat.
+    let lines = || {
+        let page = on(&h, |st| st.page("call-c1", 1_000_000));
+        items(&page["messages"])
+            .iter()
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let reply = lines().pop().unwrap();
     assert_eq!(reply["text"], said["text"]);
     assert_eq!(reply["call"], json!({"id":"c1","kind":"turn"}));
+    assert_eq!(newest(&h)["works"][0]["id"], "call-c1");
     let asked = prompts(&tmp);
     let asked: Vec<_> = asked.iter().filter(|p| p.contains("read aloud")).collect();
     assert_eq!(asked.len(), 1);
@@ -612,6 +622,26 @@ async fn a_call_talks_with_the_same_chat_as_long_as_it_is_on() {
         .await
         .unwrap();
     assert!(say("끊긴 뒤")["asked"].is_null());
+    // Afterwards the owner's words are written down as they were understood.
+    let end = json!({"text":"통화 종료","call":{"id":"c1","kind":"end","seconds":65}});
+    on(&h, |st| st.command(true, "chat", "send", &end, vec![]));
+    until("the right words", || {
+        (lines()[0]["text"] == "내 생일이 언제야?").then_some(())
+    })
+    .await;
+    let after = lines();
+    assert_eq!(after[0]["raw"], "먼저 한 말");
+    assert_eq!(after[1]["text"], "내 생일 WHOSE-DAY");
+    assert!(after.iter().all(|m| m["text"] != "남의 말"));
+    let list = on(&h, |st| st.directory(false))["threads"].clone();
+    let call = items(&list).iter().find(|t| t["id"] == "call-c1").unwrap();
+    assert_eq!(call["title"], "생일 묻기 · 1분 5초");
+    // The chat holds what was found, and nothing of what was said in the call.
+    let page = on(&h, |st| st.page("chat", 1_000_000));
+    for m in items(&page["messages"]) {
+        assert!(m["call"].is_null() && !s(&m["text"]).contains("생일 묻기"));
+        assert!(after.iter().all(|line| line["text"] != m["text"]), "{m}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

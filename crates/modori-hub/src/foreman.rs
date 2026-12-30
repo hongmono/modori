@@ -136,8 +136,8 @@ impl Store {
         let last = self.state(&key)?.as_i64();
         let most = if last.is_some() { HEARD } else { HEARD_ANEW };
         let mut rows = self.rows(
-            "SELECT seq,json_extract(data,'$.author') author,json_extract(data,'$.text') text,json_extract(data,'$.timestamp') time
-             FROM messages WHERE room=? AND seq>? ORDER BY seq DESC LIMIT ?",
+            &format!("SELECT seq,json_extract(data,'$.author') author,json_extract(data,'$.text') text,json_extract(data,'$.timestamp') time
+             FROM messages WHERE {} AND seq>?2 ORDER BY seq DESC LIMIT ?3", spoken::TALK),
             params![room, last.unwrap_or_default(), most],
         )?;
         if let Some(newest) = rows.first() {

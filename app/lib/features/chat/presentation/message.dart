@@ -322,7 +322,8 @@ class _MessageTileState extends State<MessageTile> {
       for (final work in m.works) WorkLink(work['id'], title: work['title']),
       if (m.reactions.isNotEmpty) Text(m.reactions.join('  ')),
       if (m.edited) Text('수정됨', style: t.bodySmall),
-      if (m.spoken case final mark?) CallNote(mark),
+      // In the thread of a call everything was said in it.
+      if (m.spoken case final mark? when mark.interrupted || s.chat.workThread(m.room) == null) CallNote(mark),
     ];
     Widget content = Column(
       crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,

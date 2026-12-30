@@ -211,7 +211,7 @@ impl Store {
 
     /// Whether a new message may wake the owner's devices.
     pub(super) fn reaches_phone(&self, room: &str, question: bool) -> Result<bool> {
-        if room == "chat" {
+        if room == "chat" || spoken::is(room) {
             return Ok(true);
         }
         // The chat tells how it ends. Everything after that is only in the thread.

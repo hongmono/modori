@@ -34,6 +34,13 @@ impl Calls {
             .as_ref()
             .is_some_and(|c| c.id == id && !c.out.is_closed())
     }
+    /// Has the agent end this call. False when it is not on.
+    pub fn hang_up(&self, room: &str) -> bool {
+        self.now().as_ref().is_some_and(|c| {
+            let same = c.id == room || room.strip_prefix("call-") == Some(&c.id);
+            same && c.out.send(json!({"type":"replaced"})).is_ok()
+        })
+    }
     /// What the assistant says to `event`. `kind` is writing, said or over.
     pub fn tell(&self, event: &V, kind: &str, text: &str) {
         let answer = event["call"].is_object();
@@ -129,7 +136,7 @@ impl Store {
     pub(super) fn call_rings(&self, record: &V) -> Result<bool> {
         Ok(record["kind"] == "turn"
             && self.scalar(
-                "SELECT count(*) FROM messages WHERE room='chat' AND json_extract(data,'$.call.id')=? AND json_extract(data,'$.call.kind')='end'",
+                "SELECT count(*) FROM messages WHERE json_extract(data,'$.call.id')=? AND json_extract(data,'$.call.kind')='end'",
                 [s(&record["id"])],
             )? > 0)
     }

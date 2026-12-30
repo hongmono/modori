@@ -163,23 +163,37 @@ fn a_call_is_written_down_without_waking_the_engine() {
         .unwrap();
     }
     assert_eq!(count(&st, "engine"), before);
-    let page = st.page("chat", i64::MAX >> 11).unwrap();
-    let mut rows = items(&page["messages"]).to_vec();
-    rows.reverse();
-    let kept: Vec<_> = rows[1..]
+    let kept: Vec<_> = page(&st, "call-c1")
         .iter()
-        .map(|m| (s(&m["author"]), s(&m["text"]), m["call"].clone()))
+        .map(|m| {
+            (
+                s(&m["author"]).to_owned(),
+                s(&m["text"]).to_owned(),
+                m["call"].clone(),
+            )
+        })
         .collect();
+    let written = written.map(|(author, text, call)| (author.to_owned(), text.to_owned(), call));
     assert_eq!(kept, written);
+    // The chat has one message, which opens the call.
+    let chat = page(&st, "chat");
+    assert_eq!(chat.len(), 2, "{chat:?}");
+    assert_eq!(chat[1]["text"], "전화로 이야기했어요.");
+    assert_eq!(
+        chat[1]["works"],
+        json!([{"id":"call-c1","title":"통화 · 4분 12초"}])
+    );
+    let threads = st.directory(false).unwrap()["threads"].clone();
+    assert_eq!(threads[0]["title"], "통화 · 4분 12초");
+    assert_eq!(
+        (&threads[0]["state"], &threads[0]["input"]),
+        (&json!("done"), &json!(false))
+    );
+    assert!(st.rooms().unwrap().iter().all(|r| r["id"] != "call-c1"));
 
-    let phone = st.deliveries(false, Some(0), true).unwrap();
-    let told: Vec<_> = items(&phone["events"])
-        .iter()
-        .map(|e| (s(&e["preview"]), e["call"].clone()))
-        .collect();
-    assert_eq!(told, written.map(|(_, text, call)| (text, call)));
     // The owner hears it in the call, so no notification tells it again.
-    assert!(items(&phone["events"]).iter().all(|e| e["quiet"] == true));
+    let phone = |st: &mut Store| st.deliveries(false, Some(0), true).unwrap()["events"].clone();
+    assert_eq!(items(&phone(&mut st)).len(), 0);
     put(
         &mut st,
         true,
@@ -187,11 +201,10 @@ fn a_call_is_written_down_without_waking_the_engine() {
         json!({"text":"맡기신 일이 끝났어요.","call":{"id":"c1","kind":"turn"}}),
     )
     .unwrap();
-    let phone = st.deliveries(false, Some(0), true).unwrap();
-    let late = items(&phone["events"]).last().unwrap().clone();
+    let late = items(&phone(&mut st)).last().unwrap().clone();
     assert_eq!(
-        (s(&late["preview"]), &late["quiet"]),
-        ("맡기신 일이 끝났어요.", &V::Null)
+        (s(&late["preview"]), &late["channelId"]),
+        ("맡기신 일이 끝났어요.", &json!("call-c1"))
     );
     // The chat still shows that its own answer is coming.
     assert_eq!(st.rooms().unwrap()[0]["typing"], true);
@@ -246,5 +259,63 @@ fn a_call_opens_no_other_way_to_write_as_the_owner() {
         json!({"id":"c1","kind":"turn","interrupted":"yes"}),
     ] {
         assert_eq!(refused(true, "chat", whole(&call)), 400, "{call}");
+    }
+}
+
+/// The oldest first.
+fn page(st: &Store, room: &str) -> Vec<V> {
+    let page = st.page(room, i64::MAX >> 11).unwrap();
+    items(&page["messages"]).iter().rev().cloned().collect()
+}
+
+#[test]
+fn nobody_writes_in_a_call_and_the_owner_ends_it_from_there() {
+    let (_tmp, mut st) = configured();
+    let start = json!({"text":"통화 시작","call":{"id":"call-1","kind":"start"}});
+    put(&mut st, true, "chat", start).unwrap();
+    for engine in [true, false] {
+        let body = json!({"text":"x"});
+        assert_eq!(code(put(&mut st, engine, "call-1", body)), 403);
+    }
+    let state = |st: &Store| st.directory(false).unwrap()["threads"][0]["state"].clone();
+    assert_eq!(state(&st), "working");
+    let mut agent = st.calls.open("call-1");
+    st.command(false, "call-1", "stop", &json!({}), vec![])
+        .unwrap();
+    assert_eq!(agent.try_recv().unwrap()["type"], "replaced");
+    assert_eq!(state(&st), "working");
+    // Its agent is gone.
+    drop(agent);
+    st.command(false, "call-1", "stop", &json!({}), vec![])
+        .unwrap();
+    assert_eq!(state(&st), "done");
+}
+
+#[test]
+fn a_call_of_before_moves_out_of_the_chat() {
+    let (_tmp, st) = configured();
+    let before = page(&st, "chat").len();
+    for (n, (author, kind)) in [("engine", "start"), ("owner", "turn"), ("engine", "end")]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("old{n}");
+        let mut m = json!({"id":id,"channelId":"chat","author":author,"timestamp":now(),"text":kind,"call":{"id":"call-9","kind":kind}});
+        if kind == "end" {
+            m["call"]["seconds"] = json!(45);
+        }
+        st.execute_insert(&id, "chat", &m).unwrap();
+    }
+    for _ in 0..2 {
+        st.calls_apart().unwrap();
+        let chat = page(&st, "chat");
+        assert_eq!(chat.len(), before + 1);
+        let last = chat.last().unwrap();
+        assert!(last["call"].is_null());
+        assert_eq!(
+            last["works"],
+            json!([{"id":"call-9","title":"통화 · 45초"}])
+        );
+        assert_eq!(page(&st, "call-9").len(), 2);
     }
 }

@@ -43,6 +43,11 @@ for line in sys.stdin:
         full = os.path.join(here, "full")
         if os.path.exists(full):
             out({"id": v["id"], "error": {"code": -32603, "message": "429: usage limit reached"}})
+        elif '"kind":"call"' in text:
+            lines = json.loads(text.rsplit("Event: ", 1)[-1])["lines"]
+            mine = [l["n"] for l in lines if l["by"] == "user"]
+            fixed = [{"n": mine[0], "text": "내 생일이 언제야?"}, {"n": [l["n"] for l in lines if l["by"] == "you"][0], "text": "남의 말"}, {"n": 1, "text": "딴 방"}]
+            end(v["id"], sid, json.dumps({"title": "생일 묻기", "lines": fixed}, ensure_ascii=False))
         elif "ASK-ME" in task:
             waiting["p1"] = (v["id"], sid)
             out({"id": "p1", "method": "session/request_permission", "params": {"sessionId": sid, "toolCall": {"toolCallId": "t1", "title": "rm old.txt", "kind": "execute"}, "options": [{"optionId": "yes", "kind": "allow_once", "name": "Yes"}, {"optionId": "no", "kind": "reject_once", "name": "No"}]}})

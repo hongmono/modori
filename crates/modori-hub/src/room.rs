@@ -480,6 +480,9 @@ impl Room {
         if self.ledger.cut(seq) && self.foreman() {
             // It can find out by itself how far this got.
             event["interrupted"] = json!(true);
+        } else if self.ledger.cut(seq) && event["kind"] == "call" {
+            // The record stays as it was written down.
+            return self.ledger.finish(seq);
         } else if self.ledger.cut(seq) {
             if std::mem::replace(&mut self.told, true) {
                 return self.ledger.finish(seq);
@@ -684,6 +687,7 @@ impl Room {
         };
         capsule.show(capsule::THINKING).await;
         if assistant::checked(&self.h.c, &self.name)
+            && !event["call"].is_object()
             && (engine::acknowledged(event) || event["kind"] == "work")
         {
             self.h.writing.show(&self.name, "");
@@ -936,7 +940,7 @@ impl Room {
             .h
             .run(move |st| {
                 st.rows(
-                    "SELECT json_extract(data,'$.text') text FROM messages WHERE room=? ORDER BY seq DESC LIMIT 30",
+                    &format!("SELECT json_extract(data,'$.text') text FROM messages WHERE {} ORDER BY seq DESC LIMIT 30", spoken::TALK),
                     [room],
                 )
             })
@@ -980,7 +984,11 @@ impl Room {
         let quiet = work.drawn.is_some_and(|at| at.elapsed() < EACH);
         // An answer to the other side of a conversation is not for the owner. A
         // JSON object becomes a question or a file only when it is whole.
-        if quiet || flag(&event["reply"]) || raw.trim_start().starts_with(['{', '`']) {
+        if quiet
+            || flag(&event["reply"])
+            || event["kind"] == "call"
+            || raw.trim_start().starts_with(['{', '`'])
+        {
             return;
         }
         let text = match self.mode(&event) {
@@ -994,7 +1002,9 @@ impl Room {
             work.drawn = Some(Instant::now());
         }
         if !text.is_empty() {
-            self.h.writing.show(&self.name, &text);
+            self.h
+                .writing
+                .show(&spoken::place(&event, &self.name), &text);
             self.h.calls.tell(&event, "writing", &text);
         }
     }
@@ -1005,8 +1015,12 @@ impl Room {
         if assistant::checked(&self.h.c, &self.name) {
             let sources = self.h.turns.known(&self.name);
             let text = guess::judge(before, true, &sources, guess::Mode::Answer).text;
-            self.h.writing.show(&self.name, &text);
-            if let Some(event) = work.events.get(work.answered).or(work.events.last()) {
+            if let Some(event) = work.events.get(work.answered).or(work.events.last())
+                && event["kind"] != "call"
+            {
+                self.h
+                    .writing
+                    .show(&spoken::place(event, &self.name), &text);
                 self.h.calls.tell(event, "writing", &text);
             }
         }
@@ -1083,6 +1097,16 @@ impl Room {
             .or(work.events.last())
             .cloned()
             .unwrap_or(own);
+        if event["kind"] == "call" {
+            self.h.turns.handed(&self.name);
+            if !failed {
+                spoken::tidied(&self.h, &event, &answer.text).await;
+            }
+            if let Some(work) = &mut self.work {
+                work.capsule.replied().await;
+            }
+            return;
+        }
         if !failed {
             answer = self.certain(&event, answer).await;
         }
@@ -1126,6 +1150,8 @@ impl Room {
             self.ledger.finish(n(&event["seq"]));
             // Nothing more comes, also when it was not answered at all.
             if event["call"].is_object() {
+                let place = spoken::place(event, &self.name);
+                self.h.writing.over(&place, None);
                 self.h.calls.tell(event, "over", "");
             }
         }

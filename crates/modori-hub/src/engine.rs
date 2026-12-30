@@ -755,13 +755,19 @@ impl Handover {
             .run(move |st| {
                 let own = st
                     .query_row(
-                        "SELECT seq FROM messages WHERE room=? AND json_extract(data,'$.id')=?",
+                        &format!(
+                            "SELECT seq FROM messages WHERE {} AND json_extract(data,'$.id')=?2",
+                            spoken::TALK
+                        ),
                         params![key, id],
                         |r| r.get::<_, i64>(0),
                     )
                     .optional()?;
                 let last = st.scalar(
-                    "SELECT coalesce(max(seq),0) FROM messages WHERE room=?",
+                    &format!(
+                        "SELECT coalesce(max(seq),0) FROM messages WHERE {}",
+                        spoken::TALK
+                    ),
                     [&key],
                 )?;
                 Ok((own.unwrap_or(last), own.is_some()))
@@ -789,7 +795,7 @@ impl Handover {
         let rows = h
             .run(move |st| {
                 st.rows(
-                    "SELECT seq,data FROM messages WHERE room=? AND seq>? AND seq<=? ORDER BY seq DESC LIMIT 2000",
+                    &format!("SELECT seq,data FROM messages WHERE {} AND seq>?2 AND seq<=?3 ORDER BY seq DESC LIMIT 2000", spoken::TALK),
                     params![key, after, upto],
                 )
             })
@@ -1394,7 +1400,7 @@ async fn try_deliver(
     }
     // An answer to the other side of a conversation is not the place for notes.
     let talk = flag(&event["reply"]).then(|| s(&event["extensionId"]).to_owned());
-    let place = room.clone();
+    let place = spoken::place(event, &room);
     let about = event.clone();
     let posted = h
         .run(move |st| {

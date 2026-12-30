@@ -172,9 +172,9 @@ impl Store {
                 r["title"] = json!(l)
             }
         }
-        Ok(
-            json!({"rooms":rooms,"channels":channels,"threads":self.threads()?,"looks":self.looks()?}),
-        )
+        let mut threads = self.threads()?;
+        threads.extend(self.call_threads(&threads::since())?);
+        Ok(json!({"rooms":rooms,"channels":channels,"threads":threads,"looks":self.looks()?}))
     }
     pub fn page(&self, room: &str, before: i64) -> Result<V> {
         positive(&json!(before))?;
@@ -572,6 +572,19 @@ impl Store {
         files: Vec<(String, Vec<u8>)>,
     ) -> Result<V> {
         check(valid_id(room) && b.is_object(), 400)?;
+        let spoken = match b.get("call").filter(|_| engine && cmd == "send") {
+            Some(call) => {
+                check(room == room::MAIN, 403)?;
+                Some(spoken::room(&call::record(call)?)?)
+            }
+            None => None,
+        };
+        let room = spoken.as_deref().unwrap_or(room);
+        if spoken::is(room) && spoken.is_none() {
+            // Only the hub writes here.
+            check(!engine && cmd == "stop" && files.is_empty(), 403)?;
+            return self.call_stop(room);
+        }
         if self.c.transcript(room) {
             check(
                 engine && matches!(cmd, "send" | "edit") && files.is_empty(),
@@ -781,13 +794,14 @@ impl Store {
             _ => {
                 m["text"] = json!(text(&b["text"])?);
                 if let Some(record) = b.get("call") {
-                    check(engine && cmd == "send" && room == "chat", 403)?;
+                    check(engine && cmd == "send" && spoken::is(room), 403)?;
                     check(b.get("blocks").is_none() && u.meta.is_empty(), 400)?;
                     m["call"] = call::record(record)?;
                     // The agent of a call writes down the owner's words too.
                     let author = b.get("author").map_or("engine", s);
                     check(matches!(author, "owner" | "engine"), 403)?;
                     m["author"] = json!(author);
+                    self.call_line(room, record)?;
                 } else if let Some(a) = b.get("author") {
                     check(
                         engine
@@ -857,11 +871,11 @@ impl Store {
             } else {
                 // Not an answer to what the owner wrote in the chat: that is still being worked on.
                 event["call"] = m["call"].clone();
-                if !self.call_rings(&m["call"])? {
-                    event["quiet"] = json!(true);
-                }
             }
-            if self.reaches_phone(room, question)? {
+            // What the owner hears in the call needs no alert.
+            if self.reaches_phone(room, question)?
+                && (m["call"].is_null() || self.call_rings(&m["call"])?)
+            {
                 self.emit("phone", event)?
             }
         }
@@ -880,6 +894,8 @@ impl Store {
                 event["replyingTo"] = r
             }
             if asked {
+                // The assistant of the chat is the one on the phone.
+                event["channelId"] = json!(room::MAIN);
                 event["call"] = m["call"].clone()
             }
             if let Some(first) = s(&m["text"])

@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS works(
   room TEXT NOT NULL, message TEXT, state TEXT NOT NULL, result TEXT, begun TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
   told INTEGER NOT NULL DEFAULT 0, archived INTEGER
 );
+-- Voice calls, see spoken.rs. `id` is also the hidden room, `message` opens it from the chat.
+CREATE TABLE IF NOT EXISTS calls(
+  id TEXT PRIMARY KEY, title TEXT, begun TEXT NOT NULL, ended TEXT, seconds INTEGER, message TEXT
+);
 -- What the chat asked the foreman for, see foreman.rs, and the work that is done for it.
 CREATE TABLE IF NOT EXISTS tasks(
   id TEXT PRIMARY KEY, title TEXT NOT NULL, room TEXT NOT NULL, message TEXT, state TEXT NOT NULL, result TEXT,

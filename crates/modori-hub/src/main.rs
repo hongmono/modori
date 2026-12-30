@@ -54,6 +54,7 @@ mod room;
 mod screens;
 mod setup;
 mod spaces;
+mod spoken;
 mod supervisor;
 mod tailnet;
 mod threads;
@@ -443,6 +444,7 @@ impl Store {
             st.refresh()?;
         }
         st.load_works()?;
+        st.calls_apart()?;
         st.seat_foreman()?;
         // Neither may a file the assistant wrote.
         if st.poll_files().is_err() {

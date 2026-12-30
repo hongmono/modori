@@ -145,6 +145,48 @@ void main() {
     expect(find.byKey(const ValueKey('react-👍')), findsNothing);
   });
 
+  testWidgets('a call is a thread that is only read', (t) async {
+    final hub = WorkHub();
+    final contract = hub.contract, sample = {...(contract['pages'][id]['messages'] as List).last as Json};
+    (contract['threads'] as List).add({
+      ...(contract['threads'] as List).first as Json,
+      'id': 'call-1',
+      'title': '생일 묻기 · 45초',
+      'state': 'done',
+      'typing': false,
+      'status': null,
+      'ai': null,
+      'input': false,
+    });
+    contract['pages']['call-1'] = {
+      'messages': [
+        for (final (seq, author, text, kind) in [(22, 'engine', '5월 3일이에요', 'turn'), (21, 'owner', '내 생일이 언제야?', 'turn'), (20, 'engine', '통화 시작', 'start')])
+          {
+            ...sample,
+            'id': 'c$seq',
+            'seq': seq,
+            'channelId': 'call-1',
+            'author': author,
+            'order': false,
+            'text': text,
+            'call': {'id': 'call-1', 'kind': kind, 'interrupted': false},
+          },
+      ],
+      'more': null,
+    };
+    final app = await pumpApp(t, phone, hub: hub);
+    app.chat.openWork('call-1');
+    await t.pumpAndSettle();
+    expect(find.text('생일 묻기 · 45초'), findsOneWidget);
+    expect(find.textContaining('내 생일이 언제야?'), findsOneWidget);
+    expect(find.textContaining('통화 시작'), findsOneWidget);
+    // Every line of it was said in the call, so none has to say so.
+    expect(find.text('통화'), findsNothing);
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.byKey(const ValueKey('work-stop')), findsNothing);
+    expect(find.byKey(const ValueKey('work-archive')), findsNothing);
+  });
+
   testWidgets('a hub without threads shows none', (t) async {
     final app = await pumpApp(t, phone, hub: MotionHub()..fillChat(2));
     expect(app.chat.directory.threads, isEmpty);

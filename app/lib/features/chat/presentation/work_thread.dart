@@ -177,7 +177,7 @@ class _WorkHeaderState extends State<WorkHeader> with MinuteTicker {
             key: ValueKey('work-${running ? 'stop' : 'archive'}'),
             size: isMac ? 34 : 44,
             tooltip: running
-                ? '작업 멈추기'
+                ? (work.id.startsWith('call-') ? '전화 끊기' : '작업 멈추기')
                 : work.archived!
                 ? '보관함에서 꺼내기'
                 : '보관하기',
