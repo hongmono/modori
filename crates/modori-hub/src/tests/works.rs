@@ -58,6 +58,11 @@ for line in sys.stdin:
                 end(v["id"], sid, json.dumps({"action": "ask", "question": "등록할까요?", "options": ["등록", "무시"], "card": card}, ensure_ascii=False))
         elif "WHOSE-DAY" in task and "foreman" not in os.getcwd():
             end(v["id"], sid, "fact\n생일은 5월 3일이에요.")
+        elif "STEP-BY-STEP" in task:
+            for n, line in enumerate(["숙소 찾는 중", "후보 비교하는 중"]):
+                for u in [{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": line}}, {"sessionUpdate": "tool_call", "toolCallId": "t%d" % n, "title": "ls", "kind": "execute", "status": "in_progress"}, {"sessionUpdate": "tool_call_update", "toolCallId": "t%d" % n, "status": "completed"}]:
+                    out({"method": "session/update", "params": {"sessionId": sid, "update": u}})
+            end(v["id"], sid, "세 곳을 찾았어요")
         elif "SLOW-ONE" in task:
             waiting[sid] = v["id"]
         elif "HOLD" in task:

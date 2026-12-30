@@ -3,7 +3,7 @@ use super::works::{log, reports, setup_with, until};
 use super::*;
 use crate::{assistant, foreman};
 
-fn setup() -> (tempfile::TempDir, Hub) {
+pub(super) fn setup() -> (tempfile::TempDir, Hub) {
     setup_and(|_| ())
 }
 /// `more` gets the folder of the fake AI.
@@ -18,7 +18,7 @@ fn setup_and(more: impl FnOnce(&Path)) -> (tempfile::TempDir, Hub) {
         }
     })
 }
-fn on<T>(h: &Hub, f: impl FnOnce(&mut Store) -> anyhow::Result<T>) -> T {
+pub(super) fn on<T>(h: &Hub, f: impl FnOnce(&mut Store) -> anyhow::Result<T>) -> T {
     let v = f(&mut h.store.lock().unwrap()).unwrap();
     h.notify();
     v
@@ -119,7 +119,7 @@ async fn the_capsule_shows_what_the_foreman_does_and_else_what_it_handed_over() 
 async fn the_capsule_of_the_foreman_is_about_the_work_and_never_about_a_tool() {
     use crate::capsule::{Capsule, GAP, THINKING, label};
     let (_tmp, h) = setup();
-    let shown = || on(&h, |st| st.foreman_does("chat"));
+    let shown = || on(&h, |st| Ok(st.foreman_does("chat")?.0));
     let task = json!({"kind":"task","from":"chat","title":"일정 확인"});
     let mut capsule = Capsule::foreman(&h, &task);
     capsule.show(THINKING).await;

@@ -18,6 +18,7 @@ mod looks;
 mod models;
 mod prefs;
 mod takeover;
+mod threads;
 mod widgets;
 mod works;
 pub(crate) const USER: &str = "owner@example.invalid";

@@ -56,6 +56,7 @@ mod setup;
 mod spaces;
 mod supervisor;
 mod tailnet;
+mod threads;
 mod update;
 mod voice;
 mod widget_art;

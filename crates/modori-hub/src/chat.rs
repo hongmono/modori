@@ -12,7 +12,7 @@ fn tags(v: &V, min: usize) -> Result<Vec<String>> {
         .map(|t| Ok(label(t, 100)?.to_owned()))
         .collect()
 }
-fn parse(row: &V) -> Result<V> {
+pub(super) fn parse(row: &V) -> Result<V> {
     Ok(serde_json::from_str(s(&row["data"]))?)
 }
 /// How much of a replied-to message the engine sees.
@@ -94,7 +94,11 @@ impl Store {
             }
             // That the chat itself is at it is seen from its reply, see `writing.rs`.
             if assistant::checked(&self.c, s(&r["id"])) {
-                r["status"] = self.foreman_does(s(&r["id"]))?;
+                let (status, thread) = self.foreman_does(s(&r["id"]))?;
+                r["status"] = status;
+                if !thread.is_null() {
+                    r["thread"] = thread;
+                }
                 r["typing"] = json!(!r["status"].is_null());
             }
         }
@@ -168,7 +172,9 @@ impl Store {
                 r["title"] = json!(l)
             }
         }
-        Ok(json!({"rooms":rooms,"channels":channels,"looks":self.looks()?}))
+        Ok(
+            json!({"rooms":rooms,"channels":channels,"threads":self.threads()?,"looks":self.looks()?}),
+        )
     }
     pub fn page(&self, room: &str, before: i64) -> Result<V> {
         positive(&json!(before))?;
@@ -572,7 +578,16 @@ impl Store {
                 403,
             )?
         }
+        if !engine && cmd == "stop" {
+            check(files.is_empty(), 400)?;
+            return self.thread_stop(room);
+        }
         if !engine {
+            check(
+                matches!(cmd, "send" | "answer" | "read")
+                    || matches!(cmd, "edit" | "react") && !works::is(room),
+                403,
+            )?;
             check(
                 matches!(cmd, "send" | "answer" | "edit" | "react" | "read")
                     && (cmd == "read" || !flag(&self.c.channel(room)["readOnly"])),
@@ -627,6 +642,9 @@ impl Store {
         )?;
         let result = self.transactionally(|| {
             let v = self.apply(engine, room, cmd, b, &uploads)?;
+            if !engine && works::is(room) && matches!(cmd, "send" | "answer") {
+                self.thread_spoke(room, cmd, s(&v["id"]))?;
+            }
             if engine && !flag(&v["ignored"]) {
                 self.change(room, "chat.updated")?
             }

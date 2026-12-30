@@ -22,7 +22,7 @@ const PROGRAM: &str = "omo";
 const RULES: &str = r#"You are the working half of a personal assistant. The other half talks with the user in a messaging app. To the user the two of you are one person, so you never speak of the other half, of a foreman or of handing over. You run on the user's own computer with all of its tools, and the user does not see this conversation.
 
 How you work
-- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over.
+- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over. The user can open that work as a thread, read its whole report there and talk to it: `saidInThread` is what they said there, and it counts like `said`. With `stoppedBy` they stopped it themselves and know it: return none, unless something else is left to do.
 - Look up what you need before you ask: files, the calendar, the web, your memory. Ask only what you cannot find out and what changes the result.
 - Do short things yourself, up to a few minutes. Everything longer goes to `work_start`, so that the next event does not wait. You are told when it ends. Then check that it is what was asked for, and go on or report.
 - Do what is asked without asking back. Only what cannot be undone or what other people will see needs a yes: sending, publishing, buying, deleting. Prepare it completely, then ask.
@@ -39,6 +39,7 @@ What you are doing now
 Your reply is the report, in the user's language. It is passed on to the user in the chat.
 - Say what is true now, in as few sentences as it takes. Numbers, dates, names and links stay exactly as you found them. Say what you could not check.
 - After you handed something over, say in one sentence what has been started.
+- Of work that has ended say only the outcome, in one to three sentences, with what the user has to know or decide. The rest is in its thread. When it ends with a question that is the user's to answer, pass it on with the same options.
 - Plain words are the rule. Write the way one person tells another, a few short sentences, without headings, labels or lists of facts.
 - When the user has to choose, return only {"action":"ask","question":"...","options":["..."]}. Look up first what they need to decide. The options are what you can go on with at once, such as "등록", "다른 시간", "무시", two or three of them, and the question says what one of them means when its name does not. Ask only when it is really theirs to decide, not to confirm what they said.
 - A card is the exception, at most one and only when a picture shows what words cannot. Add it to the object: {"action":"report","text":"...","card":[...]}, or "card" to a question. A report on what was done, found or is still open never has one. It holds one of these:
@@ -128,28 +129,29 @@ impl Store {
         }
         self.change(room, "chat.updated")
     }
-    pub(super) fn foreman_does(&self, room: &str) -> Result<V> {
+    /// The words of the capsule, and the one piece of work they are about.
+    pub(super) fn foreman_does(&self, room: &str) -> Result<(V, V)> {
         let row = self.rows(
             "SELECT status FROM progress WHERE room=?",
             [format!("{ROOM}/{room}")],
         )?;
         if let Some(row) = row.first() {
-            return Ok(row["status"].clone());
+            return Ok((row["status"].clone(), V::Null));
         }
         // While it does nothing itself, what it handed over goes on.
         if room != room::MAIN {
-            return Ok(V::Null);
+            return Ok((V::Null, V::Null));
         }
         let works = self.rows(
-            "SELECT title FROM works WHERE state='working' ORDER BY begun",
+            "SELECT id,title FROM works WHERE state='working' ORDER BY begun",
             [],
         )?;
-        Ok(works.first().map_or(V::Null, |r| {
+        Ok(works.first().map_or((V::Null, V::Null), |r| {
             let title = capsule::short(s(&r["title"]));
-            json!(match works.len() - 1 {
-                0 => format!("{title} 진행 중"),
-                more => format!("{title} 외 {more}개 진행 중"),
-            })
+            match works.len() - 1 {
+                0 => (json!(format!("{title} 진행 중")), r["id"].clone()),
+                more => (json!(format!("{title} 외 {more}개 진행 중")), V::Null),
+            }
         }))
     }
     /// The foreman's hidden channel. Without the setting nothing of it is there.
@@ -268,9 +270,23 @@ impl Store {
         }
         let text = short(&b["text"], "text", 20_000)?;
         self.close_card(id, text)?;
+        for work in self.rows(
+            "SELECT w.id FROM works w JOIN task_works t ON t.work=w.id WHERE t.task=? AND w.state='needs_input'",
+            [id],
+        )? {
+            self.settle_thread(s(&work["id"]), text)?;
+        }
         self.close_task(id, "working", s(&row["result"]))?;
         self.instruct(id, title, text, s(&row["room"]), messages)?;
         Ok(json!({"sent":true,"title":title,"note":"it goes on; you will be told how it ends"}))
+    }
+    /// The owner answered in the thread of the work behind it.
+    pub(super) fn task_goes_on(&self, id: &str) -> Result<()> {
+        let row = self.task(id)?;
+        if row["state"] == "needs_input" {
+            self.close_task(id, "working", s(&row["result"]))?;
+        }
+        Ok(())
     }
     fn close_task(&self, id: &str, state: &str, result: &str) -> Result<()> {
         self.execute(
@@ -399,6 +415,15 @@ impl Store {
     }
     /// The end of a turn of the foreman.
     fn foreman_said(&self, event: &V, state: &str, text: &str, more: V) -> Result<()> {
+        let about = Some(s(&event["workId"])).filter(|id| works::is(id));
+        // The owner was faster and answered in the thread.
+        if let Some(id) = about
+            && state == "needs_input"
+            && event["state"] == "needs_input"
+            && self.work(id)?["state"] != "needs_input"
+        {
+            return Ok(());
+        }
         let mut task = event["task"].as_str().map(str::to_owned);
         if task.is_none() && state == "needs_input" {
             // The answer has to find its way back.
@@ -461,6 +486,14 @@ impl Store {
                 state = "working";
             }
             out["handed"] = json!(handed);
+        }
+        let mut threads: Vec<V> = handed.iter().map(|w| w["id"].clone()).collect();
+        threads.extend(about.map(|id| json!(id)));
+        if !threads.is_empty() {
+            out["threads"] = json!(threads);
+        }
+        if about.is_some() && event["state"] == "needs_input" {
+            out["asked"] = json!(true);
         }
         out["state"] = json!(if state == "working" { "started" } else { state });
         self.emit("engine", out)

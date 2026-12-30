@@ -160,6 +160,10 @@ pub struct Capsule {
     /// What the foreman does is shown in the channel it does it for, in words
     /// about the work and never about a tool.
     foreman: bool,
+    /// Work that was handed over: its lines are the steps of its thread, and
+    /// stand instead of the names of tools.
+    work: bool,
+    said: bool,
     /// What the foreman was asked for, until it says more.
     about: Option<String>,
     silent: bool,
@@ -180,6 +184,8 @@ impl Capsule {
             at: None,
             open: false,
             foreman: false,
+            work: works::is(room),
+            said: false,
             about: None,
             silent: false,
         }
@@ -207,13 +213,18 @@ impl Capsule {
     }
     /// What a tool or a thought looks like from outside.
     pub async fn does(&mut self, label: String) {
-        if !self.foreman {
+        if !self.foreman && !self.said {
             self.show(label).await;
         }
     }
-    /// What the foreman says it does now. It stands until it says something else.
+    /// What the foreman or handed-over work says it does now. It stands until it says something else.
     pub async fn says(&mut self, text: String) {
-        if self.foreman {
+        if self.work {
+            self.said = true;
+            let (room, step) = (self.room.clone(), text.clone());
+            let _ = self.h.run(move |st| st.work_step(&room, &step)).await;
+        }
+        if self.foreman || self.work {
             self.show(text).await;
         }
     }
@@ -260,6 +271,7 @@ impl Capsule {
             self.clear(false).await;
         }
         self.open = false;
+        self.said = false;
         self.shown = None;
         self.waiting = None;
     }

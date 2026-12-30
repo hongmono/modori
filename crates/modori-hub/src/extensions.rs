@@ -214,6 +214,10 @@ impl Store {
         if room == "chat" {
             return Ok(true);
         }
+        // The chat tells of it.
+        if works::is(room) {
+            return Ok(false);
+        }
         if !question && !flag(&self.c.channel(room)["notify"]) || self.quiet.contains(room) {
             return Ok(false);
         }

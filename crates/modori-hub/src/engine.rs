@@ -1399,8 +1399,14 @@ async fn try_deliver(
     // An answer to the other side of a conversation is not the place for notes.
     let talk = flag(&event["reply"]).then(|| s(&event["extensionId"]).to_owned());
     let place = room.clone();
+    let about = event.clone();
     let posted = h
         .run(move |st| {
+            let works = st.event_works(&about)?;
+            let link = |st: &Store, id: &V| {
+                let asked = flag(&about["asked"]) && about["state"] == "needs_input";
+                st.link_works(s(id), &works, asked)
+            };
             if let Some(id) = &talk {
                 if !notes.is_empty() {
                     st.command(true, "chat", "send", &json!({"text":notes}), vec![])?;
@@ -1430,6 +1436,7 @@ async fn try_deliver(
                         if !notes.is_empty() {
                             st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
                         }
+                        link(st, &posted["id"])?;
                         return Ok(posted["id"].clone());
                     }
                     Ok(None) => (),
@@ -1447,6 +1454,9 @@ async fn try_deliver(
             };
             if cmd != "send" && !notes.is_empty() {
                 st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
+            }
+            if cmd != "react" {
+                link(st, &posted["id"])?;
             }
             Ok(posted["id"].clone())
         })

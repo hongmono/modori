@@ -9,6 +9,8 @@
 //! - When the work is done, its card shows how it is now.
 use super::*;
 
+/// Before the label of a button that was pressed.
+pub const ANSWERED: &str = "The user answered: ";
 const KEY: &str = "modori-hub-task-";
 /// What words cannot show as well. Everything else is said in the words above.
 const KINDS: [&str; 4] = ["calendar", "table", "bar_chart", "line_chart"];
@@ -63,7 +65,7 @@ pub async fn takes(h: &Hub, event: &V) -> bool {
     if !engine::acknowledged(event) || !foreman::on(&h.c) {
         return false;
     }
-    let said = json!({"id":id,"text":format!("The user answered: {}", s(&event["label"]))});
+    let said = json!({"id":id,"text":format!("{ANSWERED}{}", s(&event["label"]))});
     if h.run(move |st| st.task_send(&said, &[])).await.is_err() {
         eprintln!("cannot pass on an answer");
     }
@@ -91,7 +93,7 @@ impl Store {
             return Ok(());
         };
         m["closed"] = json!(true);
-        m["answer"] = json!(words.chars().take(80).collect::<String>());
+        m["answer"] = json!(threads::answer(words));
         self.save_message(&room, &m)
     }
     /// Posts what the foreman reported with `words` above it. Nothing when an
