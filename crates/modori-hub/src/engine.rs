@@ -987,7 +987,7 @@ pub async fn prompt(h: &Hub, program: &str, live: bool, before: &str, event: &V)
         return assistant::prompt(h, before, event).await;
     }
     if room == foreman::ROOM {
-        return Ok(foreman::prompt(before, event));
+        return foreman::prompt(h, before, event).await;
     }
     if h.c.bot(room).is_some_and(|b| b.home.is_some()) {
         return works::prompt(h, before, room, event).await;
@@ -1326,10 +1326,6 @@ async fn try_deliver(
         };
         (event.clone(), plain.clone())
     });
-    if !items(&event["handed"]).is_empty() && matches!(s(&action["action"]), "" | "none") {
-        plain = foreman::with_handed(event, if silent { "" } else { &plain });
-        silent = false;
-    }
     let (cmd, body, files) = match s(&action["action"]) {
         "ask" => (
             "ask",
@@ -1421,6 +1417,9 @@ async fn try_deliver(
                 if !notes.is_empty() {
                     st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
                 }
+                if !items(&about["handed"]).is_empty() {
+                    st.show_handed(&about)?;
+                }
                 return Ok(V::Null);
             }
             if cmd == "send" && !notes.is_empty() {
@@ -1453,6 +1452,9 @@ async fn try_deliver(
                 st.command(true, &room, "send", &json!({"text":notes}), vec![])?;
             }
             if cmd != "react" {
+                if acknowledged(&about) {
+                    st.answers(s(&posted["id"]), &about)?;
+                }
                 link(st, &posted["id"])?;
             }
             Ok(posted["id"].clone())

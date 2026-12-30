@@ -64,7 +64,7 @@ void main() {
   testWidgets('a message about work opens its thread, and back leads to the conversation', (t) async {
     final hub = WorkHub();
     final app = await pumpApp(t, phone, hub: hub);
-    expect(find.descendant(of: link, matching: find.text('후보 비교하는 중')), findsOneWidget);
+    expect(find.descendant(of: link, matching: find.text('Claude Code에 맡겼어요 · 후보 비교하는 중')), findsOneWidget);
     // Too old to be opened: its name is all there is.
     expect(find.text('오래된 일'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('work-link-work-old')));

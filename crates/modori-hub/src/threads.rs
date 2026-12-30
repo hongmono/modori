@@ -7,8 +7,8 @@
 //! - Its questions stand only there, with their buttons, also those of the foreman
 //!   about it (`cards.rs`). The chat hears that work was handed over and once how it
 //!   ended. What is said in the thread after that stays there.
-//! - The message that says it was handed over names it in `works`, so that the app
-//!   can open it from there.
+//! - The answer to the words that asked for it names it in `works`, so that the app
+//!   can open it from there. Nothing else says that it was handed over.
 //! - The owner puts a thread away. One that ended is put away by itself after a week.
 use super::*;
 use chat::parse;
@@ -19,6 +19,8 @@ const MOST: usize = 60;
 const STEPS: usize = 40;
 /// It stays in the list of work this long after its end.
 const LISTED: i64 = 7;
+/// With more messages than this below it, an answer is out of sight.
+const NEAR: i64 = 2;
 const QUESTION: &str = "modori-hub-work-";
 
 fn ago(days: i64) -> String {
@@ -241,9 +243,43 @@ impl Store {
         if list.is_empty() {
             return Ok(());
         }
+        list.splice(0..0, items(&m["works"]).iter().cloned());
         m["works"] = json!(list);
         self.save_message(s(&row["room"]), &m)?;
         self.change(s(&row["room"]), "chat.updated")
+    }
+    /// Notes which message of the user this one answers.
+    pub(super) fn answers(&self, message: &str, event: &V) -> Result<()> {
+        if let Some(asked) = event["id"].as_str().or(event["messageId"].as_str()) {
+            self.execute(
+                "UPDATE messages SET data=json_set(data,'$.answers',?1) WHERE id=?2",
+                [asked, message],
+            )?;
+        }
+        Ok(())
+    }
+    /// Work was handed over and there is nothing else to say. The answer to the words
+    /// that asked for it gets the line that opens it, as long as the user still has
+    /// that answer before them.
+    pub(super) fn show_handed(&mut self, event: &V) -> Result<()> {
+        let room = s(&event["channelId"]);
+        let answer = self
+            .query_row(
+                "SELECT m.id FROM messages m WHERE m.room=?1 AND json_extract(m.data,'$.answers')=?2 AND json_extract(m.data,'$.question') IS NULL
+                 AND (SELECT count(*) FROM messages l WHERE l.room=?1 AND l.seq>m.seq)<=?3 ORDER BY m.seq LIMIT 1",
+                params![room, s(&event["askedIn"]), NEAR],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?;
+        let message = match answer {
+            Some(id) => id,
+            None => {
+                let words = json!({"text":foreman::handed_words(event)});
+                s(&self.command(true, room, "send", &words, vec![])?["id"]).to_owned()
+            }
+        };
+        let works = self.event_works(event)?;
+        self.link_works(&message, &works)
     }
     /// Until 0.4.5 every message about a piece of work named it, and the chat told
     /// everything that was said in a thread.

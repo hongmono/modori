@@ -37,6 +37,9 @@ class WorkLink extends ConsumerWidget {
     final work = chat.workThread(id);
     final state = work?.state ?? ThreadState.done;
     final (label, color) = _look(context, state);
+    final now = state == ThreadState.working ? work?.status ?? label : label;
+    // This line is all that says who does it. omo is the assistant itself.
+    final given = state == ThreadState.working && work?.ai != null && work?.ai != 'omo';
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: ConstrainedBox(
@@ -66,7 +69,7 @@ class WorkLink extends ConsumerWidget {
                         style: t.bodyMedium!.copyWith(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        state == ThreadState.working ? work?.status ?? label : label,
+                        given ? '${work!.ai}에 맡겼어요 · $now' : now,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.bodySmall!.copyWith(color: p.textMuted),

@@ -117,6 +117,10 @@ pub fn fake(program: &str) -> &'static Agent {
     }))
 }
 impl Agent {
+    /// Whether its adapter writes what happens to the conversation into the answer.
+    fn notes(&self) -> bool {
+        matches!(self.program, "pi" | "omo")
+    }
     /// The adapter's own command, or `npx` to fetch it. Nothing when neither
     /// is there.
     fn launcher(&self, path: &std::ffi::OsStr) -> Option<(PathBuf, Vec<&'static str>)> {
@@ -334,6 +338,8 @@ pub enum Step {
     /// What the assistant read with a tool of the CLI's own.
     Found(String),
     Reply(Result<Answer>),
+    /// The CLI has cut what was said before out of the conversation.
+    Shortened,
     /// The CLI does not have the conversation any more. Nothing has run.
     Lost,
 }
@@ -759,6 +765,11 @@ impl Client {
             turn.last = std::mem::take(&mut turn.text);
         }
         match kind {
+            "agent_message_chunk" if self.agent.notes() && about_itself(u) => {
+                if s(&u["content"]["text"]) == SHORTENED {
+                    steps.push(Step::Shortened);
+                }
+            }
             "agent_message_chunk" if u["content"]["type"] == "text" => {
                 turn.message = u["messageId"].clone();
                 turn.text += s(&u["content"]["text"]);
@@ -927,6 +938,20 @@ fn input(tool: &V) -> V {
 /// A tool that a rule of the CLI or a policy stopped, as the CLIs word it:
 /// Claude Code "Permission to use Bash … has been denied", Antigravity
 /// "Matches user-configured deny rule". A file the system refuses is not one.
+const SHORTENED: &str =
+    "Automatic compaction finished; context was summarized to continue the session.";
+/// As pi-acp 0.0.36 writes about the conversation itself, among the words of the AI.
+fn about_itself(u: &V) -> bool {
+    let text = s(&u["content"]["text"]);
+    u["_meta"]["piAcp"]["notify"].is_object()
+        || text.starts_with("Retrying (attempt ")
+        || matches!(
+            text,
+            "Context nearing limit, running automatic compaction..."
+                | SHORTENED
+                | "Retry finished, resuming."
+        )
+}
 fn refused(u: &V) -> bool {
     let text = items(&u["content"])
         .iter()
@@ -1496,6 +1521,32 @@ mod tests {
         }
         let steps = c.read(&answer(&prompt["id"], json!({"stopReason":"end_turn"})));
         assert_eq!(reply(steps).unwrap().text, "안녕하세요");
+    }
+    /// As pi-acp 0.0.36 wrote it for omo, after an answer and before the end of the turn.
+    #[test]
+    fn a_shortened_conversation_is_not_part_of_the_answer() {
+        for (program, kept) in [("omo", true), ("claude", false)] {
+            let mut c = client(program, Choice::default());
+            opened(&mut c, None, json!({}), json!({"sessionId":"s-1"}));
+            let prompt = c.say("해 줘".into()).remove(0);
+            let report = "{\"action\":\"report\",\"text\":\"다 했어요\"}";
+            let start = "Context nearing limit, running automatic compaction...";
+            for (text, meta) in [
+                (report, V::Null),
+                (start, V::Null),
+                (SHORTENED, V::Null),
+                (
+                    "Compaction could not complete a provider summary",
+                    json!({"piAcp":{"notify":{"level":"warning"}}}),
+                ),
+            ] {
+                let steps = c.read(&update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text},"_meta":meta})));
+                let told = steps.iter().any(|step| matches!(step, Step::Shortened));
+                assert_eq!(told, kept && text == SHORTENED);
+            }
+            let steps = c.read(&answer(&prompt["id"], json!({"stopReason":"end_turn"})));
+            assert_eq!(reply(steps).unwrap().text == report, kept, "{program}");
+        }
     }
     #[test]
     fn a_conversation_continues_or_is_reported_lost() {

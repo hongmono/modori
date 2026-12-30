@@ -213,10 +213,10 @@ async fn a_task_stays_open_until_the_work_behind_it_has_ended() {
     assert_eq!(started["state"], "started");
     assert_eq!(started["handed"][0]["title"], "조사");
     let said = until("the hand-over", || {
-        Some(newest(&h)).filter(|m| s(&m["text"]).contains("맡겼어요"))
+        Some(newest(&h)).filter(|m| !items(&m["works"]).is_empty())
     })
     .await;
-    assert!(s(&said["text"]).contains("조사"), "{said}");
+    assert_eq!(said["works"][0]["title"], "조사", "{said}");
     // It is said once.
     foreman::report(&h, &json!({"task":id}), "done", "하나 더".into()).await;
     assert!(heard(&h, 2).await[1]["handed"].is_null());
@@ -350,7 +350,9 @@ async fn what_a_used_up_subscription_left_is_done_later() {
     heard(&h, 1).await;
     until("the second try", || {
         let asked = prompts(&tmp);
-        let hello = asked.iter().filter(|p| p.contains("\"text\":\"안녕\""));
+        // The foreman reads the greeting too, as something that was said.
+        let hello = |p: &&String| p.contains("\"text\":\"안녕\"") && !p.contains("\"heard\"");
+        let hello = asked.iter().filter(hello);
         (hello.count() == 2).then_some(())
     })
     .await;
@@ -612,13 +614,97 @@ async fn a_call_talks_with_the_same_chat_as_long_as_it_is_on() {
     assert!(say("끊긴 뒤")["asked"].is_null());
 }
 
-#[test]
-fn a_hand_over_is_said_also_when_the_chat_leaves_it_out() {
-    let event = json!({"handed":[{"id":"w1","title":"자료 조사","ai":"Claude Code"}]});
-    let line = "'자료 조사' 작업은 Claude Code에 맡겼어요. 끝나면 알려 드릴게요.";
-    let with = |words: &str| foreman::with_handed(&event, words);
-    assert_eq!(with(""), line);
-    assert_eq!(with("찾고 있어요."), format!("찾고 있어요.\n\n{line}"));
-    let own = "자료 조사는 Claude Code에 맡겼어요.";
-    assert_eq!(with(own), own);
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_over_stands_under_the_answer_and_is_not_said_again() {
+    let (tmp, h) = setup();
+    let post = |id: &str, author: &str, text: &str| {
+        let mut m = json!({"id":id,"author":author,"text":text});
+        if id == "a1" {
+            m["answers"] = json!("m1");
+        }
+        on(&h, |st| st.execute_insert(id, "chat", &m).map(drop));
+    };
+    let hand = |title: &str, ai: Option<&str>, asked: &str| {
+        let id = on(&h, |st| {
+            let args = json!({"title":title,"task":"SLOW-ONE"});
+            Ok(s(&st.hand_over(&args, None)?["id"]).to_owned())
+        });
+        let mut work = json!({"id":id,"title":title});
+        if let Some(ai) = ai {
+            work["ai"] = json!(ai);
+        }
+        let event = json!({"kind":"work","channelId":"chat","text":"","askedIn":asked,"state":"started","handed":[work],"timestamp":now(),"wake":true});
+        on(&h, |st| st.emit("engine", event));
+        id
+    };
+    let opens = |id: String| {
+        let h = &h;
+        async move {
+            until("the line", || {
+                let page = on(h, |st| st.page("chat", 1_000_000));
+                let opens = |m: &&V| items(&m["works"]).iter().any(|w| w["id"] == json!(id));
+                items(&page["messages"]).iter().find(opens).cloned()
+            })
+            .await
+        }
+    };
+    let before = prompts(&tmp).len();
+    // What the hub says about itself is no answer.
+    post("n1", "engine", "준비하고 있어요");
+    post("a1", "engine", "찾아볼게요");
+    for title in ["하나", "둘"] {
+        let m = opens(hand(title, Some("Claude Code"), "m1")).await;
+        assert_eq!((&m["id"], &m["text"]), (&json!("a1"), &json!("찾아볼게요")));
+    }
+    assert_eq!(items(&newest(&h)["works"]).len(), 2);
+    // Out of sight, or without an answer to stand under, it is said.
+    for n in 0..3 {
+        post(&format!("x{n}"), "owner", "딴 얘기");
+    }
+    let m = opens(hand("셋", Some("Claude Code"), "m1")).await;
+    assert_eq!(
+        m["text"],
+        "'셋' 작업은 Claude Code에 맡겼어요. 끝나면 알려 드릴게요."
+    );
+    let m = opens(hand("넷", None, "x2")).await;
+    assert_eq!(m["id"], json!(newest(&h)["id"]));
+    // A real answer notes what it answers.
+    write(&h, "안녕");
+    let asked = newest(&h)["id"].clone();
+    until("the answer", || {
+        let page = on(&h, |st| st.page("chat", 1_000_000));
+        let answers = |m: &V| m["answers"] == asked;
+        items(&page["messages"]).iter().any(answers).then_some(())
+    })
+    .await;
+    // No AI of the chat was asked for any of it.
+    let chat = |p: &&String| p.contains("\"handed\"");
+    assert_eq!(prompts(&tmp)[before..].iter().filter(chat).count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_foreman_reads_once_what_the_chat_has_said() {
+    let (tmp, h) = setup();
+    let m = json!({"id":"a1","author":"engine","text":"17:42에 다시 볼게요"});
+    on(&h, |st| st.execute_insert("a1", "chat", &m).map(drop));
+    let asked = |word: &'static str| {
+        let tmp = &tmp;
+        async move {
+            until(word, || {
+                prompts(tmp)
+                    .into_iter()
+                    .find(|p| p.contains("\"kind\":\"task\"") && p.contains(word))
+            })
+            .await
+        }
+    };
+    start(&h, "첫 번째 표");
+    let first = asked("첫 번째 표").await;
+    assert!(first.contains("17:42에 다시") && first.contains("\"heard\""));
+    start(&h, "두 번째 표");
+    assert!(!asked("두 번째 표").await.contains("17:42에 다시"));
+    // After its conversation was shortened it reads it again.
+    on(&h, |st| st.hear_again());
+    start(&h, "세 번째 표");
+    assert!(asked("세 번째 표").await.contains("17:42에 다시"));
 }

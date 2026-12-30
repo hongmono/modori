@@ -507,6 +507,13 @@ impl Room {
         {
             return self.ledger.finish(seq);
         }
+        if self.work.is_none() && !self.foreman() && foreman::only_handed(&event) {
+            if self.h.run(move |st| st.show_handed(&event)).await.is_err() {
+                eprintln!("cannot show what was handed over");
+            }
+            self.h.notify();
+            return self.ledger.finish(seq);
+        }
         if self.work.is_none() {
             // A limit may have gone, so what the owner writes is tried once.
             let once = engine::acknowledged(&event) && !flag(&event["tried"]);
@@ -902,6 +909,11 @@ impl Room {
                     match trouble {
                         Some(trouble) => return self.set_aside(trouble).await,
                         None => self.reply(answer).await,
+                    }
+                }
+                Step::Shortened => {
+                    if self.foreman() && self.h.run(|st| st.hear_again()).await.is_err() {
+                        eprintln!("cannot tell the foreman the chat again");
                     }
                 }
                 Step::Lost => {

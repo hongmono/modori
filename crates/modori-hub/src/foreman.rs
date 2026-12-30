@@ -18,6 +18,11 @@ use knowledge::{short, wrong};
 pub const ROOM: &str = "foreman";
 const PREFIX: &str = "task-";
 const PROGRAM: &str = "omo";
+/// How much of the chat comes with an event.
+const HEARD: i64 = 12;
+/// How much of it when the foreman knows nothing of the chat any more.
+const HEARD_ANEW: i64 = 30;
+const HEARD_CHARS: usize = 400;
 
 const RULES: &str = r#"You are the working half of a personal assistant. The other half talks with the user in a messaging app. To the user the two of you are one person, so you never speak of the other half, of a foreman or of handing over. You run on the user's own computer with all of its tools, and the user does not see this conversation.
 
@@ -38,8 +43,9 @@ What you are doing now
 
 Your reply is the report, in the user's language. It is passed on to the user in the chat.
 - Say what is true now, in as few sentences as it takes. Numbers, dates, names and links stay exactly as you found them. Say what you could not check.
-- After you handed something over, say in one sentence what has been started.
-- Of work that has ended say only the outcome, in one to three sentences, with what the user has to know. The rest is in its thread. The chat hears it once: while other work of the same task still goes on return none, and at the end say the outcome of all of it. A question about it is shown in its thread, so it has to be complete by itself, with the whole draft that it is about.
+- `heard` is what was said in the chat since the last event you got, by the user and by you: your reports reach the user in those words. Tell only what is new to them. What stands in `heard` or in an earlier report of yours is not said again, also not in other words, and neither is what you will do or tell later. When nothing is new, return none. The outcome of what they asked for is always new until you have told it, and what they ask again is answered again.
+- After you handed something over, return none: the app shows by itself what it is and who does it. Only when the user has to know something more at once, such as a cost or that it will be other than they asked, say that and nothing else.
+- Of work that has ended say only the outcome, in one to three sentences, with what the user has to know. The rest is in its thread. The user hears it once: while other work of the same task still goes on return none, and at the end say the outcome of all of it. A question about it is shown in its thread, so it has to be complete by itself, with the whole draft that it is about.
 - Plain words are the rule. Write the way one person tells another, a few short sentences, without headings, labels or lists of facts.
 - When the user has to choose, return only {"action":"ask","question":"...","options":["..."]}. Look up first what they need to decide. The options are what you can go on with at once, such as "등록", "다른 시간", "무시", two or three of them, and the question says what one of them means when its name does not. Ask only when it is really theirs to decide, not to confirm what they said.
 - A card is the exception, at most one and only when a picture shows what words cannot. Add it to the object: {"action":"report","text":"...","card":[...]}, or "card" to a question. A report on what was done, found or is still open never has one. It holds one of these:
@@ -107,14 +113,60 @@ pub async fn role(h: &Hub) -> Result<assistant::Role> {
     );
     assistant::equipped(h, ROOM, prompt, &set_up, &tools)
 }
-pub fn prompt(before: &str, event: &V) -> String {
-    format!(
+pub async fn prompt(h: &Hub, before: &str, event: &V) -> Result<String> {
+    let mut event = event.clone();
+    if !matches!(s(&event["kind"]), "note" | "brief") {
+        let room = event["from"].as_str().unwrap_or(room::MAIN).to_owned();
+        let heard = h.run(move |st| st.heard_since(&room)).await?;
+        if !heard.is_empty() {
+            event["heard"] = json!(heard);
+        }
+    }
+    Ok(format!(
         "{before}Now: {}\nEvent: {event}",
         chrono::Local::now().format("%Y-%m-%dT%H:%M (%a, UTC%:z)")
-    )
+    ))
 }
 
 impl Store {
+    /// What was said in the chat since the foreman last read it. Without this it
+    /// tells the user again what the chat has already told them.
+    fn heard_since(&self, room: &str) -> Result<Vec<V>> {
+        let key = format!("foreman-heard/{room}");
+        let last = self.state(&key)?.as_i64();
+        let most = if last.is_some() { HEARD } else { HEARD_ANEW };
+        let mut rows = self.rows(
+            "SELECT seq,json_extract(data,'$.author') author,json_extract(data,'$.text') text,json_extract(data,'$.timestamp') time
+             FROM messages WHERE room=? AND seq>? ORDER BY seq DESC LIMIT ?",
+            params![room, last.unwrap_or_default(), most],
+        )?;
+        if let Some(newest) = rows.first() {
+            self.set_state(&key, newest["seq"].clone())?;
+        }
+        rows.reverse();
+        Ok(rows
+            .iter()
+            .filter(|r| !s(&r["text"]).trim().is_empty())
+            .map(|r| {
+                let who = if r["author"] == "owner" {
+                    "user"
+                } else {
+                    "you"
+                };
+                let text: String = s(&r["text"]).chars().take(HEARD_CHARS).collect();
+                json!({"by":who,"at":r["time"],"text":text})
+            })
+            .collect())
+    }
+    /// The conversation of the foreman was shortened. omo often loses all of what
+    /// was before then, so the next event brings the chat again.
+    pub(super) fn hear_again(&self) -> Result<()> {
+        self.execute(
+            "DELETE FROM file_state WHERE key LIKE 'foreman-heard/%'",
+            [],
+        )?;
+        Ok(())
+    }
     /// The capsule of what the foreman does itself, in the channel that asked.
     pub(super) fn foreman_shows(&self, room: &str, text: Option<&str>) -> Result<()> {
         self.execute(
@@ -275,7 +327,11 @@ impl Store {
         // Said in the thread, it is not something new for the chat.
         let thread = b["thread"].as_str();
         if thread.is_none() {
-            self.execute("UPDATE tasks SET told=0 WHERE id=?", [id])?;
+            // What is handed over for it now belongs under the answer to these words.
+            self.execute(
+                "UPDATE tasks SET told=0,message=coalesce(?1,message) WHERE id=?2",
+                params![messages.last(), id],
+            )?;
         }
         self.close_task(id, "working", s(&row["result"]))?;
         self.instruct(id, title, text, s(&row["room"]), messages, thread)?;
@@ -308,7 +364,12 @@ impl Store {
             .map(|r| {
                 let program = s(&r["program"]);
                 let ai = engine::named(&self.c, program).ok().flatten();
-                json!({"id":r["id"],"title":r["title"],"ai":ai.map_or(program.to_owned(), |a| a.name().to_owned())})
+                let mut work = json!({"id":r["id"],"title":r["title"],"ai":ai.map_or(program.to_owned(), |a| a.name().to_owned())});
+                // To the user this is the assistant itself, which only does it in parallel.
+                if program == PROGRAM {
+                    remove(&mut work, "ai");
+                }
+                work
             })
             .collect())
     }
@@ -538,21 +599,24 @@ struct Aside {
     asks: Option<(String, V)>,
 }
 
-/// `words` with every hand-over of the event in them. The chat may find that it
-/// has said enough, and then the user would think that nothing goes on.
-pub fn with_handed(event: &V, words: &str) -> String {
-    let mut out = words.trim().to_owned();
-    for work in items(&event["handed"]) {
-        let ai = s(&work["ai"]);
-        if !words.contains(ai) {
-            let line = format!(
-                "'{}' 작업은 {ai}에 맡겼어요. 끝나면 알려 드릴게요.",
-                s(&work["title"])
-            );
-            out = format!("{out}\n\n{line}").trim().to_owned();
-        }
-    }
-    out
+/// Whether the event says only that work was handed over. That needs no words of
+/// an AI: the hub shows it, see `Store::show_handed`.
+pub fn only_handed(event: &V) -> bool {
+    event["kind"] == "work" && !items(&event["handed"]).is_empty() && s(&event["text"]).is_empty()
+}
+/// Said where no earlier message can carry the line that opens the work.
+pub fn handed_words(event: &V) -> String {
+    let lines: Vec<String> = items(&event["handed"])
+        .iter()
+        .map(|work| {
+            let title = s(&work["title"]);
+            match work["ai"].as_str() {
+                Some(ai) => format!("'{title}' 작업은 {ai}에 맡겼어요. 끝나면 알려 드릴게요."),
+                None => format!("'{title}' 작업을 시작했어요. 끝나면 알려 드릴게요."),
+            }
+        })
+        .collect();
+    lines.join("\n")
 }
 
 pub async fn report(h: &Hub, event: &V, state: &'static str, text: String) {
