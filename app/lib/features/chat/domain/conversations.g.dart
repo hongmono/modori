@@ -19,7 +19,27 @@ _Room _$RoomFromJson(Map<String, dynamic> json) => _Room(
   lastReply: (json['lastReply'] as num?)?.toInt() ?? 0,
   readSeq: (json['readSeq'] as num?)?.toInt(),
   unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+  thread: json['thread'] as String?,
+  state: $enumDecodeNullable(
+    _$ThreadStateEnumMap,
+    json['state'],
+    unknownValue: ThreadState.done,
+  ),
+  ai: json['ai'] as String?,
+  startedAt: json['startedAt'] == null
+      ? null
+      : DateTime.parse(json['startedAt'] as String),
+  updatedAt: json['updatedAt'] == null
+      ? null
+      : DateTime.parse(json['updatedAt'] as String),
 );
+
+const _$ThreadStateEnumMap = {
+  ThreadState.working: 'working',
+  ThreadState.needsInput: 'needs_input',
+  ThreadState.done: 'done',
+  ThreadState.stopped: 'stopped',
+};
 
 _Channel _$ChannelFromJson(Map<String, dynamic> json) => _Channel(
   json['id'] as String,
@@ -36,6 +56,11 @@ _RoomDirectory _$RoomDirectoryFromJson(Map<String, dynamic> json) =>
           .map((e) => Channel.fromJson(e as Map<String, dynamic>))
           .toList(),
       looks: _readLooks(json['looks']),
+      threads:
+          (json['threads'] as List<dynamic>?)
+              ?.map((e) => Room.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
     );
 
 _ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(
@@ -78,6 +103,15 @@ _ChatMessage _$ChatMessageFromJson(Map<String, dynamic> json) => _ChatMessage(
   spoken: json['call'] == null
       ? null
       : CallMark.fromJson(json['call'] as Map<String, dynamic>),
+  order: json['order'] as bool? ?? false,
+  steps:
+      (json['steps'] as List<dynamic>?)?.map((e) => e as String).toList() ??
+      const [],
+  works:
+      (json['works'] as List<dynamic>?)
+          ?.map((e) => e as Map<String, dynamic>)
+          .toList() ??
+      const [],
 );
 
 _CallMark _$CallMarkFromJson(Map<String, dynamic> json) => _CallMark(

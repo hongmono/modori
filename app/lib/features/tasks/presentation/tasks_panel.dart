@@ -515,7 +515,11 @@ class _Details extends StatelessWidget {
                   icon: const Icon(Symbols.open_in_new, size: 16),
                   label: Text(where == null ? '열기' : '$where에서 열기', maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
-              TextButton(key: const ValueKey('tasks-more'), onPressed: onOpen, child: const Text('자세히')),
+              TextButton(
+                key: const ValueKey('tasks-more'),
+                onPressed: onOpen,
+                child: Text(readApp(context).chat.workThread(item.id) == null ? '자세히' : '대화 열기'),
+              ),
             ],
           ),
         ],

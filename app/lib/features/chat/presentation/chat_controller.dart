@@ -185,9 +185,28 @@ class ChatController extends Notifier<ChatState> {
 
   bool get showingForum => room?.forum == null && activeChannel?.isForum == true;
   Iterable<Room> threads(String forum) => rooms.where((r) => r.forum == forum);
-  void backToParent() => openRoom(room?.forum ?? 'chat');
+  void backToParent() => openRoom(room?.forum ?? 'chat', conversation: true);
 
-  Room? get room => rooms.where((r) => r.id == roomId).firstOrNull;
+  Room? get room => _find(roomId);
+  Room? _find(String id) =>
+      rooms.where((r) => r.id == id).firstOrNull ?? workThread(id);
+
+  /// The thread of a piece of work. Null for channels, and once it is too old to be listed.
+  Room? workThread(String id) =>
+      directory.threads.where((r) => r.id == id).firstOrNull;
+  void openWork(String id) => openRoom(id, conversation: true);
+
+  /// Stops the work whose thread is open.
+  Future<String?> stopWork() async {
+    try {
+      await conversations!.action(roomId, 'stop', const {});
+      await syncChat();
+      return null;
+    } catch (_) {
+      return '멈추지 못했어요. 연결을 확인해 주세요.';
+    }
+  }
+
   bool get alerts => roomId == 'alerts';
   bool get readOnly => room?.readOnly == true || app.assistant.value.extensionFor(roomId)?['speaker'] != null;
 
@@ -400,7 +419,7 @@ class ChatController extends Notifier<ChatState> {
       }
       chatError = null;
       if (showingForum || app.assistant.value.screenTitle(id) != null) return;
-      final current = rooms.where((r) => r.id == id).firstOrNull;
+      final current = _find(id);
       if (force || _loadedVersion == null || (current?.version ?? 'empty') != _loadedVersion) {
         final page = api is RecentRooms
             ? await (api as RecentRooms).latestMessages(id, current?.version ?? 'empty')

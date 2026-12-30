@@ -43,6 +43,7 @@ import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
 import 'package:modori/features/chat/presentation/voice_input.dart';
+import 'package:modori/features/chat/presentation/work_thread.dart';
 import 'package:modori/features/chat/presentation/voice_wave.dart';
 import 'package:modori/features/navigation/presentation/reveal_drawer.dart';
 import 'package:modori/features/settings/presentation/settings_controller.dart';
@@ -220,8 +221,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     _thinking = reply != null && !reply.worded && _flight?.mine != true;
     // The reply itself is seen while it is written.
     final said = s.chat.room?.status;
-    final status = reply != null && said == _writingStatus ? null : said;
     final newest = s.chat.messages.firstOrNull;
+    // The steps of handed-over work end with the same words.
+    final seen = (reply != null && said == _writingStatus) || (newest != null && newest.steps.lastOrNull == said);
+    final status = seen ? null : said;
     final edited = newest != null && newest.id == _edge?.id && newest.text != _edge?.text;
     _edge = newest;
     if (last != null && !s.chat.alerts && (fresh.isNotEmpty || edited || status != prior)) {
@@ -513,7 +516,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     final home = _home;
     final face = _face = FaceScope.maybeOf(context);
     if (visible) _arrivals(s);
-    final thread = s.chat.room?.forum != null;
+    final work = s.chat.room?.state == null ? null : s.chat.room;
+    final thread = s.chat.room?.forum != null || work != null;
     final onMenu = widget.onBoard ?? (thread ? s.chat.backToParent : widget.onMenu);
     // A Mac window can have a narrow conversation next to a persistent sidebar.
     // Size both the list and composer from the space left in this pane.
@@ -600,6 +604,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             child: const EdgeShade.top(key: ValueKey('chat-top-fade')),
           ),
         ),
+        if (work != null && (isMac || !cramped))
+          Positioned(
+            top: isMac ? 7 : status + (layout.lowHeight ? 6 : 10),
+            left: isMac ? 54 : 66,
+            right: 12,
+            height: isMac ? 34 : 44,
+            child: WorkHeader(work),
+          ),
         if (isMac && thread)
           Positioned(
             top: 0,
@@ -610,21 +622,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  FloatCircle(size: 34, tooltip: '목록으로', onTap: onMenu, child: const Icon(Symbols.arrow_back, size: 18)),
+                  FloatCircle(
+                    size: 34,
+                    tooltip: work != null ? '대화로' : '목록으로',
+                    onTap: onMenu,
+                    child: const Icon(Symbols.arrow_back, size: 18),
+                  ),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: _Capsule(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                      child: Text(
-                        s.chat.roomId == 'chat'
-                            ? context.assistant.name
-                            : s.chat.room?.title ?? s.boards.currentSpace?.title ?? context.assistant.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
+                  if (work == null)
+                    Flexible(
+                      child: _Capsule(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                        child: Text(
+                          s.chat.roomId == 'chat'
+                              ? context.assistant.name
+                              : s.chat.room?.title ?? s.boards.currentSpace?.title ?? context.assistant.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -657,7 +675,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
             width: 20,
             child: TasksEdgeSwipe(onOpen: tasks.onTap),
           ),
-        if (!isMac && !cramped)
+        if (!isMac && !cramped && work == null)
           Positioned(
             top: status + (layout.lowHeight ? 6 : 10),
             right: 12,
@@ -678,7 +696,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                 ? FloatCircle(
                     size: 44,
                     onTap: onMenu,
-                    tooltip: widget.onBoard != null ? '화면으로' : '글 목록으로',
+                    tooltip: widget.onBoard != null
+                        ? '화면으로'
+                        : work != null
+                        ? '대화로'
+                        : '글 목록으로',
                     child: const Icon(Symbols.arrow_back),
                   )
                 : MenuCircle(onTap: onMenu),
@@ -958,6 +980,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                           : ProgressCapsule(
                               _status,
                               thinking: _thinking,
+                              onTap: switch (s.chat.room?.thread) {
+                                final id? when s.chat.workThread(id) != null => () => s.chat.openWork(id),
+                                _ => null,
+                              },
                               anchor: _pill,
                               character: s.chat.roomId == 'chat' && !compact,
                             ),
@@ -1948,6 +1974,8 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
               ? null
               : _voice.phase == VoicePhase.listening
               ? '듣고 있어요…'
+              : readApp(context).chat.room?.state != null
+              ? '이 작업에 말하기'
               : '${context.assistant.name}에게 메시지 보내기',
           hintMaxLines: 1,
           hintStyle: isMac

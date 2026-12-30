@@ -215,7 +215,7 @@ fn tools() -> V {
             "Hands a piece of work to another AI on the user's computer. It goes on in the background with all tools of that computer and reports when it ends.",
             json!({
                 "title":text("A few words in the user's language, for the list of work"),
-                "task":text("Everything the other AI needs. It does not see this conversation"),
+                "task":text("Everything the other AI needs. It does not see this conversation. In the user's language and in plain sentences, first what is wanted: the user reads it at the top of the thread"),
                 "ai":text("Only when the user names one: claude, codex, agy, omo or pi"),
                 "model":text("Only when the user names one"),
                 "effort":text("Only when the user names one, such as high"),

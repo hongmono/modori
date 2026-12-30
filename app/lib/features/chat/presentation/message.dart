@@ -23,6 +23,7 @@ import 'package:modori/features/chat/presentation/message_menu.dart';
 import 'package:modori/features/chat/presentation/native_blocks.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
+import 'package:modori/features/chat/presentation/work_thread.dart';
 import 'package:modori/features/screens/catalog.dart';
 
 class MessageTile extends StatefulWidget {
@@ -98,7 +99,15 @@ class _MessageTileState extends State<MessageTile> {
   Future<void> menu([Offset? at]) async {
     final s = readApp(context);
     if (!isMac) Haptics.play(Touch.hold, Impact.heavy);
-    final action = await showMessageMenu(context, m, _hero, reply: s.chat.writable, MessageTile(m, aboveComposer: true, preview: true), at: at);
+    final action = await showMessageMenu(
+      context,
+      m,
+      _hero,
+      reply: s.chat.writable,
+      thread: s.chat.workThread(m.room) != null,
+      MessageTile(m, aboveComposer: true, preview: true),
+      at: at,
+    );
     if (!mounted || action == null) return;
     switch (action) {
       case 'reply':
@@ -212,6 +221,10 @@ class _MessageTileState extends State<MessageTile> {
     final style = bubbleStyle(context);
     if (s.chat.readOnly) return _TranscriptBubble(m, style);
     final feed = m.room == 'alerts';
+    if (m.order) return WorkOrder(m.text);
+    if (m.steps.isNotEmpty) {
+      return WorkSteps(m, current: s.chat.room?.state == ThreadState.working && m == s.chat.messages.firstOrNull);
+    }
     final lastReply = s.chat.room?.lastReply ?? 0;
     Widget withBadge(Widget child) => DeliveryBadge(
       inline: !m.mine,
@@ -306,6 +319,7 @@ class _MessageTileState extends State<MessageTile> {
             style: style.copyWith(color: p.text),
           ),
       if (!native && (m.question != null || m.login != null)) Padding(padding: const EdgeInsets.only(top: 12), child: answerCard()),
+      for (final work in m.works) WorkLink(work['id'], title: work['title']),
       if (m.reactions.isNotEmpty) Text(m.reactions.join('  ')),
       if (m.edited) Text('수정됨', style: t.bodySmall),
       if (m.spoken case final mark?) CallNote(mark),

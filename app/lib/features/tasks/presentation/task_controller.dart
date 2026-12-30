@@ -266,6 +266,7 @@ class TaskController extends Notifier<WorkState> {
 
   /// From the panel or the sheet. The way back leads to the conversation again.
   void openHandoff(BoardItem item) {
+    if (app.chat.workThread(item.id) != null) return app.chat.openWork(item.id);
     openItem(item);
     if (app.tab == AppTab.tasks) state = state.copyWith(fromChat: true);
   }

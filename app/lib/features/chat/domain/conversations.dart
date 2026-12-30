@@ -22,6 +22,9 @@ Object _readChannels(Map json, String key) {
   ];
 }
 
+@JsonEnum(fieldRename: FieldRename.snake)
+enum ThreadState { working, needsInput, done, stopped }
+
 @Freezed(toJson: false)
 abstract class Room with _$Room {
   const Room._();
@@ -40,6 +43,15 @@ abstract class Room with _$Room {
     @Default(0) int lastReply,
     required int? readSeq,
     @Default(0) int unreadCount,
+
+    /// The one piece of work that [status] is about.
+    String? thread,
+
+    /// Set on the thread of handed-over work, see [RoomDirectory.threads].
+    @JsonKey(unknownEnumValue: ThreadState.done) ThreadState? state,
+    String? ai,
+    DateTime? startedAt,
+    DateTime? updatedAt,
   }) = _Room;
   factory Room.fromJson(Map<String, dynamic> json) => _$RoomFromJson(json);
   bool get typing => status != null;
@@ -70,11 +82,13 @@ Map<String, ChannelLook>? _readLooks(Object? json) => json is! Map
 
 @Freezed(toJson: false)
 abstract class RoomDirectory with _$RoomDirectory {
+  /// [threads] are the conversations with work that was handed over. They are no channels.
   /// [looks] holds the sidebar's own names and pictures. Null on a hub that cannot save them.
   const factory RoomDirectory(
     List<Room> rooms,
     @JsonKey(readValue: _readChannels) List<Channel> channels, {
     @JsonKey(fromJson: _readLooks) Map<String, ChannelLook>? looks,
+    @Default([]) List<Room> threads,
   }) = _RoomDirectory;
   factory RoomDirectory.fromJson(Map<String, dynamic> json) => _$RoomDirectoryFromJson(json);
 }
@@ -109,9 +123,18 @@ abstract class ChatMessage with _$ChatMessage {
 
     /// Set on what was said in a voice call, and on the lines that begin and end one.
     @JsonKey(name: 'call') CallMark? spoken,
+
+    /// What the assistant gave the work to do. Only in a thread.
+    @Default(false) bool order,
+
+    /// What the work did, one line each. Only in a thread.
+    @Default([]) List<String> steps,
+
+    /// The work this message is about, with `id` and `title`.
+    @Default([]) List<Json> works,
   }) = _ChatMessage;
   factory ChatMessage.fromJson(Map<String, dynamic> json) => _$ChatMessageFromJson(json);
-  bool get mine => author == 'owner';
+  bool get mine => author == 'owner' && !order;
   String get preview => text.isNotEmpty ? text : fileLabels(files).firstOrNull ?? '첨부 파일';
 }
 

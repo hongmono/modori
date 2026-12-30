@@ -10,16 +10,25 @@ import 'package:modori/features/chat/domain/conversations.dart';
 
 const _reactions = ['❤️', '👍', '👎', '😂', '‼️', '❓'];
 
-Future<String?> showMessageMenu(BuildContext context, ChatMessage message, Object heroTag, Widget preview, {required bool reply, Offset? at}) {
+Future<String?> showMessageMenu(
+  BuildContext context,
+  ChatMessage message,
+  Object heroTag,
+  Widget preview, {
+  required bool reply,
+  bool thread = false,
+  Offset? at,
+}) {
   final box = context.findRenderObject()! as RenderBox;
   final anchor = box.localToGlobal(Offset.zero);
-  final writable = message.room != 'alerts';
+  // Work takes words and answers, nothing else.
+  final writable = message.room != 'alerts' && !thread;
   final actions = [
-    if (writable && reply) ('reply', '답장', Symbols.reply),
+    if ((writable || thread) && reply) ('reply', '답장', Symbols.reply),
     if (message.text.isNotEmpty) ('copy', '복사', Symbols.content_copy),
     if (message.text.isNotEmpty) ('select', '텍스트 선택', Symbols.text_select_start),
     ('share', '공유', Symbols.ios_share),
-    if (message.mine) ('edit', '메시지 수정', Symbols.edit),
+    if (message.mine && !thread) ('edit', '메시지 수정', Symbols.edit),
   ];
   if (at != null) {
     return macMenu(context, at, actions, header: !writable ? null : Builder(builder: (context) => Row(

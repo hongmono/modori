@@ -436,7 +436,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       case AppTab.chat:
         final id = s.chat.roomId;
         final forum = s.chat.room?.forum;
-        return PlaceSwitcher(id: id, group: forum ?? id, detail: forum != null, child: _place(s, layout, openMenu, resting));
+        // The thread of a piece of work lies behind the assistant's conversation.
+        final work = s.chat.room?.state != null;
+        return PlaceSwitcher(id: id, group: work ? 'chat' : forum ?? id, detail: work || forum != null, child: _place(s, layout, openMenu, resting));
       default:
         return SafeArea(child: _pane(s, layout, openMenu));
     }
@@ -566,6 +568,8 @@ class _MacToolbar extends StatelessWidget {
         ? context.assistant.tasksTitle
         : state.chat.roomId == 'chat'
         ? (away ? context.assistant.name : '')
+        : state.chat.room?.state != null
+        ? '' // Its own header names it.
         : state.chat.alerts
         ? context.assistant.alertsTitle
         : state.assistant.value.screenTitle(state.chat.roomId) ??

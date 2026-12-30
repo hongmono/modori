@@ -2,6 +2,7 @@ import 'package:modori/features/chat/presentation/character.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/ui/dots.dart';
@@ -35,9 +36,8 @@ Widget receiptGlyph(BuildContext context, String style) {
 class _ReceiptFace extends ConsumerWidget {
   const _ReceiptFace();
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref.watch(petOutProvider)
-      ? Icon(Icons.face_rounded, color: context.palette.accent, size: 16)
-      : const Character.profile(size: 20, still: true);
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ref.watch(petOutProvider) ? Icon(Icons.face_rounded, color: context.palette.accent, size: 16) : const Character.profile(size: 20, still: true);
 }
 
 /// Anchor the paw to the actual bubble, independent of pane or text width.
@@ -61,11 +61,7 @@ class DeliveryBadge extends StatelessWidget {
                 key: const ValueKey('delivery-paw'),
                 width: 26,
                 height: 26,
-                decoration: BoxDecoration(
-                  color: p.circle,
-                  shape: BoxShape.circle,
-                  boxShadow: p.cardShadow,
-                ),
+                decoration: BoxDecoration(color: p.circle, shape: BoxShape.circle, boxShadow: p.cardShadow),
                 child: receiptGlyph(context, context.assistant.receiptIcon),
               ),
             ),
@@ -103,9 +99,12 @@ TextStyle progressStyle(BuildContext context) =>
 /// It says what the assistant itself does now, or else the name of the work it handed over.
 /// Dots show that a reply will come.
 class ProgressCapsule extends StatelessWidget {
-  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false, this.thinking = false});
+  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false, this.thinking = false, this.onTap});
   final bool character, thinking;
   final GlobalKey? anchor;
+
+  /// Opens the work it is about.
+  final VoidCallback? onTap;
   final String? status;
 
   @override
@@ -133,42 +132,43 @@ class ProgressCapsule extends StatelessWidget {
                   if (character)
                     Consumer(
                       builder: (_, ref, child) => ref.watch(petOutProvider) ? const SizedBox.shrink() : child!,
-                      child: const Padding(
-                        padding: EdgeInsets.only(right: 6),
-                        child: Character(CharacterMood.thinking, size: 30, still: true),
-                      ),
+                      child: const Padding(padding: EdgeInsets.only(right: 6), child: Character(CharacterMood.thinking, size: 30, still: true)),
                     ),
                   Flexible(
                     child: KeyedSubtree(
                       key: anchor,
-                      child: Container(
-                        key: const ValueKey('progress-pill'),
-                        padding: progressInsets,
-                        decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
-                        child: Semantics(
-                          liveRegion: true,
-                          label: thinking ? '${context.assistant.subject} 답을 쓰고 있어요' : null,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // As high as a line of text.
-                              if (thinking) SizedBox(height: MediaQuery.textScalerOf(context).scale(18), child: const Dots(size: 5)),
-                              if (thinking && status != null) const SizedBox(width: 5),
-                              if (status != null)
-                                Flexible(
-                                  child: AnimatedSwitcher(
-                                    duration: Motion.of(context, Motion.quick),
-                                    layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                                    child: Text(
-                                      status,
-                                      key: ValueKey(status),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: progressStyle(context),
+                      child: GestureDetector(
+                        onTap: onTap,
+                        child: Container(
+                          key: const ValueKey('progress-pill'),
+                          padding: progressInsets,
+                          decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
+                          child: Semantics(
+                            liveRegion: true,
+                            label: thinking ? '${context.assistant.subject} 답을 쓰고 있어요' : null,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // As high as a line of text.
+                                if (thinking) SizedBox(height: MediaQuery.textScalerOf(context).scale(18), child: const Dots(size: 5)),
+                                if (thinking && status != null) const SizedBox(width: 5),
+                                if (status != null)
+                                  Flexible(
+                                    child: AnimatedSwitcher(
+                                      duration: Motion.of(context, Motion.quick),
+                                      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                                      child: Text(
+                                        status,
+                                        key: ValueKey(status),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: progressStyle(context),
+                                      ),
                                     ),
                                   ),
-                                ),
-                            ],
+                                if (onTap != null) Icon(Symbols.chevron_right, size: 14, color: p.textMuted),
+                              ],
+                            ),
                           ),
                         ),
                       ),
