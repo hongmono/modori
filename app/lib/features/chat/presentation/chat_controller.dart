@@ -15,6 +15,10 @@ import 'package:modori/features/spaces/domain/spaces.dart';
 
 part 'chat_controller.freezed.dart';
 
+/// A reply while it is written. It is not [worded] before its first word.
+/// [message] is what will take its place, once that is known.
+typedef ReplyDraft = ({int turn, bool worded, String? message});
+
 @freezed
 abstract class ChatState with _$ChatState {
   const factory ChatState({
@@ -31,8 +35,8 @@ abstract class ChatState with _$ChatState {
     @Default('') String draft,
     String? linked,
 
-    /// Rooms where a reply is being written, with the message that will take its place once that is known.
-    @Default({}) Map<String, String?> writing,
+    /// Rooms where a reply is being written.
+    @Default({}) Map<String, ReplyDraft> writing,
   }) = _ChatState;
 }
 
@@ -60,18 +64,23 @@ class ChatController extends Notifier<ChatState> {
   List<ChatMessage> get messages => state.messages;
   set messages(List<ChatMessage> value) {
     // The reply and what was shown of it change places in one frame.
-    final whole = state.writing[roomId];
-    final here = whole != null && value.any((m) => m.id == whole);
-    if (here) written.add(whole);
+    final draft = state.writing[roomId];
+    final here = draft?.message != null && value.any((m) => m.id == draft!.message);
+    if (here && draft!.worded) written[draft.message!] = draft.turn;
     state = state.copyWith(messages: value, writing: here ? ({...state.writing}..remove(roomId)) : state.writing);
   }
 
-  /// Replies that were read while they were written. They are in their place already.
-  final written = <String>{};
+  /// Replies that were read while they were written, with the [ReplyDraft.turn]
+  /// of each. They are in their place already.
+  final written = <String, int>{};
   final _texts = <String, ValueNotifier<String>>{};
+  int _turn = 0;
 
-  /// What there is so far of the reply in this room. Empty before its first word.
+  /// What there is so far of the reply in this room.
   ValueNotifier<String> writtenIn(String room) => _texts.putIfAbsent(room, () => ValueNotifier(''));
+
+  // A card is drawn when it is whole.
+  static final _card = RegExp(r'^\s*(```|~~~)\s*(html|a2ui)', multiLine: true, caseSensitive: false);
 
   /// Takes one event of [WritingEvents].
   void writing(Json event) {
@@ -81,25 +90,29 @@ class ChatController extends Notifier<ChatState> {
       if (state.writing.isNotEmpty) state = state.copyWith(writing: const {});
       return;
     }
+    final draft = state.writing[room];
     if (event['text'] case final String text) {
-      writtenIn(room).value = text;
-      if (!state.writing.containsKey(room) || state.writing[room] != null) state = state.copyWith(writing: {...state.writing, room: null});
+      final shown = text.split(_card).first.trimRight();
+      if (shown.isNotEmpty) writtenIn(room).value = shown;
+      final next = (turn: draft != null && draft.message == null ? draft.turn : ++_turn, worded: shown.isNotEmpty, message: null);
+      if (draft != next) _draft(room, next);
       return;
     }
-    if (!state.writing.containsKey(room)) return;
+    if (draft == null) return;
     final message = event['message'] as String?;
     // It stays until the message itself is read, unless nobody looks or that takes too long.
-    if (message == null || room != roomId || messages.any((m) => m.id == message)) return _stopWriting(room);
-    state = state.copyWith(writing: {...state.writing, room: message});
+    if (message == null || room != roomId || messages.any((m) => m.id == message)) return _draft(room, null);
+    final last = (turn: draft.turn, worded: draft.worded, message: message);
+    _draft(room, last);
     Timer(const Duration(seconds: 8), () {
-      if (!_disposed && state.writing[room] == message) _stopWriting(room);
+      if (!_disposed && state.writing[room] == last) _draft(room, null);
     });
   }
 
-  /// A reply is being written in the open room.
-  bool get answering => state.writing.containsKey(roomId);
+  /// The reply that is being written in the open room.
+  ReplyDraft? get reply => state.writing[roomId];
 
-  void _stopWriting(String room) => state = state.copyWith(writing: {...state.writing}..remove(room));
+  void _draft(String room, ReplyDraft? draft) => state = state.copyWith(writing: {...state.writing}..remove(room)..addAll({room: ?draft}));
   String? get chatError => state.error;
   set chatError(String? value) => state = state.copyWith(error: value);
   int? get more => state.more;

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dots.dart';
+import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
 
 import 'conversations_test.dart' show MotionHub, messageTile;
@@ -30,7 +31,17 @@ void main() {
     return (hub, app);
   }
 
-  Future<void> settle(WidgetTester t) => t.pump(const Duration(seconds: 1));
+  /// Where the last message is on each of the next frames.
+  Future<List<double>> frames(WidgetTester t, int count) async => [
+    for (var i = 0; i < count; i++) await t.pump(const Duration(milliseconds: 16)).then((_) => t.getTopLeft(messageTile('m3')).dy),
+  ];
+  double jump(List<double> at) => [for (var i = 1; i < at.length; i++) (at[i] - at[i - 1]).abs()].reduce((a, b) => a > b ? a : b);
+
+  // What the first frame starts, the second one ends.
+  Future<void> settle(WidgetTester t) async {
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+  }
 
   testWidgets('a reply grows in its place and the message takes over without a movement', (t) async {
     final (hub, _) = await open(t);
@@ -59,6 +70,60 @@ void main() {
     expect(place(text), at);
     await settle(t);
     expect(place(text), at);
+  });
+
+  testWidgets('the dots are in the capsule and the first words come out of it without a jump', (t) async {
+    final (hub, _) = await open(t);
+    final rest = t.getTopLeft(messageTile('m3')).dy;
+    hub.write('');
+    expect(jump([rest, ...await frames(t, 30)]), lessThan(8));
+    final pill = find.byKey(const ValueKey('progress-pill'));
+    expect(find.descendant(of: pill, matching: dots), findsOneWidget);
+    expect(draft, findsNothing);
+    final from = t.getRect(pill);
+
+    final before = t.getTopLeft(messageTile('m3')).dy;
+    hub.write('오늘은');
+    await t.pump();
+    final layer = t.widget<FlightLayer>(find.byType(FlightLayer));
+    expect(layer.flight.from.shift(t.getTopLeft(find.byKey(layer.surface))), from);
+    expect(jump([before, ...await frames(t, 30)]), lessThan(8));
+    expect(find.byType(FlightLayer), findsNothing);
+    expect(dots, findsNothing);
+  });
+
+  testWidgets('a short reply that is whole at once still finishes its entrance', (t) async {
+    final (hub, _) = await open(t);
+    hub.write('');
+    await settle(t);
+    final before = t.getTopLeft(messageTile('m3')).dy;
+    hub.write('네.');
+    final at = [before, ...await frames(t, 4)];
+    hub.append('네.');
+    hub.write(null, message: 'm4');
+    hub.events.add(ScreenChange.chat);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    at.addAll(await frames(t, 40));
+    expect(messageTile('m4'), findsOneWidget);
+    expect(draft, findsNothing);
+    expect(jump(at), lessThan(8));
+  });
+
+  testWidgets('while the foreman works its capsule stays and the reply moves in', (t) async {
+    final (hub, app) = await open(t);
+    hub.chat.addAll({'typing': true, 'status': '자료 찾는 중'});
+    await app.chat.syncChat();
+    await settle(t);
+    hub.write('');
+    await settle(t);
+    expect(dots, findsOneWidget);
+    expect(find.text('자료 찾는 중'), findsOneWidget);
+    final before = t.getTopLeft(messageTile('m3')).dy;
+    hub.write('찾고 있어요.');
+    expect(jump([before, ...await frames(t, 30)]), lessThan(12));
+    expect(dots, findsNothing);
+    expect(find.text('자료 찾는 중'), findsOneWidget);
+    expect(draft, findsOneWidget);
   });
 
   testWidgets('a reply that does not come leaves nothing', (t) async {

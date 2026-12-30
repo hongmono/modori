@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:modori/core/assistant.dart';
+import 'package:modori/core/ui/dots.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/presentation/desktop_pet.dart';
@@ -100,9 +101,10 @@ TextStyle progressStyle(BuildContext context) =>
 
 /// A small white capsule above the composer, so work in progress never reads as another message.
 /// It says what the assistant itself does now, or else the name of the work it handed over.
+/// Dots show that a reply will come.
 class ProgressCapsule extends StatelessWidget {
-  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false});
-  final bool character;
+  const ProgressCapsule(this.status, {super.key, this.anchor, this.character = false, this.thinking = false});
+  final bool character, thinking;
   final GlobalKey? anchor;
   final String? status;
 
@@ -121,7 +123,7 @@ class ProgressCapsule extends StatelessWidget {
           child: child,
         ),
       ),
-      child: status == null
+      child: status == null && !thinking
           ? null
           : Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 4),
@@ -145,16 +147,28 @@ class ProgressCapsule extends StatelessWidget {
                         decoration: ShapeDecoration(color: p.circle, shape: const StadiumBorder(), shadows: p.cardShadow),
                         child: Semantics(
                           liveRegion: true,
-                          child: AnimatedSwitcher(
-                            duration: Motion.of(context, Motion.quick),
-                            layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-                            child: Text(
-                              status,
-                              key: ValueKey(status),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: progressStyle(context),
-                            ),
+                          label: thinking ? '${context.assistant.subject} 답을 쓰고 있어요' : null,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // As high as a line of text.
+                              if (thinking) SizedBox(height: MediaQuery.textScalerOf(context).scale(18), child: const Dots(size: 5)),
+                              if (thinking && status != null) const SizedBox(width: 5),
+                              if (status != null)
+                                Flexible(
+                                  child: AnimatedSwitcher(
+                                    duration: Motion.of(context, Motion.quick),
+                                    layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                                    child: Text(
+                                      status,
+                                      key: ValueKey(status),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: progressStyle(context),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),

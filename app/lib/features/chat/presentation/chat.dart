@@ -23,7 +23,6 @@ import 'package:modori/core/state/overview_controller.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/layout.dart';
 import 'package:modori/core/ui/mac_controls.dart';
-import 'package:modori/core/ui/dots.dart';
 import 'package:modori/core/ui/motion.dart';
 import 'package:modori/core/ui/skeleton.dart';
 import 'package:modori/core/ui/notice.dart';
@@ -190,7 +189,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
   }
 
   // Stays above the composer, also while older messages are read.
-  bool get _capsule => _status != null;
+  bool get _capsule => _status != null || _thinking;
+
+  /// A reply will come and has no word yet. The capsule shows it, so that the
+  /// conversation moves only for the reply itself.
+  bool _thinking = false;
   bool _shownCapsule = false;
 
   /// What the hub calls writing a reply, for apps that do not show it as it is written.
@@ -204,15 +207,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       _latest = null;
       _edge = null;
       _status = null;
+      _thinking = false;
       return;
     }
     final last = _latest;
     _latest = s.chat.messages.firstOrNull?.seq ?? 0;
     final fresh = last == null || last == _latest ? const <ChatMessage>[] : s.chat.messages.takeWhile((m) => m.seq > last).toList();
     final prior = _status;
+    final thought = _thinking;
+    final reply = s.chat.reply;
+    // A capsule that comes during the send would move the place it lands on.
+    _thinking = reply != null && !reply.worded && _flight?.mine != true;
     // The reply itself is seen while it is written.
     final said = s.chat.room?.status;
-    final status = s.chat.answering && said == _writingStatus ? null : said;
+    final status = reply != null && said == _writingStatus ? null : said;
     final newest = s.chat.messages.firstOrNull;
     final edited = newest != null && newest.id == _edge?.id && newest.text != _edge?.text;
     _edge = newest;
@@ -242,13 +250,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       _flight = null;
       return;
     }
+    // The first words come out of the capsule like a whole reply does.
+    if (reply != null && reply.worded && thought && !_capsule && !_away) {
+      return _open(bubbleBounds(_surface, _pill), prior, _writingKey(reply.turn));
+    }
     // At height zero a group of SizeTransitions fits the entire backlog
     // into one viewport, starting every photo decoder on the first frame.
     if (fresh.isEmpty || _away || fresh.length > 3) return;
-    final replies = fresh.reversed.where((m) => !m.mine && !s.chat.written.contains(m.id));
+    final replies = fresh.reversed.where((m) => !m.mine && !s.chat.written.containsKey(m.id));
     // Both morphs share the clock. A fast reply can use its normal entrance
     // without restarting an outgoing paragraph mid-flight.
-    final morph = _flight?.mine != true && prior != null && !_capsule && !_away && replies.isNotEmpty;
+    final morph = _flight?.mine != true && (prior != null || thought) && !_capsule && !_away && replies.isNotEmpty;
     final from = morph ? bubbleBounds(_surface, _pill) : null;
     final now = WidgetsBinding.instance.currentFrameTimeStamp;
     for (final m in replies) {
@@ -259,8 +271,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       _delays[m.id] = delay;
       _lastReplyStart = now + (from != null && m == replies.first ? const Duration(milliseconds: 145) : delay);
     }
-    if (from == null || prior == null) return;
-    _flight = BubbleFlight(from: from, label: prior, mine: false, messageId: replies.first.id);
+    if (from != null) _open(from, prior, replies.first.id);
+  }
+
+  /// The capsule turns into the item with this key.
+  void _open(Rect? from, String? label, String key) {
+    if (from == null) return;
+    _flight = BubbleFlight(from: from, label: label ?? '', mine: false, messageId: key);
     _clock.duration = Motion.paced(Motion.page);
     _clock.forward(from: 0);
   }
@@ -940,6 +957,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                           ? const SizedBox(width: double.infinity)
                           : ProgressCapsule(
                               _status,
+                              thinking: _thinking,
                               anchor: _pill,
                               character: s.chat.roomId == 'chat' && !compact,
                             ),
@@ -998,7 +1016,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
               k != _sentId &&
               k != _outgoing?.id &&
               (w is! MessageTile || _delays.containsKey(k) || w.message.mine || w.message.room == 'alerts'),
-          expand: _flight == null && _delays.containsKey(k),
+          expand: _flight == null && (_delays.containsKey(k) || w is _Writing),
           delay: _delays[k] ?? Duration.zero,
           reveal: k != _flight?.messageId
               ? null
@@ -1067,7 +1085,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     }
     final messages = _timelineMessages(s.chat.messages);
     // Further back it would move the lines that are being read.
-    final answering = s.chat.answering && !_away && !s.chat.alerts;
+    final reply = s.chat.reply;
+    final answering = reply != null && reply.worded && !_away && !s.chat.alerts;
     if (_tiles.length > messages.length + 32) {
       final present = messages.map((m) => m.seq).toSet();
       _tiles.removeWhere((seq, _) => !present.contains(seq));
@@ -1075,7 +1094,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
     void addMessage(ChatMessage m, {bool pending = false, bool beforeReply = false}) {
       final Key key = pending ? ValueKey(m.id) : _tiles.putIfAbsent(m.seq, GlobalKey.new);
       if (m.spoken case final mark? when mark.kind != CallKind.turn) return out.add((m.id, KeyedSubtree(key: key, child: _DayMark(callEdge(m)))));
-      final flight = m.id == _flight?.messageId ? _flight : null;
+      // It keeps the place of its draft, also while that still moves in.
+      final id = switch (s.chat.written[m.id]) {
+        final turn? => _writingKey(turn),
+        null => m.id,
+      };
+      final flight = id == _flight?.messageId ? _flight : null;
       final tile = MessageTile(
         m,
         key: key,
@@ -1086,7 +1110,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         aboveComposer: !answering && (pending || (!s.chat.alerts && _outgoing == null && m == messages.first)),
         beforeReply: beforeReply,
       );
-      out.add((m.id, pending ? IgnorePointer(child: tile) : tile));
+      out.add((id, pending ? IgnorePointer(child: tile) : tile));
     }
 
     // Newest first: the message below messages[i] is messages[i - 1].
@@ -1095,12 +1119,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
       addMessage(messages[i], beforeReply: !s.chat.alerts && reply && !messages[i].mine);
     }
     if (_outgoing case final pending?) addMessage(pending, pending: true);
-    if (answering) out.add(('writing-${s.chat.roomId}', _Writing(s.chat.writtenIn(s.chat.roomId))));
+    if (answering) {
+      final key = _writingKey(reply.turn);
+      out.add((key, _Writing(s.chat.writtenIn(s.chat.roomId), anchor: key == _flight?.messageId ? _flight!.textTarget : null)));
+    }
     if (s.chat.chatError != null) out.add(('chat-error', _Bubble(mine: false, text: s.chat.chatError!)));
     if (s.error != null) out.add(('error', _Bubble(mine: false, text: s.error!)));
     return out;
   }
 }
+
+String _writingKey(int turn) => 'writing-$turn';
 
 enum _Opening { frame, onScreen, done }
 
@@ -1190,30 +1219,19 @@ class _Hello extends StatelessWidget {
 
 /// The reply while it is written, laid out as the message that takes its place.
 class _Writing extends StatelessWidget {
-  const _Writing(this.text);
+  const _Writing(this.text, {this.anchor});
   final ValueNotifier<String> text;
-
-  // A card is drawn when it is whole.
-  static final _card = RegExp(r'^\s*(```|~~~)\s*(html|a2ui)', multiLine: true, caseSensitive: false);
+  final Key? anchor;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(right: 28, bottom: 12),
-    child: ValueListenableBuilder(
-      valueListenable: text,
-      builder: (context, text, _) {
-        final style = bubbleStyle(context).copyWith(color: context.palette.text);
-        final shown = text.split(_card).first.trimRight();
-        if (shown.isNotEmpty) return MarkdownText(shown, style: style, streaming: true);
-        final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * (style.height ?? 1.4);
-        return Semantics(
-          label: '${context.assistant.subject} 답을 쓰고 있어요',
-          child: SizedBox(
-            height: line,
-            child: const Align(alignment: Alignment.centerLeft, child: Dots(size: 7)),
-          ),
-        );
-      },
+    child: KeyedSubtree(
+      key: anchor,
+      child: ValueListenableBuilder(
+        valueListenable: text,
+        builder: (context, text, _) => MarkdownText(text, style: bubbleStyle(context).copyWith(color: context.palette.text), streaming: true),
+      ),
     ),
   );
 }

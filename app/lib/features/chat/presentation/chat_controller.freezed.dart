@@ -15,8 +15,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ChatState {
 
- String get roomId; RoomDirectory get directory; List<ChatMessage> get messages; Map<String, int> get seen; String? get version; String? get error; int? get more; bool get sending; ChatMessage? get quote; List<PlatformFile> get attachments; String get draft; String? get linked;/// Rooms where a reply is being written, with the message that will take its place once that is known.
- Map<String, String?> get writing;
+ String get roomId; RoomDirectory get directory; List<ChatMessage> get messages; Map<String, int> get seen; String? get version; String? get error; int? get more; bool get sending; ChatMessage? get quote; List<PlatformFile> get attachments; String get draft; String? get linked;/// Rooms where a reply is being written.
+ Map<String, ReplyDraft> get writing;
 /// Create a copy of ChatState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -52,7 +52,7 @@ abstract mixin class $ChatStateCopyWith<$Res>  {
   factory $ChatStateCopyWith(ChatState value, $Res Function(ChatState) _then) = _$ChatStateCopyWithImpl;
 @useResult
 $Res call({
- String roomId, RoomDirectory directory, List<ChatMessage> messages, Map<String, int> seen, String? version, String? error, int? more, bool sending, ChatMessage? quote, List<PlatformFile> attachments, String draft, String? linked, Map<String, String?> writing
+ String roomId, RoomDirectory directory, List<ChatMessage> messages, Map<String, int> seen, String? version, String? error, int? more, bool sending, ChatMessage? quote, List<PlatformFile> attachments, String draft, String? linked, Map<String, ReplyDraft> writing
 });
 
 
@@ -84,7 +84,7 @@ as ChatMessage?,attachments: null == attachments ? _self.attachments : attachmen
 as List<PlatformFile>,draft: null == draft ? _self.draft : draft // ignore: cast_nullable_to_non_nullable
 as String,linked: freezed == linked ? _self.linked : linked // ignore: cast_nullable_to_non_nullable
 as String?,writing: null == writing ? _self.writing : writing // ignore: cast_nullable_to_non_nullable
-as Map<String, String?>,
+as Map<String, ReplyDraft>,
   ));
 }
 /// Create a copy of ChatState
@@ -190,7 +190,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, String?> writing)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, ReplyDraft> writing)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ChatState() when $default != null:
 return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.version,_that.error,_that.more,_that.sending,_that.quote,_that.attachments,_that.draft,_that.linked,_that.writing);case _:
@@ -211,7 +211,7 @@ return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.ver
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, String?> writing)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, ReplyDraft> writing)  $default,) {final _that = this;
 switch (_that) {
 case _ChatState():
 return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.version,_that.error,_that.more,_that.sending,_that.quote,_that.attachments,_that.draft,_that.linked,_that.writing);case _:
@@ -231,7 +231,7 @@ return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.ver
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, String?> writing)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String roomId,  RoomDirectory directory,  List<ChatMessage> messages,  Map<String, int> seen,  String? version,  String? error,  int? more,  bool sending,  ChatMessage? quote,  List<PlatformFile> attachments,  String draft,  String? linked,  Map<String, ReplyDraft> writing)?  $default,) {final _that = this;
 switch (_that) {
 case _ChatState() when $default != null:
 return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.version,_that.error,_that.more,_that.sending,_that.quote,_that.attachments,_that.draft,_that.linked,_that.writing);case _:
@@ -246,7 +246,7 @@ return $default(_that.roomId,_that.directory,_that.messages,_that.seen,_that.ver
 
 
 class _ChatState implements ChatState {
-  const _ChatState({this.roomId = 'chat', this.directory = const RoomDirectory([], []),  List<ChatMessage> messages = const [],  Map<String, int> seen = const {}, this.version, this.error, this.more, this.sending = false, this.quote,  List<PlatformFile> attachments = const [], this.draft = '', this.linked,  Map<String, String?> writing = const {}}): _messages = messages,_seen = seen,_attachments = attachments,_writing = writing;
+  const _ChatState({this.roomId = 'chat', this.directory = const RoomDirectory([], []),  List<ChatMessage> messages = const [],  Map<String, int> seen = const {}, this.version, this.error, this.more, this.sending = false, this.quote,  List<PlatformFile> attachments = const [], this.draft = '', this.linked,  Map<String, ReplyDraft> writing = const {}}): _messages = messages,_seen = seen,_attachments = attachments,_writing = writing;
   
 
 @override@JsonKey() final  String roomId;
@@ -279,10 +279,10 @@ class _ChatState implements ChatState {
 
 @override@JsonKey() final  String draft;
 @override final  String? linked;
-/// Rooms where a reply is being written, with the message that will take its place once that is known.
- final  Map<String, String?> _writing;
-/// Rooms where a reply is being written, with the message that will take its place once that is known.
-@override@JsonKey() Map<String, String?> get writing {
+/// Rooms where a reply is being written.
+ final  Map<String, ReplyDraft> _writing;
+/// Rooms where a reply is being written.
+@override@JsonKey() Map<String, ReplyDraft> get writing {
   if (_writing is EqualUnmodifiableMapView) return _writing;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableMapView(_writing);
@@ -321,7 +321,7 @@ abstract mixin class _$ChatStateCopyWith<$Res> implements $ChatStateCopyWith<$Re
   factory _$ChatStateCopyWith(_ChatState value, $Res Function(_ChatState) _then) = __$ChatStateCopyWithImpl;
 @override @useResult
 $Res call({
- String roomId, RoomDirectory directory, List<ChatMessage> messages, Map<String, int> seen, String? version, String? error, int? more, bool sending, ChatMessage? quote, List<PlatformFile> attachments, String draft, String? linked, Map<String, String?> writing
+ String roomId, RoomDirectory directory, List<ChatMessage> messages, Map<String, int> seen, String? version, String? error, int? more, bool sending, ChatMessage? quote, List<PlatformFile> attachments, String draft, String? linked, Map<String, ReplyDraft> writing
 });
 
 
@@ -353,7 +353,7 @@ as ChatMessage?,attachments: null == attachments ? _self._attachments : attachme
 as List<PlatformFile>,draft: null == draft ? _self.draft : draft // ignore: cast_nullable_to_non_nullable
 as String,linked: freezed == linked ? _self.linked : linked // ignore: cast_nullable_to_non_nullable
 as String?,writing: null == writing ? _self._writing : writing // ignore: cast_nullable_to_non_nullable
-as Map<String, String?>,
+as Map<String, ReplyDraft>,
   ));
 }
 
