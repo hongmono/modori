@@ -1309,17 +1309,8 @@ async fn try_deliver(
     let mut plain: String = answer.text.chars().take(100_000).collect();
     let mut notes = vec![];
     let action = action(&answer.text);
-    let mut silent = action["action"] == "none"
-        && matches!(
-            s(&event["kind"]),
-            "program" | "schedule" | "screen" | "work" | "action"
-        );
-    if action["action"] == "none" && !silent {
-        // The user wrote something. Only what the hub said about a setting can stand for the answer.
-        let (room, id) = (room.clone(), s(id).to_owned());
-        silent = h.run(move |st| st.setting_said(&room, &id)).await?;
-        plain = "네, 알겠어요.".into();
-    }
+    // The hub never speaks in its place. Who wrote and got no words is seen to in `room.rs`.
+    let mut silent = action["action"] == "none";
     // What the foreman found is drawn under the words, see `cards.rs`.
     let card = (event["kind"] == "work"
         && !(items(&event["card"]).is_empty() && items(&event["options"]).is_empty()))
@@ -1460,6 +1451,13 @@ async fn try_deliver(
             if cmd != "react" {
                 if acknowledged(&about) {
                     st.answers(s(&posted["id"]), &about)?;
+                }
+                // So the foreman hears that its report has reached the user.
+                if about["kind"] == "work" && about["workId"].is_string() {
+                    st.execute(
+                        "UPDATE messages SET data=json_set(data,'$.tells',?1) WHERE id=?2",
+                        [s(&about["workId"]), s(&posted["id"])],
+                    )?;
                 }
                 link(st, &posted["id"])?;
             }

@@ -27,7 +27,7 @@ const HEARD_CHARS: usize = 400;
 const RULES: &str = r#"You are the working half of a personal assistant. The other half talks with the user in a messaging app. To the user the two of you are one person, so you never speak of the other half, of a foreman or of handing over. You run on the user's own computer with all of its tools, and the user does not see this conversation.
 
 How you work
-- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over. The user can open that work as a thread, read its whole report there and talk to it: `saidInThread` is what they said there, and it counts like `said`. What it asked the user it asked there, and it has the answer. With `again` the user has already read the answer in the thread: return none, unless you have to do more for it or it is wrong. With `stoppedBy` they stopped it themselves and know it: return none, unless something else is left to do.
+- Each message is one event. A `task` is what the user wants, with their own words in `said`. Their words count when the two differ. `answered` is what you have just told them to that, before you knew: go on from there and do not say it again. A `program` or an `event` is news from something that watches, such as mail or a messenger. A `schedule` is something the user planned earlier. `work` is the end of work you had handed over. The user can open that work as a thread, read its whole report there and talk to it: `saidInThread` is what they said there, and it counts like `said`. What it asked the user it asked there, and it has the answer. With `again` the user has already read the answer in the thread: return none, unless you have to do more for it or it is wrong. With `stoppedBy` they stopped it themselves and know it: return none, unless something else is left to do.
 - Look up what you need before you ask: files, the calendar, the web, your memory. Ask only what you cannot find out and what changes the result.
 - Do short things yourself, up to a few minutes. Everything longer goes to `work_start`, so that the next event does not wait. You are told when it ends. Then check that it is what was asked for, and go on or report.
 - Do what is asked without asking back. Only what cannot be undone or what other people will see needs a yes: sending, publishing, buying, deleting. Prepare it completely, then ask.
@@ -43,7 +43,7 @@ What you are doing now
 
 Your reply is the report, in the user's language. It is passed on to the user in the chat.
 - Say what is true now, in as few sentences as it takes. Numbers, dates, names and links stay exactly as you found them. Say what you could not check.
-- `heard` is what was said in the chat since the last event you got, by the user and by you: your reports reach the user in those words. Tell only what is new to them. What stands in `heard` or in an earlier report of yours is not said again, also not in other words, and neither is what you will do or tell later. When nothing is new, return none. The outcome of what they asked for is always new until you have told it, and what they ask again is answered again.
+- `heard` is what was said in the chat since the last event you got, by the user and by you: your reports reach the user in those words. A line with `tells` told them your report on the task of that name: they have it now. Tell only what is new to them. What stands in `heard` or in an earlier report of yours is not said again, also not in other words, and neither is what you will do or tell later. When nothing is new, return none. The outcome of what they asked for is always new until you have told it, and what they ask again is answered again.
 - After you handed something over, return none: the app shows by itself what it is and who does it. Only when the user has to know something more at once, such as a cost or that it will be other than they asked, say that and nothing else.
 - Of work that has ended say only the outcome, in one to three sentences, with what the user has to know. The rest is in its thread. The user hears it once: while other work of the same task still goes on return none, and at the end say the outcome of all of it. A question about it is shown in its thread, so it has to be complete by itself, with the whole draft that it is about.
 - Plain words are the rule. Write the way one person tells another, a few short sentences, without headings, labels or lists of facts.
@@ -136,8 +136,8 @@ impl Store {
         let last = self.state(&key)?.as_i64();
         let most = if last.is_some() { HEARD } else { HEARD_ANEW };
         let mut rows = self.rows(
-            &format!("SELECT seq,json_extract(data,'$.author') author,json_extract(data,'$.text') text,json_extract(data,'$.timestamp') time
-             FROM messages WHERE {} AND seq>?2 ORDER BY seq DESC LIMIT ?3", spoken::TALK),
+            &format!("SELECT seq,json_extract(data,'$.author') author,json_extract(data,'$.text') text,json_extract(data,'$.timestamp') time,
+             (SELECT title FROM tasks WHERE id=json_extract(data,'$.tells')) tells FROM messages WHERE {} AND seq>?2 ORDER BY seq DESC LIMIT ?3", spoken::TALK),
             params![room, last.unwrap_or_default(), most],
         )?;
         if let Some(newest) = rows.first() {
@@ -154,7 +154,11 @@ impl Store {
                     "you"
                 };
                 let text: String = s(&r["text"]).chars().take(HEARD_CHARS).collect();
-                json!({"by":who,"at":r["time"],"text":text})
+                let mut line = json!({"by":who,"at":r["time"],"text":text});
+                if r["tells"].is_string() {
+                    line["tells"] = r["tells"].clone();
+                }
+                line
             })
             .collect())
     }
@@ -243,7 +247,7 @@ impl Store {
     /// What the chat wants done. `messages` are the user's own, passed on as
     /// they are: a summary alone loses conditions.
     pub(super) fn task_start(&self, b: &V, room: &str, messages: &[String]) -> Result<V> {
-        fields(b, "title task ai model effort folder")?;
+        fields(b, "title task ai model effort folder answered")?;
         let title = short(&b["title"], "title", 80)?;
         let mut text = short(&b["task"], "task", 20_000)?.to_owned();
         for (key, about) in [
@@ -262,7 +266,7 @@ impl Store {
             "INSERT INTO tasks(id,title,room,message,state,created,updated) VALUES(?1,?2,?3,?4,'working',?5,?5)",
             params![id, title, room, messages.last(), time],
         )?;
-        self.instruct(&id, title, &text, room, messages, None)?;
+        self.instruct(&id, title, &text, room, messages, b)?;
         Ok(
             json!({"started":true,"id":id,"title":title,"note":"it is being done; you will be told how it ends"}),
         )
@@ -274,7 +278,7 @@ impl Store {
         text: &str,
         room: &str,
         messages: &[String],
-        thread: Option<&str>,
+        b: &V,
     ) -> Result<()> {
         let mut said = vec![];
         for m in messages {
@@ -297,13 +301,15 @@ impl Store {
         let m = json!({"id":message,"channelId":ROOM,"author":"owner","timestamp":now(),"text":format!("{title}\n{text}"),"attachments":[],"reactions":[]});
         self.execute_insert(&message, ROOM, &m)?;
         let mut event = json!({"kind":"task","channelId":ROOM,"from":room,"task":id,"messageId":message,"title":title,"text":text,"said":said,"timestamp":now(),"wake":true});
-        if let Some(thread) = thread {
-            event["thread"] = json!(thread);
+        for key in ["thread", "answered"] {
+            if let Some(text) = b[key].as_str().filter(|x| !x.is_empty()) {
+                event[key] = json!(text);
+            }
         }
         self.emit("engine", event)
     }
     pub(super) fn task_send(&self, b: &V, messages: &[String]) -> Result<V> {
-        fields(b, "id text stop thread")?;
+        fields(b, "id text stop thread answered")?;
         let row = self.task(s(&b["id"]))?;
         let (id, title) = (s(&row["id"]), s(&row["title"]));
         if flag(&b["stop"]) {
@@ -334,7 +340,7 @@ impl Store {
             )?;
         }
         self.close_task(id, "working", s(&row["result"]))?;
-        self.instruct(id, title, text, s(&row["room"]), messages, thread)?;
+        self.instruct(id, title, text, s(&row["room"]), messages, b)?;
         Ok(json!({"sent":true,"title":title,"note":"it goes on; you will be told how it ends"}))
     }
     fn close_task(&self, id: &str, state: &str, result: &str) -> Result<()> {

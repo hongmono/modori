@@ -263,5 +263,5 @@ async fn an_answer_with_nothing_to_say_is_never_shown_as_it_is() {
     call(&h, &key, "setting_change", off).await.unwrap();
     assert_eq!(end(first).await, "버튼 진동: 켬 → 끔 (iPhone)");
     let second = write("00000000-0000-4000-8000-0000000000a2");
-    assert_eq!(end(second).await, "네, 알겠어요.");
+    assert_eq!(end(second).await, "버튼 진동 꺼 줘");
 }

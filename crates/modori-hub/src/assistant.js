@@ -5,6 +5,16 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
+// Whether this prompt brings something that the user wrote or pressed.
+function writes(prompt) {
+  try {
+    const event = JSON.parse(prompt.slice(prompt.lastIndexOf("\nEvent: ") + 8));
+    return ["message", "button", "modal", "select", "login", "form", "edit"].includes(event.kind) && !event.reply;
+  } catch {
+    return false;
+  }
+}
+
 export default async function (pi) {
   const role = JSON.parse(readFileSync(process.env.MODORI_ASSISTANT_ROLE, "utf8"));
   const hub = spawn(role.command, role.args, {
@@ -64,10 +74,38 @@ export default async function (pi) {
   const own = new Set([...role.reading, ...tools.map((t) => t.name)]);
   const keep = () => pi.setActiveTools([...own]);
   pi.on("session_start", keep);
-  pi.on("tool_call", (event) => (own.has(event.toolName) ? undefined : { block: true, reason: "not available here" }));
+  // Who wrote hears an answer before anything is handed over, and what they heard
+  // goes along with it.
+  const HANDS = new Set(["work_start", "work_send"]);
+  let asked = false;
+  let said = "";
+  let refused = 0;
+  pi.on("message_end", ({ message }) => {
+    if (message.role !== "assistant") return;
+    const text = message.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("").trim();
+    // The kind alone is not shown to the user.
+    if (text.replace(/^[*`]*(talk|fact|look)[*`:]*(\s+|$)/i, "") && !/^[{`]/.test(text)) said = text;
+  });
+  pi.on("tool_call", (event) => {
+    if (!own.has(event.toolName)) return { block: true, reason: "not available here" };
+    if (!HANDS.has(event.toolName) || event.input.stop) return;
+    if (said) {
+      event.input.answered = said;
+    } else if (asked && refused < 2) {
+      refused += 1;
+      return {
+        block: true,
+        reason:
+          "Not started yet: the user has read nothing. First write the line `look` and one sentence to them, in your own words and as it fits what they wrote. Then call this again in the same message.",
+      };
+    }
+  });
   pi.on(
     "before_agent_start",
-    () => {
+    ({ prompt }) => {
+      asked = writes(prompt);
+      said = "";
+      refused = 0;
       keep();
       return { systemPrompt: role.prompt };
     },

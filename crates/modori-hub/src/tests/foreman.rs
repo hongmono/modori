@@ -190,6 +190,86 @@ async fn what_the_chat_cannot_know_is_not_said_but_looked_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn who_wrote_and_got_no_words_is_answered_by_the_ai_and_never_by_the_hub() {
+    let (tmp, h) = setup();
+    let write = |text: &str| {
+        on(&h, |st| {
+            st.command(false, "chat", "send", &json!({"text":text}), vec![])
+        });
+    };
+    let said = || {
+        let page = on(&h, |st| st.page("chat", 1_000_000));
+        let all = items(&page["messages"]).iter();
+        all.filter(|m| m["author"] == "engine")
+            .map(|m| s(&m["text"]).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let asked = |text: &str| {
+        let all = prompts(&tmp);
+        all.iter()
+            .filter(|p| p.contains("ended without a word") && p.contains(text))
+            .count()
+    };
+    write("WORDLESS 왜 멈췄어?");
+    until("answer", || (!said().is_empty()).then_some(())).await;
+    assert_eq!(said(), ["기록부터 볼게요."]);
+    // Saying nothing twice is its own decision. The next message is answered as ever.
+    write("WORDLESS-TWICE ㅋㅋ");
+    until("second", || (asked("WORDLESS-TWICE") == 1).then_some(())).await;
+    write("다음 WORDLESS");
+    until("next", || (said().len() == 2).then_some(())).await;
+    assert_eq!(said(), ["기록부터 볼게요.", "기록부터 볼게요."]);
+    assert_eq!(asked("WORDLESS-TWICE"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_foreman_knows_what_the_chat_answered_before_and_after() {
+    let (tmp, h) = setup();
+    let key = h.turns.key("chat");
+    h.turns.add("chat", &json!({"kind":"message","id":"m1"}));
+    let args = json!({"title":"찾기","task":"선물","answered":"look\n금요일 거 찾아볼게요."});
+    let call = json!({"key":key,"tool":"work_start","arguments":args});
+    let id = s(&assistant::tool(&h, &call).await.unwrap()["result"]["id"]).to_owned();
+    heard(&h, 1).await;
+    let first = prompts(&tmp).remove(0);
+    assert!(first.contains("단 3만원 아래로"), "{first}");
+    assert!(
+        first.contains("\"answered\":\"금요일 거 찾아볼게요.\""),
+        "{first}"
+    );
+    // The chat passes the report on, and the next event says so.
+    until("report", || {
+        Some(newest(&h)).filter(|m| m["tells"] == json!(id))
+    })
+    .await;
+    start(&h, "다음 일");
+    let next = until("next", || {
+        prompts(&tmp).into_iter().find(|p| p.contains("다음 일"))
+    })
+    .await;
+    assert!(next.contains("\"tells\":\"찾기\""), "{next}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_is_tried_again_when_the_conversation_could_not_be_shortened() {
+    let (tmp, h) = setup();
+    let id = start(&h, "TOO-LONG 표");
+    let report = heard(&h, 1).await.remove(0);
+    assert_eq!(
+        (&report["workId"], &report["state"]),
+        (&json!(id), &json!("done")),
+        "{report}"
+    );
+    assert_eq!(
+        prompts(&tmp)
+            .iter()
+            .filter(|p| p.contains("\"kind\":\"task\""))
+            .count(),
+        2
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_question_goes_to_the_chat_and_its_answer_back() {
     let (tmp, h) = setup();
     let id = start(&h, "WHICH-ONE");

@@ -23,7 +23,7 @@ pub const RULE: &str = r#"
 The first line of every reply that is not a JSON object is its kind alone. The user does not see it.
 - `talk`: greetings, sympathy, opinions, ideas, what everybody knows, and what you only repeat from the user's last message. Nothing about the user's plans, people, things or how far something is.
 - `fact`: what a source says. Behind each sentence goes its source in brackets, such as [m3] or [s12]. Sources are the numbered lines of <memory>, the `source` of a tool's result, [file] for a file you opened, and [said] for what was said in this conversation or came with the event. Say only what is there. The user does not see the brackets either.
-- `look`: you were asked for something that no source tells, that may have changed since, or that has to be done. First write this line and one sentence that you will look or do it, never a result. The user sees it at once. Then call `work_start`, and after it return only {"action":"none"}.
+- `look`: you were asked for something that no source tells, that may have changed since, or that has to be done. First write this line and one sentence that you will look or do it, never a result. The user sees it at once. Then call `work_start`, and after it return only {"action":"none"}. When you called it without that sentence, write the line and the sentence after it instead: the user must never be left without an answer.
 When you are not entirely sure, it is `look`. A reply without a kind, or a number, day or result without its source, is not shown."#;
 
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d[\d,]*").unwrap());

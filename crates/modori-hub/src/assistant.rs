@@ -526,7 +526,16 @@ async fn call(h: &Hub, b: &V) -> Result<V> {
     fields(b, "key tool arguments")?;
     let turn = h.turns.asked(s(&b["key"]))?;
     let (tool, args) = (s(&b["tool"]).to_owned(), b["arguments"].clone());
-    let args = if args.is_null() { json!({}) } else { args };
+    let mut args = if args.is_null() { json!({}) } else { args };
+    // Added by the hook in `assistant.js`: what the user has just read.
+    let answered = args.as_object_mut().and_then(|a| a.remove("answered"));
+    if let Some(raw) = answered.as_ref().and_then(V::as_str)
+        && checked(&h.c, &turn.room)
+        && (tool == "work_start" || tool == "work_send" && foreman::is_task(s(&args["id"])))
+    {
+        let known = h.turns.known(&turn.room);
+        args["answered"] = json!(guess::judge(raw, true, &known, guess::Mode::Answer).text);
+    }
     if !builtin(&tool) {
         let closed = turn.from >= From::Report;
         let (v, taints) = kit::call(h, &turn.room, &tool, &args, closed).await?;

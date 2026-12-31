@@ -280,6 +280,39 @@ impl Room {
         }
         self.later.push_back(event);
     }
+    /// omo could not shorten its conversation, so it has not begun with the request.
+    fn too_long(&self, answer: &Result<Answer>) -> bool {
+        const TIMES: i64 = 3;
+        let why = answer.as_ref().err().map(|e| e.to_string());
+        why.is_some_and(|w| w.contains("compaction did not complete"))
+            && !self.replied()
+            && self
+                .work
+                .as_ref()
+                .is_some_and(|w| !w.events.is_empty() && n(&w.events[0]["retries"]) < TIMES)
+    }
+    /// It mostly works a little later. Seen on 2026-12-31.
+    async fn once_more(&mut self) {
+        let Some(work) = &mut self.work else { return };
+        let mut events = std::mem::take(&mut work.events);
+        for event in &mut events {
+            event["retries"] = json!(n(&event["retries"]) + 1);
+            if self.name == foreman::ROOM {
+                event["interrupted"] = json!(true);
+            }
+        }
+        eprintln!("a conversation could not be shortened; its request is tried again");
+        self.finish().await;
+        sleep(if cfg!(test) {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_secs(30)
+        })
+        .await;
+        for event in events.into_iter().rev() {
+            self.later.push_front(event);
+        }
+    }
     /// The AI could not do what it was asked, and it is not the fault of the
     /// request. It is done when the trouble is over.
     async fn set_aside(&mut self, trouble: Trouble) {
@@ -912,6 +945,7 @@ impl Room {
                         .filter(|_| self.cared() && !self.replied());
                     match trouble {
                         Some(trouble) => return self.set_aside(trouble).await,
+                        None if self.too_long(&answer) => return self.once_more().await,
                         None => self.reply(answer).await,
                     }
                 }
@@ -976,11 +1010,15 @@ impl Room {
             return;
         }
         let Some(work) = &mut self.work else { return };
-        if raw.trim_start().starts_with("look") {
-            work.before = Some(raw.into());
-        }
         let event = work.events.get(work.answered).or(work.events.last());
         let event = event.cloned().unwrap_or_default();
+        let raw_kind = raw.trim_start();
+        if raw_kind.starts_with("look")
+            || engine::acknowledged(&event)
+                && ["talk", "fact"].iter().any(|k| raw_kind.starts_with(k))
+        {
+            work.before = Some(raw.into());
+        }
         let quiet = work.drawn.is_some_and(|at| at.elapsed() < EACH);
         // An answer to the other side of a conversation is not for the owner. A
         // JSON object becomes a question or a file only when it is whole.
@@ -1026,9 +1064,7 @@ impl Room {
         }
     }
     /// The reply with only what the chat can know, see `guess.rs`.
-    async fn certain(&mut self, event: &V, mut answer: Answer) -> Answer {
-        // What was started for this message is not for the next one.
-        let handed = self.h.turns.handed(&self.name);
+    async fn certain(&mut self, event: &V, mut answer: Answer, handed: bool) -> Answer {
         let Some(mode) = self.mode(event) else {
             return answer;
         };
@@ -1063,6 +1099,45 @@ impl Room {
             }
         }
         answer
+    }
+    /// Whether the user wrote something and would read nothing. Once per message:
+    /// an AI that says nothing again has decided so.
+    async fn unsaid(&self, event: &V, answer: &Answer) -> bool {
+        if !engine::acknowledged(event)
+            || event["unsaid"].is_object()
+            || !answer.blocked.is_empty()
+            || engine::action(&answer.text)["action"] != "none" && !answer.text.trim().is_empty()
+        {
+            return false;
+        }
+        // What the hub showed about a setting stands for the answer.
+        let id = event["id"].as_str().or(event["messageId"].as_str());
+        let (room, id) = (self.name.clone(), id.unwrap_or_default().to_owned());
+        let shown = self.h.run(move |st| st.setting_said(&room, &id)).await;
+        !shown.unwrap_or_default()
+    }
+    /// Lets the AI answer in its own words what it left without any.
+    async fn ask_words(&mut self, mut event: V, handed: bool) {
+        let done = match handed {
+            true => {
+                "What you handed over is being done: do not hand it over again. Tell them what you are doing about what they wrote. "
+            }
+            false => "Return none again only when it needs no answer at all. ",
+        };
+        let text = format!(
+            "You ended without a word to the user, who has read nothing since they wrote this. Answer it now in your own words, as it fits what they said. {done}The same rules for the reply apply.\nEvent: {event}"
+        );
+        event["unsaid"] = json!({"handed":handed});
+        if let Some(work) = &mut self.work {
+            work.events.push(event);
+        }
+        if let Some(live) = &mut self.live {
+            let lines = live.wire.say(text);
+            self.write(lines).await;
+        }
+        if let Some(work) = &mut self.work {
+            work.capsule.show(capsule::THINKING).await;
+        }
     }
     async fn reply(&mut self, answer: Result<Answer>) {
         let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
@@ -1108,7 +1183,12 @@ impl Room {
             return;
         }
         if !failed {
-            answer = self.certain(&event, answer).await;
+            // What was started for this message is not for the next one.
+            let handed = self.h.turns.handed(&self.name) || flag(&event["unsaid"]["handed"]);
+            answer = self.certain(&event, answer, handed).await;
+            if self.unsaid(&event, &answer).await {
+                return self.ask_words(event, handed).await;
+            }
         }
         let (Some(live), Some(work)) = (&self.live, &mut self.work) else {
             return;

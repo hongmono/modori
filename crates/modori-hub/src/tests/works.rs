@@ -3,7 +3,8 @@ use super::*;
 use crate::{assistant, engine, works};
 
 /// `ASK-ME` wants a permission, `WHICH-ONE` asks the user, `SLOW-ONE` takes
-/// until it is stopped. In the chat `WHOSE-DAY` makes something up. It notes each prompt and where it runs.
+/// until it is stopped. In the chat `WHOSE-DAY` makes something up and
+/// `WORDLESS` first says nothing. It notes each prompt and where it runs.
 const AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys, threading
 here = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +44,9 @@ for line in sys.stdin:
         full = os.path.join(here, "full")
         if os.path.exists(full):
             out({"id": v["id"], "error": {"code": -32603, "message": "429: usage limit reached"}})
+        elif "TOO-LONG" in text and not os.path.exists(os.path.join(here, "shortened")):
+            open(os.path.join(here, "shortened"), "w").close()
+            out({"id": v["id"], "error": {"code": -32603, "message": "pi prompt failed: Context remains above the compaction threshold because compaction did not complete."}})
         elif '"kind":"call"' in text:
             lines = json.loads(text.rsplit("Event: ", 1)[-1])["lines"]
             mine = [l["n"] for l in lines if l["by"] == "user"]
@@ -63,6 +67,9 @@ for line in sys.stdin:
                 end(v["id"], sid, json.dumps({"action": "ask", "question": "등록할까요?", "options": ["등록", "무시"], "card": card}, ensure_ascii=False))
         elif "WHOSE-DAY" in task and "foreman" not in os.getcwd():
             end(v["id"], sid, "fact\n생일은 5월 3일이에요.")
+        elif "WORDLESS" in task and "foreman" not in os.getcwd():
+            again = "ended without a word" in text
+            end(v["id"], sid, "talk\n기록부터 볼게요." if again and "WORDLESS-TWICE" not in task else '{"action":"none"}')
         elif "STEP-BY-STEP" in task:
             for n, line in enumerate(["숙소 찾는 중", "후보 비교하는 중"]):
                 for u in [{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": line}}, {"sessionUpdate": "tool_call", "toolCallId": "t%d" % n, "title": "ls", "kind": "execute", "status": "in_progress"}, {"sessionUpdate": "tool_call_update", "toolCallId": "t%d" % n, "status": "completed"}]:
