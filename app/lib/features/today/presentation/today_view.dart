@@ -7,57 +7,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/format.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/tasks/presentation/session_row.dart' show openThread;
 import 'package:modori/features/today/presentation/today_controller.dart';
-
-/// What the assistant does in its own conversation right now.
-class AssistantNow extends ConsumerWidget {
-  const AssistantNow({super.key, this.centered = false});
-
-  /// Under the assistant's face.
-  final bool centered;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.palette;
-    final status = ref.watch(chatProvider.select((c) => c.directory.rooms.where((r) => r.id == 'chat').firstOrNull?.status));
-    final call = ref.read(appProvider).call;
-    return ListenableBuilder(
-      listenable: call,
-      builder: (context, _) => _line(context, call.active ? '통화 중' : status, call.active ? p.done : p.progress),
-    );
-  }
-
-  Widget _line(BuildContext context, String? status, Color color) {
-    final p = context.palette;
-    return Semantics(
-      container: true,
-      label: '지금 하는 일: ${status ?? '없음'}',
-      excludeSemantics: true,
-      child: Row(
-        key: const ValueKey('assistant-now'),
-        mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: status == null ? p.line : color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              status ?? '지금은 쉬고 있어요',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall!.copyWith(color: status == null ? p.textMuted : p.text),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// What is ahead and what was missed, below the handed-over work. A part with nothing in it is not shown.
 class TodaySections extends ConsumerStatefulWidget {

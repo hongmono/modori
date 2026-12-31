@@ -208,11 +208,6 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with MinuteTicker {
       key: const ValueKey('tasks-panel-body'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.underFace)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 18),
-            child: AssistantNow(centered: true),
-          ),
         Padding(
           padding: EdgeInsets.fromLTRB(18, isMac ? 12 : 14, widget.onClose == null ? 18 : 8, 4),
           child: Row(
@@ -228,7 +223,6 @@ class _TasksPanelState extends ConsumerState<TasksPanel> with MinuteTicker {
             ],
           ),
         ),
-        if (!widget.underFace) const Padding(padding: EdgeInsets.fromLTRB(18, 2, 18, 6), child: AssistantNow()),
         if (places.isNotEmpty)
           SizedBox(
             height: 44,

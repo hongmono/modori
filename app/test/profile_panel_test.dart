@@ -159,9 +159,8 @@ void main() {
     expect(t.getSize(header).width, 132);
     expect(t.getRect(header).center.dx, closeTo(t.getRect(panel).center.dx, .5));
     expect(find.descendant(of: panel, matching: find.byType(ProgressCapsule)), findsNothing);
-    // Said above the composer and, among the rest, below the face.
-    expect(find.text('앱 화면 확인 중'), findsNWidgets(2));
-    expect(find.descendant(of: panel, matching: find.byKey(const ValueKey('assistant-now'))), findsOneWidget);
+    // Said above the composer only.
+    expect(find.text('앱 화면 확인 중'), findsOneWidget);
     final pill = t.getRect(find.byKey(const ValueKey('progress-pill')));
     final composer = t.getRect(find.byType(Composer));
     expect(composer.top - pill.bottom, inInclusiveRange(0, 16));

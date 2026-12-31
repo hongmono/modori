@@ -177,13 +177,13 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
   }
 }
 
-/// Below the assistant's face: what it does now, the work it handed over, what
-/// is ahead today and what was missed. The face itself is drawn by
+/// Below the assistant's face: the work it handed over, what is ahead today and
+/// what was missed. The face itself is drawn by
 /// [MacProfileDock] so it can travel.
 class ProfilePanel extends StatelessWidget {
   const ProfilePanel({super.key, this.away = false});
 
-  /// Without the face the panel starts right below the buttons at the top.
+  /// Without the face the heading stands beside the buttons at the top, and all else below them.
   final bool away;
 
   @override
@@ -198,13 +198,13 @@ class ProfilePanel extends StatelessWidget {
           minHeight: math.max(box.maxHeight, 480),
           maxHeight: math.max(box.maxHeight, 480),
           child: Padding(
-            padding: EdgeInsets.only(top: away ? 44 : _panelFaceTop + _panelFace + 10),
+            padding: EdgeInsets.only(top: !away ? _panelFaceTop + _panelFace + 10 : context.assistant.tasks ? 0 : 44),
             child: context.assistant.tasks
                 ? const TasksPanel(underFace: true)
                 : ListView(
                     primary: false,
                     padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
-                    children: const [AssistantNow(centered: true), TodaySections()],
+                    children: const [TodaySections()],
                   ),
           ),
         ),

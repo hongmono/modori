@@ -98,7 +98,7 @@ void main() {
       }
       final face = find.byKey(const ValueKey('profile-panel'));
       final where = [sheet, panel, face].firstWhere((f) => f.evaluate().isNotEmpty);
-      expect(within(where, '메일 읽는 중'), findsOneWidget);
+      expect(within(where, '메일 읽는 중'), findsNothing);
       Future<void> show(Finder f) => t.scrollUntilVisible(f, 60, scrollable: find.descendant(of: where, matching: find.byType(Scrollable)).last);
       await show(find.text('내일 병원'));
       expect(within(where, '지금 · 3층'), findsOneWidget);

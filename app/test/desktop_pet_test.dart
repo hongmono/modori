@@ -114,15 +114,16 @@ void main() {
       final app = await pump(t, size: size, hub: hub);
       expect(room['status'], '정리 중');
       final pill = find.byKey(const ValueKey('progress-pill'));
-      final now = find.byKey(const ValueKey('assistant-now'));
-      final (left, top) = (t.getTopLeft(pill).dx, now.evaluate().isEmpty ? null : t.getTopLeft(now).dy);
+      final head = find.descendant(of: find.byKey(const ValueKey('profile-panel')), matching: find.text('맡긴 일'));
+      final (left, top) = (t.getTopLeft(pill).dx, head.evaluate().isEmpty ? null : t.getTopLeft(head).dy);
       await app.pet.setOut(true);
       await t.pumpAndSettle();
       expect(faces(t), isEmpty);
       expect(t.getTopLeft(pill).dx, closeTo(left - 36, .01), reason: 'the capsule moves to where the face began');
       if (top != null) {
         final button = t.getRect(find.byKey(const ValueKey('profile-panel-toggle')));
-        expect(t.getTopLeft(now).dy, inInclusiveRange(button.bottom, top - 100), reason: 'the panel starts right below its buttons');
+        expect(t.getTopLeft(head).dy, lessThan(top - 100), reason: 'the panel starts at its top');
+        expect(t.getTopLeft(find.byKey(const ValueKey('tasks-section-review'))).dy, greaterThanOrEqualTo(button.bottom));
       }
       expect(t.takeException(), isNull);
     }, variant: mac);
