@@ -185,7 +185,7 @@ Dialogs and menus use a dim backdrop and one soft shadow in light mode, and only
 
 **Edges.** Content that scrolls under floating buttons fades out before it reaches them (ScrollEdge, FloatBar), so two texts are never read on top of each other. The conversation is the exception: it runs on to both edges of the screen, behind the status bar, the header, the whole input section and the system's navigation. There it is only dimmed (EdgeShade), with an eased gradient of the page's own colour that is strongest at the very edge, 88%, and gone where the section ends, so a message stays faintly visible and there is never a line, a band or a solid cover. At rest the newest message stands above the input section, undimmed. The composer stays opaque, and words outside it that messages pass behind (reply, progress, connection, read only, a post's title on the Mac) stand on an opaque capsule.
 
-**Lines.** No line under titles, between columns, around cards or in the sidebar. Lines remain for checkboxes, keyboard focus, input errors, inner lines of tables, the left line of a quote, the mark of a chosen color or face, and the separators within a group of settings, which start at the label.
+**Lines.** No line under titles, between columns, around cards or in the sidebar. Lines remain for checkboxes, keyboard focus (not on the composer, where the caret shows it), input errors, inner lines of tables, the left line of a quote, the mark of a chosen color or face, and the separators within a group of settings, which start at the label.
 
 ## Shapes
 

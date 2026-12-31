@@ -2142,11 +2142,8 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       color: floatFill(context),
       shape: RoundedRectangleBorder(
         borderRadius: corners,
-        // Container adds the shape's inward stroke to its own padding.
-        // Both states reserve 1 px. The extra focus pixel paints outside.
-        side: isMac && _focus.hasFocus
-            ? BorderSide(color: p.link, width: 2, strokeAlign: BorderSide.strokeAlignCenter)
-            : const BorderSide(color: Colors.transparent),
+        // Not seen. Container adds it to its own padding.
+        side: const BorderSide(color: Colors.transparent),
       ),
       shadows: p.floatShadow,
     );
