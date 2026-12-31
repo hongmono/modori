@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 const PI: &str = "@earendil-works/pi-coding-agent";
 /// Command, package, version and the file that is started.
 const PACKAGES: [(&str, &str, &str, &str); 3] = [
-    ("pi", PI, "1.10.0", "dist/bundle/cli.js"),
+    ("pi", PI, "1.12.0", "dist/bundle/cli.js"),
     ("omo", "omo-ai", "5.1.164", "bin/omo.js"),
     ("pi-acp", "pi-acp", "0.0.36", "dist/index.js"),
 ];

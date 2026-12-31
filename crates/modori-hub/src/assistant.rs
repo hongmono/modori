@@ -866,7 +866,7 @@ pub fn beside(c: &Config, role: &Role) -> Result<(String, Vec<(String, String)>)
 /// tools is given to the CLI too: should the extension not load, there is
 /// nothing left that could change something.
 ///
-/// Seen with omo 5.1.164 and pi 1.10.0 on 2026-12-23.
+/// Seen with omo 5.1.164 on 2026-12-23 and pi 1.12.0 on 2026-12-31.
 pub fn extension(
     c: &Config,
     program: &str,
