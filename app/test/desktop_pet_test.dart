@@ -120,7 +120,10 @@ void main() {
       await t.pumpAndSettle();
       expect(faces(t), isEmpty);
       expect(t.getTopLeft(pill).dx, closeTo(left - 36, .01), reason: 'the capsule moves to where the face began');
-      if (top != null) expect(t.getTopLeft(now).dy, lessThan(top - 100), reason: 'the panel starts at its top');
+      if (top != null) {
+        final button = t.getRect(find.byKey(const ValueKey('profile-panel-toggle')));
+        expect(t.getTopLeft(now).dy, inInclusiveRange(button.bottom, top - 100), reason: 'the panel starts right below its buttons');
+      }
       expect(t.takeException(), isNull);
     }, variant: mac);
   }

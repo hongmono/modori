@@ -183,7 +183,7 @@ class _MacProfileDockState extends State<MacProfileDock> with SingleTickerProvid
 class ProfilePanel extends StatelessWidget {
   const ProfilePanel({super.key, this.away = false});
 
-  /// Without the face the panel starts at the top.
+  /// Without the face the panel starts right below the buttons at the top.
   final bool away;
 
   @override
@@ -198,7 +198,7 @@ class ProfilePanel extends StatelessWidget {
           minHeight: math.max(box.maxHeight, 480),
           maxHeight: math.max(box.maxHeight, 480),
           child: Padding(
-            padding: EdgeInsets.only(top: away ? 12 : _panelFaceTop + _panelFace + 10),
+            padding: EdgeInsets.only(top: away ? 44 : _panelFaceTop + _panelFace + 10),
             child: context.assistant.tasks
                 ? const TasksPanel(underFace: true)
                 : ListView(
