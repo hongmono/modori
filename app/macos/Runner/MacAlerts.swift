@@ -20,6 +20,8 @@ final class MacAlerts: NSObject, UNUserNotificationCenterDelegate {
   private var ready = false
   private var initialRoom: String?
   private var seen = [String: Int]()
+  /// The message that the notification of a room shows.
+  private var shown = [String: Int]()
   private var base = ""
 
   init(_ messenger: FlutterBinaryMessenger, _ window: MainFlutterWindow, _ status: NSStatusItem) {
@@ -102,6 +104,15 @@ final class MacAlerts: NSObject, UNUserNotificationCenterDelegate {
       total += count
       if count == 0 { clear.append(room) }
     }
+    // Threads have no place in the badge, so their notifications go by what was read.
+    for row in batch["threadReads"] as? [[String: Any]] ?? [] {
+      guard let room = row["id"] as? String, let read = row["readSeq"] as? Int else { continue }
+      seen[room] = max(seen[room] ?? 0, read)
+      if let last = shown[room], last <= read {
+        shown[room] = nil
+        clear.append(room)
+      }
+    }
     status.button?.title = total == 0 ? "" : " \(total)"
     status.button?.toolTip = "\(productName) · 읽지 않은 메시지 \(total)"
     if !clear.isEmpty { center.removeDeliveredNotifications(withIdentifiers: clear) }
@@ -111,6 +122,7 @@ final class MacAlerts: NSObject, UNUserNotificationCenterDelegate {
       // Said in a voice call, where the owner heard it.
       guard event["quiet"] as? Bool != true, let room = event["channelId"] as? String, let seq = event["messageSeq"] as? Int,
             seq > (seen[room] ?? 0), posted.insert(room).inserted else { continue }
+      shown[room] = seq
       let title = assistantName ?? productName
       let body = (preview ? event["preview"] as? String : nil) ?? "새 메시지가 왔어요."
       let built = Self.buildNotification(

@@ -231,6 +231,77 @@ async fn a_permission_of_the_work_is_given_in_its_thread() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_the_owner_read_of_a_thread_is_known_to_every_device() {
+    let (_tmp, h) = setup();
+    let id = hand(&h, "정리", "ASK-ME");
+    let asked = question(&h, &id).await;
+    let row = thread(&h, &id);
+    assert_eq!(
+        (&row["readSeq"], &row["unreadCount"]),
+        (&json!(0), &json!(1))
+    );
+    assert_eq!(row["lastReply"], asked["seq"]);
+    let read = || on(&h, |st| st.deliveries(false, None, false))["threadReads"].clone();
+    assert_eq!(read(), json!([]));
+    says(&h, &id, "read", json!({"seq":asked["seq"]}));
+    assert_eq!(read(), json!([{"id":id,"readSeq":asked["seq"]}]));
+    assert_eq!(thread(&h, &id)["unreadCount"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_can_be_put_away_and_a_new_one_brings_the_thread_back() {
+    let (_tmp, h) = setup();
+    let id = hand(&h, "정리", "WHICH-ONE");
+    state(&h, &id, "needs_input").await;
+    until("no turn", || {
+        (on(&h, |st| st.work(&id))["state"] == "needs_input").then_some(())
+    })
+    .await;
+    says(&h, &id, "archive", json!({"archived":true}));
+    assert_eq!(thread(&h, &id)["archived"], true);
+    let ask = json!({"question":"다른 질문","options":["네"]});
+    on(&h, |st| st.work_asks(&id, &ask));
+    assert_eq!(thread(&h, &id)["archived"], false);
+}
+
+/// The channel of the foreman is hidden, so nobody would see its buttons there.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_foreman_asks_with_a_button_in_the_chat() {
+    let (_tmp, h) = setup();
+    let ask = |title: &str| {
+        let what = json!({"kind":"hub","tool":"work_start","arguments":{"title":title,"task":"SLOW-ONE"},"message":null});
+        on(&h, |st| {
+            st.ask_action("foreman", "맡길 일", title, "맡기기", what)
+        });
+        page(&h, "chat").pop().unwrap()
+    };
+    let m = ask("허브 정리");
+    assert_eq!(m["question"]["options"][0], "맡기기");
+    assert!(rings(&h, &m));
+    let hidden = page(&h, "foreman");
+    assert!(hidden.iter().all(|m| m["question"].is_null()));
+    let press = |m: &V, n: usize| {
+        says(
+            &h,
+            "chat",
+            "answer",
+            json!({"messageId":m["id"],"indices":[n]}),
+        );
+        let all = page(&h, "chat");
+        all.into_iter().find(|x| x["id"] == m["id"]).unwrap()
+    };
+    // The work it began is opened from there, and the foreman hears of the press.
+    let done = press(&m, 0);
+    assert_eq!(done["answer"], "맡겼어요");
+    let work = s(&done["works"][0]["id"]).to_owned();
+    assert_eq!(thread(&h, &work)["title"], "허브 정리");
+    assert_eq!(on(&h, |st| st.work(&work))["room"], "foreman");
+    assert!(on(&h, |st| st.action_notes("foreman")).contains("맡길 일: done"));
+    let no = press(&ask("다른 일"), 1);
+    assert!(no["works"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_thread_is_put_away_by_the_owner_or_after_a_week() {
     let (_tmp, h) = setup();
     let id = hand(&h, "정리", "표");

@@ -114,6 +114,7 @@ impl Store {
         text: &str,
         more: &V,
     ) -> Result<()> {
+        self.taken_out(work)?;
         let options = &more["options"];
         // The buttons show them.
         let listed = works::asking(&json!({"question":"","options":options}));

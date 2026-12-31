@@ -57,6 +57,12 @@ class WorkHub extends MotionHub {
   }
 }
 
+class ReadWorkHub extends WorkHub implements OwnerReads {
+  final reads = <(String, int)>[];
+  @override
+  Future<void> markRead(String room, int seq) async => reads.add((room, seq));
+}
+
 void main() {
   const phone = Size(390, 844);
   final link = find.byKey(const ValueKey('work-link-$id'));
@@ -91,6 +97,48 @@ void main() {
   testWidgets('the row says that the work waits for an answer', (t) async {
     await pumpApp(t, phone, hub: WorkHub(state: 'needs_input'));
     expect(find.descendant(of: link, matching: find.text('답을 기다리는 중')), findsOneWidget);
+  });
+
+  final waiting = find.byKey(const ValueKey('waiting-work'));
+  testWidgets('a question of a thread is named above the composer until it is answered', (t) async {
+    final hub = WorkHub(state: 'needs_input', status: null);
+    final app = await pumpApp(t, phone, hub: hub);
+    expect(find.descendant(of: waiting, matching: find.text('답을 기다려요 · 제주 숙소 조사')), findsOneWidget);
+    await t.tap(waiting);
+    await t.pumpAndSettle();
+    expect(app.chat.roomId, id);
+    expect(waiting, findsNothing);
+    app.chat.backToParent();
+    await t.pumpAndSettle();
+    expect(waiting, findsOneWidget);
+    (hub.contract['threads'] as List).first.addAll({'state': 'working', 'version': 'w2'});
+    await app.chat.syncChat();
+    await t.pumpAndSettle();
+    expect(waiting, findsNothing);
+  });
+
+  testWidgets('several questions are chosen from a list, without those put away', (t) async {
+    final hub = WorkHub(state: 'needs_input', status: null);
+    final threads = hub.contract['threads'] as List;
+    threads.add({...threads.first as Json, 'id': 'work-2', 'title': '항공권 조사'});
+    threads.add({...threads.first as Json, 'id': 'work-3', 'title': '렌터카 조사', 'archived': true});
+    final app = await pumpApp(t, phone, hub: hub);
+    expect(find.text('답을 기다리는 일 2개'), findsOneWidget);
+    await t.tap(waiting);
+    await t.pumpAndSettle();
+    expect(find.text('렌터카 조사'), findsNothing);
+    await t.tap(find.text('항공권 조사'));
+    await t.pumpAndSettle();
+    expect(app.chat.roomId, 'work-2');
+  });
+
+  testWidgets('what is seen of a thread counts as read', (t) async {
+    final hub = ReadWorkHub();
+    (hub.contract['threads'] as List).first.addAll({'readSeq': 0, 'lastReply': 12, 'unreadCount': 1});
+    final app = await pumpApp(t, phone, hub: hub);
+    app.chat.openWork(id);
+    await t.pumpAndSettle();
+    expect(hub.reads.last, (id, 12));
   });
 
   testWidgets('a Mac window names the work once and stops it', (t) async {

@@ -181,7 +181,8 @@ impl Store {
         }
         Ok(text)
     }
-    /// Asks the owner to press the button before anything happens.
+    /// Asks the owner to press the button before anything happens. `room` is who asks
+    /// and hears what was decided.
     pub(super) fn ask_action(
         &mut self,
         room: &str,
@@ -207,13 +208,18 @@ impl Store {
         }
         let id = uid();
         let body = json!({"key":format!("action.{id}"),"question":format!("**{title}**\n{lines}"),"options":[button,NO],"multi":false,"other":false});
-        let sent = self.command(true, room, "ask", &body, vec![])?;
+        // Nobody sees the channel of the foreman.
+        let place = match room {
+            foreman::ROOM => room::MAIN,
+            _ => room,
+        };
+        let sent = self.command(true, place, "ask", &body, vec![])?;
         let message = s(&sent["id"]);
         let mut m: V = self.query_row("SELECT data FROM messages WHERE id=?", [message], |r| {
             r.get(0)
         })?;
         m["action"] = json!(id);
-        self.save_message(room, &m)?;
+        self.save_message(place, &m)?;
         self.execute(
             "INSERT INTO actions(id,room,message,title,what,state,created,updated) VALUES(?1,?2,?3,?4,?5,'asked',?6,?6)",
             params![id, room, message, title, what, now()],
@@ -279,6 +285,16 @@ impl Store {
             Some(f) => f.tool.confirm.unwrap_or_default(),
             None => "확인".into(),
         })
+    }
+    /// The work that the button began, for the line that opens it.
+    pub(super) fn action_work(&self, id: &str) -> Result<Option<V>> {
+        let a = self.one("SELECT result FROM actions WHERE id=?", [id])?;
+        let begun: V = serde_json::from_str(s(&a["result"])).unwrap_or_default();
+        let work = s(&begun["id"]);
+        if !works::is(work) {
+            return Ok(None);
+        }
+        Ok(Some(json!({"id":work,"title":self.work(work)?["title"]})))
     }
     /// What the owner decided since the assistant last heard of this channel.
     pub(super) fn action_notes(&self, room: &str) -> Result<String> {
@@ -569,8 +585,9 @@ impl Store {
                 "하지 못했어요"
             };
             m["answer"] = json!(format!("{} · {word}", s(&m["answer"])));
-            self.save_message(room, &m)?;
-            self.change(room, "chat.updated")?;
+            let place = s(&m["channelId"]).to_owned();
+            self.save_message(&place, &m)?;
+            self.change(&place, "chat.updated")?;
         }
         if state == "failed" {
             // The owner thinks that it is done, so this is worth a word at once.

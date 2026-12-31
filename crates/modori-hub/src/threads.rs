@@ -51,8 +51,9 @@ impl Store {
     pub(super) fn threads(&self) -> Result<Vec<V>> {
         self.rows(
             "SELECT w.*,r.version,r.activity,p.status,
-             coalesce((SELECT max(seq) FROM messages WHERE room=w.id AND json_extract(data,'$.author')='engine'),0) AS lastReply
-             FROM works w JOIN rooms r ON r.id=w.id LEFT JOIN progress p ON p.room=w.id
+             coalesce((SELECT max(seq) FROM messages WHERE room=w.id AND json_extract(data,'$.author')='engine' AND json_extract(data,'$.steps') IS NULL),0) AS lastReply,
+             coalesce(o.readSeq,0) AS readSeq
+             FROM works w JOIN rooms r ON r.id=w.id LEFT JOIN progress p ON p.room=w.id LEFT JOIN owner_reads o ON o.room=w.id
              WHERE w.state='working' OR w.updated>? ORDER BY w.updated DESC LIMIT ?",
             params![since(), MOST as i64],
         )?
@@ -65,9 +66,9 @@ impl Store {
                 false => V::Null,
             };
             Ok(json!({"id":r["id"],"title":r["title"],"forum":null,"tags":[],"version":r["version"],"activity":r["activity"],
-                "typing":!status.is_null(),"status":status,"lastReply":r["lastReply"],"readSeq":null,"unreadCount":0,
+                "typing":!status.is_null(),"status":status,"lastReply":r["lastReply"],"readSeq":r["readSeq"],"unreadCount":i32::from(n(&r["lastReply"])>n(&r["readSeq"])),
                 "state":if waits { json!("needs_input") } else { r["state"].clone() },
-                "archived":!waits && archived(r),"ai":works::ai(s(&r["program"])),"startedAt":r["begun"],"updatedAt":r["updated"]}))
+                "archived":archived(r) && (!waits || r["archived"] == 1),"ai":works::ai(s(&r["program"])),"startedAt":r["begun"],"updatedAt":r["updated"]}))
         })
         .collect()
     }
@@ -109,7 +110,13 @@ impl Store {
     /// The question that ends a turn, with its buttons.
     pub(super) fn work_asks(&mut self, id: &str, action: &V) -> Result<()> {
         let body = json!({"key":format!("{QUESTION}{id}"),"question":action["question"],"options":action["options"],"multi":false,"other":true});
-        self.command(true, id, "ask", &body, vec![]).map(drop)
+        self.command(true, id, "ask", &body, vec![]).map(drop)?;
+        self.taken_out(id)
+    }
+    /// A thread that asks something new is not put away any more.
+    pub(super) fn taken_out(&self, id: &str) -> Result<()> {
+        self.execute("UPDATE works SET archived=NULL WHERE id=?", [id])?;
+        Ok(())
     }
     /// Closes a question that was answered in another place.
     pub(super) fn settle_elsewhere(&self, message: &str, words: &str) -> Result<()> {
@@ -146,7 +153,7 @@ impl Store {
         if s(&m["question"]["key"]).starts_with(room::PERMISSION) {
             return Ok(());
         }
-        self.execute("UPDATE works SET archived=NULL WHERE id=?", [id])?;
+        self.taken_out(id)?;
         // The foreman asked, so the answer is for the foreman and not for the work.
         if s(&m["question"]["key"]).starts_with(cards::KEY) {
             self.thread_moved(id)?;

@@ -11,6 +11,7 @@ import 'package:modori/core/ui/widgets.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/presentation/chat_controller.dart';
+import 'package:modori/features/navigation/presentation/channel_menu.dart' show menuPosition, rowMenu;
 import 'package:modori/features/tasks/domain/board.dart' show span;
 import 'package:modori/features/tasks/presentation/tasks_panel.dart' show MinuteTicker;
 
@@ -87,6 +88,72 @@ class WorkLink extends ConsumerWidget {
   }
 }
 
+/// Above the composer of the main conversation: the threads whose question waits for
+/// the owner. Their questions stand nowhere else.
+class WaitingWork extends StatelessWidget {
+  const WaitingWork(this.waiting, {super.key});
+  final List<Room> waiting;
+
+  static double height(BuildContext context) => MediaQuery.textScalerOf(context).scale(20) + 20;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette, t = Theme.of(context).textTheme;
+    final chat = readApp(context).chat;
+    final one = waiting.length == 1;
+    return Center(
+      heightFactor: 1,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        child: Builder(
+          builder: (context) => Semantics(
+            button: true,
+            child: FloatSurface(
+              shape: const StadiumBorder(),
+              child: InkWell(
+                key: const ValueKey('waiting-work'),
+                customBorder: const StadiumBorder(),
+                onTap: one
+                    ? () => chat.openWork(waiting.single.id)
+                    : () => rowMenu(
+                        context,
+                        '답을 기다리는 일',
+                        at: isMac ? menuPosition(context) : null,
+                        [for (final work in waiting) (work.title, Symbols.chat_bubble, () => chat.openWork(work.id))],
+                      ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 7, 8, 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(color: p.needsInput, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          one ? '답을 기다려요 · ${waiting.single.title}' : '답을 기다리는 일 ${waiting.length}개',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.bodyMedium!.copyWith(fontWeight: FontWeight.w600, height: 20 / t.bodyMedium!.fontSize!),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Symbols.chevron_right, size: 18, color: p.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Which work this is, who does it and for how long, and the button that stops it.
 class WorkHeader extends StatefulWidget {
   const WorkHeader(this.work, {super.key});
@@ -122,7 +189,8 @@ class _WorkHeaderState extends State<WorkHeader> with MinuteTicker {
     final chat = readApp(context).chat;
     final running = state == ThreadState.working;
     // A hub that cannot put threads away does not say whether it did.
-    final over = (state == ThreadState.done || state == ThreadState.stopped) && work.archived != null;
+    // Also a question that the owner does not want to answer can be put away.
+    final over = !running && work.archived != null;
     final since = work.startedAt;
     final time = since == null ? null : span(readApp(context).now().difference(since));
     final facts = [

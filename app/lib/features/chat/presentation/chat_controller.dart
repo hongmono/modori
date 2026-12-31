@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:modori/core/ui/haptics.dart';
 import 'package:modori/features/character/character_session.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show ValueNotifier, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -201,6 +202,12 @@ class ChatController extends Notifier<ChatState> {
   /// The thread of a piece of work. Null for channels, and once it is too old to be listed.
   Room? workThread(String id) =>
       directory.threads.where((r) => r.id == id).firstOrNull;
+
+  /// The threads that wait for an answer of the owner.
+  List<Room> get waitingWork => [
+    for (final work in directory.threads)
+      if (work.state == ThreadState.needsInput && work.archived != true) work,
+  ];
   void openWork(String id) {
     final list = app.tab == AppTab.tasks;
     openRoom(id, conversation: true);
@@ -434,7 +441,7 @@ class ChatController extends Notifier<ChatState> {
       if (token != _generation || _disposed) return;
 
       directory = result;
-      for (final r in rooms) {
+      for (final r in rooms.followedBy(result.threads)) {
         if (tracksReads(r) && seenThrough(r) > r.readSeq!) unawaited(_publishSeen(r));
       }
       if (!_prefs.containsKey('readInitialized.$serverUrl')) {
@@ -460,6 +467,11 @@ class ChatController extends Notifier<ChatState> {
           more = page.more;
         } else {
           messages = [...page.messages, ...old.where((m) => !latestIds.contains(m.id))];
+        }
+        // A reply that is read at once wakes no phone, so this is where it is felt.
+        final reply = messages.where((m) => !m.mine).firstOrNull;
+        if (_active && defaultTargetPlatform != TargetPlatform.macOS && old.isNotEmpty && reply != null && reply.seq > old.first.seq && app.now().difference(reply.at).inSeconds < 10) {
+          Haptics.play(Touch.send, Impact.light);
         }
         _loadedVersion = current?.version ?? 'empty';
         _keepPage(id, _loadedVersion!, page);

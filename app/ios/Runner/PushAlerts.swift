@@ -256,11 +256,12 @@ final class PushAlerts {
     guard info["syncReads"] as? String == "1", enabled else { return done(.noData) }
     let base = self.base
     network.async {
-      guard let reads = HubRequest.json(base, "deliveries")?["reads"] as? [[String: Any]] else {
+      let batch = HubRequest.json(base, "deliveries")
+      guard let reads = batch?["reads"] as? [[String: Any]] else {
         return DispatchQueue.main.async { done(.failed) }
       }
       var seen: [String: Int64] = [:]
-      for read in reads {
+      for read in reads + (batch?["threadReads"] as? [[String: Any]] ?? []) {
         if let room = read["id"] as? String { seen[room] = (read["readSeq"] as? NSNumber)?.int64Value ?? 0 }
       }
       self.dismiss({ info in

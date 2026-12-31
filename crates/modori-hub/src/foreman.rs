@@ -356,6 +356,7 @@ impl Store {
         let rows = self.rows(
             "SELECT id,title,program FROM works w WHERE room=?1 AND state IN ('working','needs_input') AND NOT EXISTS
              (SELECT 1 FROM deliveries d, json_each(d.data,'$.handed') h WHERE d.audience='engine' AND json_extract(h.value,'$.id')=w.id)
+             AND NOT EXISTS (SELECT 1 FROM messages m, json_each(m.data,'$.works') k WHERE json_extract(k.value,'$.id')=w.id)
              ORDER BY created",
             [ROOM],
         )?;

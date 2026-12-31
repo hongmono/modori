@@ -8,6 +8,8 @@ use tokio::time::Instant;
 const RELAY: &str = env!("BRAND_PUSH_RELAY");
 /// A relay over its own daily quota may answer without saying for how long.
 const LIMIT_PAUSE: Duration = Duration::from_secs(3600);
+/// A message waits this part of a minute for the owner to read it.
+const GRACE: u32 = 30;
 const DAY: Duration = Duration::from_secs(86400);
 
 /// In the order they are sent.
@@ -42,6 +44,8 @@ pub(super) struct Push {
     /// The waiting time everything here is counted in. Tests shorten it.
     pub minute: Duration,
     pending: Vec<Signal>,
+    /// The first message of `pending`, as its number among the deliveries.
+    first: Option<i64>,
     wake: Arc<tokio::sync::Notify>,
 }
 impl Default for Push {
@@ -56,6 +60,7 @@ impl Default for Push {
             relay: local.unwrap_or_else(|| RELAY.into()),
             minute: Duration::from_secs(60),
             pending: vec![],
+            first: None,
             wake: Default::default(),
         }
     }
@@ -87,6 +92,8 @@ struct Slot {
     /// Nothing is sent before this. A signal that comes earlier waits instead of getting lost.
     open: Instant,
     retried: bool,
+    /// The oldest delivery that this signal is about.
+    from: Option<i64>,
 }
 impl Slot {
     fn new(now: Instant) -> Self {
@@ -94,11 +101,17 @@ impl Slot {
             due: None,
             open: now,
             retried: false,
+            from: None,
         }
     }
     fn ask(&mut self, now: Instant) {
         self.due = Some(now.max(self.open));
         self.retried = false;
+    }
+    /// Nothing is left to tell this phone.
+    fn rest(&mut self) {
+        self.due = None;
+        self.from = None;
     }
     fn answered(&mut self, answer: &Answer, signal: Signal, now: Instant, minute: Duration) {
         self.due = None;
@@ -132,6 +145,12 @@ impl Store {
     /// Never waits for the relay. `direct` is for an extension that sends its own pushes.
     pub(super) fn wake_phones(&mut self, signal: Signal, mut direct: V) -> Result<()> {
         if self.relayed() {
+            if signal == Message && self.push.first.is_none() {
+                self.push.first = Some(self.scalar(
+                    "SELECT coalesce(max(seq) FILTER (WHERE json_extract(data,'$.messageId')=?),max(seq),0) FROM deliveries WHERE audience='phone'",
+                    [s(&direct["id"])],
+                )?);
+            }
             if !self.push.pending.contains(&signal) {
                 self.push.pending.push(signal);
             }
@@ -147,6 +166,15 @@ impl Store {
             self.rpc("notify", direct)?;
         }
         Ok(())
+    }
+    /// Whether the owner has not yet read one of the messages from this delivery on.
+    fn unheard(&self, from: i64) -> Result<bool> {
+        Ok(self.scalar(
+            "SELECT count(*) FROM deliveries d LEFT JOIN messages m ON m.id=json_extract(d.data,'$.messageId')
+             LEFT JOIN owner_reads o ON o.room=json_extract(d.data,'$.channelId')
+             WHERE d.audience='phone' AND d.seq>=? AND coalesce(json_extract(d.data,'$.messageSeq'),m.seq,9e18)>coalesce(o.readSeq,0)",
+            [from],
+        )? > 0)
     }
     /// Two apps of this hub on one phone must not both ring. These are the other apps on phones
     /// the relay reaches. `ring_other` rings them for each message the relay did not deliver.
@@ -361,9 +389,10 @@ pub(super) async fn run(h: Hub) -> Result<()> {
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok((phones, std::mem::take(&mut st.push.pending)))
+            let first = st.push.first.take();
+            Ok((phones, std::mem::take(&mut st.push.pending), first))
         });
-        let Ok((phones, signals)) = read.await else {
+        let Ok((phones, signals, first)) = read.await else {
             eprintln!("phone alerts: database unavailable");
             tokio::time::sleep(minute).await;
             wake.notify_one();
@@ -376,10 +405,17 @@ pub(super) async fn run(h: Hub) -> Result<()> {
                 let slot = slots
                     .entry((phone.device.clone(), *signal))
                     .or_insert_with(|| Slot::new(now));
-                slot.ask(now);
+                // Who reads it at once, here or on another device, needs no alert.
+                let grace = if *signal == Message {
+                    minute / GRACE
+                } else {
+                    Duration::ZERO
+                };
+                slot.ask(now + grace);
+                slot.from = slot.from.or(first.filter(|_| *signal == Message));
                 // Over the daily limit. The other app rings now, so nothing may follow later.
                 if *signal == Message && slot.open > now && other_rang(&h, &phone.device).await {
-                    slot.due = None;
+                    slot.rest();
                 }
             }
         }
@@ -393,14 +429,23 @@ pub(super) async fn run(h: Hub) -> Result<()> {
                 {
                     continue;
                 }
+                if let Some(from) = slots.get(&key).and_then(|s| s.from)
+                    && !h.run(move |st| st.unheard(from)).await.unwrap_or(true)
+                {
+                    slots.entry(key).and_modify(Slot::rest);
+                    continue;
+                }
                 let answer = send(&client, &relay, signal, &phone.handle, minute).await;
                 if let Some(slot) = slots.get_mut(&key) {
                     slot.answered(&answer, signal, Instant::now(), minute);
+                    if slot.due.is_none() {
+                        slot.from = None;
+                    }
                     if signal == Message
                         && answer != Answer::Sent
                         && other_rang(&h, &phone.device).await
                     {
-                        slot.due = None;
+                        slot.rest();
                     }
                 }
                 // A phone that wakes for a message fetches the read positions with it.

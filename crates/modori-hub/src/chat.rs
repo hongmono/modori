@@ -262,9 +262,26 @@ impl Store {
                         json!({"id":r["id"],"readSeq":r["readSeq"],"unreadCount":count,"badgeCount":badge})
                     })
                     .collect(),
-            )
+            );
+            // How far the threads were read. They have no place in the badge.
+            out["threadReads"] = V::Array(self.rows(
+                "SELECT room id,readSeq FROM owner_reads WHERE room IN (SELECT id FROM hidden_rooms) ORDER BY readSeq DESC LIMIT 200",
+                [],
+            )?);
         }
         Ok(out)
+    }
+    /// Whether reading from `before` to `seq` takes an alert from the phones. In a
+    /// thread most of what is read never rang.
+    fn clears(&self, room: &str, before: i64, seq: i64) -> Result<bool> {
+        if seq <= before || !(works::is(room) || spoken::is(room)) {
+            return Ok(seq > before);
+        }
+        Ok(self.scalar(
+            "SELECT count(*) FROM deliveries WHERE audience='phone' AND json_extract(data,'$.channelId')=?
+             AND json_extract(data,'$.messageSeq')>? AND json_extract(data,'$.messageSeq')<=?",
+            params![room, before, seq],
+        )? > 0)
     }
     pub(super) fn save_message(&self, room: &str, m: &V) -> Result<()> {
         self.execute(
@@ -473,7 +490,11 @@ impl Store {
         }
         if let Some(id) = m["action"].as_str() {
             let index = b["indices"][0].as_u64().ok_or(fail(400, "invalid input"))?;
-            m["answer"] = json!(self.action_answered(id, index)?);
+            let said = self.action_answered(id, index)?;
+            if let Some(work) = self.action_work(id)? {
+                m["works"] = json!([work]);
+            }
+            m["answer"] = json!(said);
             return Ok(());
         }
         // The program of an extension reads its own values. The engine is not asked.
@@ -582,8 +603,11 @@ impl Store {
         let room = spoken.as_deref().unwrap_or(room);
         if spoken::is(room) && spoken.is_none() {
             // Only the hub writes here.
-            check(!engine && cmd == "stop" && files.is_empty(), 403)?;
-            return self.call_stop(room);
+            check(!engine && files.is_empty(), 403)?;
+            check(matches!(cmd, "stop" | "read"), 403)?;
+            if cmd == "stop" {
+                return self.call_stop(room);
+            }
         }
         if self.c.transcript(room) {
             check(
@@ -681,7 +705,7 @@ impl Store {
             }
         }
         let read = cmd == "read";
-        if (read && n(&result["readSeq"]) > read_before)
+        if (read && self.clears(room, read_before, n(&result["readSeq"]))?)
             || engine
                 && matches!(cmd, "ask" | "login" | "form" | "send")
                 && self.reaches_phone(room, cmd != "send" || flag(&result["question"]))?

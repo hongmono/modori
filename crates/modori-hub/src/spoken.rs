@@ -169,8 +169,10 @@ impl Store {
     pub(super) fn call_threads(&self, since: &str) -> Result<Vec<V>> {
         self.rows(
             "SELECT c.*,r.version,r.activity,
-             (SELECT json_extract(data,'$.timestamp') FROM messages WHERE room=c.id ORDER BY seq DESC LIMIT 1) last
-             FROM calls c JOIN rooms r ON r.id=c.id WHERE c.begun>? ORDER BY c.begun DESC LIMIT 60",
+             (SELECT json_extract(data,'$.timestamp') FROM messages WHERE room=c.id ORDER BY seq DESC LIMIT 1) last,
+             coalesce((SELECT max(seq) FROM messages WHERE room=c.id AND json_extract(data,'$.author')='engine'),0) lastReply,
+             coalesce(o.readSeq,0) readSeq
+             FROM calls c JOIN rooms r ON r.id=c.id LEFT JOIN owner_reads o ON o.room=c.id WHERE c.begun>? ORDER BY c.begun DESC LIMIT 60",
             [since],
         )?
         .iter()
@@ -179,7 +181,7 @@ impl Store {
             let status = on.then_some("통화 중");
             // Nothing is written here: the owner speaks to the assistant in the chat.
             Ok(json!({"id":r["id"],"title":title(r),"forum":null,"tags":[],"version":r["version"],"activity":r["activity"],
-                "typing":on,"status":status,"lastReply":0,"readSeq":null,"unreadCount":0,"input":false,
+                "typing":on,"status":status,"lastReply":r["lastReply"],"readSeq":r["readSeq"],"unreadCount":i32::from(n(&r["lastReply"])>n(&r["readSeq"])),"input":false,
                 "state":if on { "working" } else { "done" },"startedAt":r["begun"],
                 "updatedAt":if r["ended"].is_null() { &r["last"] } else { &r["ended"] }}))
         })

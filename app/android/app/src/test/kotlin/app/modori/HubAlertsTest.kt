@@ -95,6 +95,19 @@ class HubAlertsTest {
         assertEquals(0, posted().size)
     }
 
+    @Test fun aThreadThatWasReadClearsItsAlertAndRingsNoMore() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        fun posted() = manager.activeNotifications.map { it.tag }
+        fun read(seq: Int) = HubAlerts.applyReads(context, JSONObject("""{"reads":[],"threadReads":[{"id":"work-1","readSeq":$seq}]}"""))
+        HubAlerts.deliver(context, "work-1", "q1", "question", 7, 1)
+        assertEquals(0, read(6).size)
+        assertEquals(listOf("room:work-1"), posted())
+        read(7)
+        HubAlerts.deliver(context, "work-1", "q1", "late", 7, 1)
+        assertEquals(emptyList<String>(), posted())
+    }
+
     @Test fun onlyReadNotificationsDisappear() {
         val context: Context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(NotificationManager::class.java)

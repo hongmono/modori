@@ -101,6 +101,12 @@ object HubAlerts {
             counts[room] = count
             readThrough(c, room, state.getLong("readSeq"), count)
         }
+        // Threads have no place in the badge.
+        val threads = batch.optJSONArray("threadReads") ?: return counts
+        for (i in 0 until threads.length()) {
+            val state = threads.getJSONObject(i)
+            readThrough(c, state.getString("id"), state.getLong("readSeq"), 0)
+        }
         return counts
     }
 

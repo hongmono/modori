@@ -915,7 +915,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
         ? math.max(MediaQuery.textScalerOf(context).scale(18) + progressInsets.vertical, compact ? 0.0 : 30.0) + 10
         : 0.0;
     final callHeight = _calling ? CallCapsule.height(context) : 0.0;
-    final space = height - trayHeight - quoteHeight - capsuleHeight - callHeight - (cramped ? 106 : 174);
+    final waiting = s.inHomeChannel && !cramped ? s.chat.waitingWork : const <Room>[];
+    final waitingHeight = waiting.isEmpty ? 0.0 : WaitingWork.height(context);
+    final space = height - trayHeight - quoteHeight - capsuleHeight - callHeight - waitingHeight - (cramped ? 106 : 174);
     final fieldHeight = space.clamp(26.0, height < 360 ? 64.0 : 220.0);
     return Stack(
       clipBehavior: Clip.none,
@@ -933,6 +935,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with SingleTickerProvid
                     ? _Footer(state: s)
                     : null,
               ),
+              Unfold(child: waiting.isEmpty ? null : WaitingWork(waiting)),
               Unfold(
                 instant: launching,
                 child: switch (s.chat.quote) {

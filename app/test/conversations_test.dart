@@ -204,6 +204,10 @@ void main() {
     await tester.pumpAndSettle();
     chat['activity'] = 41;
     chat['version'] = 'next';
+    // In the open room the new reply itself is felt, once.
+    final list = hub.contract['pages']['chat']['messages'] as List;
+    list.insert(0, {...list.first as Json, 'id': 'new', 'seq': 999, 'author': 'engine', 'timestamp': fixedNow.toUtc().toIso8601String()}..remove('question'));
+    await receive();
     await receive();
     expect(calls, ['HapticFeedbackType.lightImpact', 'HapticFeedbackType.lightImpact']);
     expect(state.chat.channelUnreadCount('chat'), 0);

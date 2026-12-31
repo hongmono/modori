@@ -214,6 +214,10 @@ impl Store {
         if room == "chat" || spoken::is(room) {
             return Ok(true);
         }
+        // Nobody can open the channel of the foreman.
+        if room == foreman::ROOM {
+            return Ok(false);
+        }
         // The chat tells how it ends. Everything after that is only in the thread.
         if works::is(room) {
             return Ok(question || self.work(room)?["told"] == 1);

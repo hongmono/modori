@@ -310,7 +310,8 @@ class AppState {
   Future<void> initNotifications() async {
     _alerts.setMethodCallHandler((call) async {
       if (call.method == 'foregroundMessage') {
-        Haptics.play(Touch.send, Impact.light);
+        // In the open room the reply itself is felt, see [ChatController.syncChat].
+        if (call.arguments != chat.roomId) Haptics.play(Touch.send, Impact.light);
         await chat.syncChat();
       }
       if (call.method == 'openRoom') {

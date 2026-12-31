@@ -117,6 +117,30 @@ async fn a_signal_is_the_handle_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn what_is_read_at_once_wakes_no_phone() {
+    let (relay, url) = Relay::start().await;
+    let (_tmp, mut st) = fixture();
+    st.push.relay = url;
+    // The owner gets 200 ms here.
+    st.push.minute = Duration::from_millis(200) * GRACE;
+    let h = hub(st);
+    tokio::spawn(run(h.clone()));
+    register(&h, "handle").await;
+    let messages = |relay: &Relay| relay.paths().iter().filter(|p| *p == "message").count();
+    say(&h, "one").await;
+    post(&h, "rooms/chat/read", json!({"seq":1})).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(messages(&relay), 0);
+    // One of two was read.
+    say(&h, "two").await;
+    say(&h, "three").await;
+    post(&h, "rooms/chat/read", json!({"seq":2})).await;
+    assert_eq!(messages(&relay), 0);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(messages(&relay), 1);
+}
+
+#[tokio::test]
 async fn without_a_relay_address_everything_stays_as_before() {
     let (_tmp, st) = fixture();
     assert_eq!(st.push.relay, env!("BRAND_PUSH_RELAY"));

@@ -80,7 +80,7 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
-  for (final hub in [ArchiveHub(archived: null), ArchiveHub(state: 'working'), ArchiveHub(state: 'needs_input')]) {
+  for (final hub in [ArchiveHub(archived: null), ArchiveHub(state: 'working')]) {
     testWidgets('no button to put away: ${hub.thread['state']}, ${hub.thread['archived']}', (t) async {
       final app = await pumpApp(t, phone, hub: hub);
       app.chat.openWork(id);
@@ -88,6 +88,18 @@ void main() {
       expect(button, findsNothing);
     });
   }
+
+  testWidgets('a question that nobody wants to answer is put away', (t) async {
+    final hub = ArchiveHub(state: 'needs_input');
+    final app = await pumpApp(t, phone, hub: hub);
+    app.chat.openWork(id);
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(hub.actions.last, {'room': id, 'command': 'archive', 'archived': true});
+    expect(app.chat.roomId, 'chat');
+    expect(find.byKey(const ValueKey('waiting-work')), findsNothing);
+  });
 
   testWidgets('the page of work opens a thread and gets it back', (t) async {
     final hub = ArchiveHub();
