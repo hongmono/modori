@@ -64,10 +64,7 @@ if [[ "$target" = hub ]]; then
     x86_64-apple-darwin) name=$slug-macos-x64 ;;
     *) echo "Unknown hub target: $2" >&2; exit 1 ;;
   esac
-  # The app and the hub of one release share one version.
-  MODORI_RELEASE_VERSION=$(sed -nE 's/^version: ([0-9.]+)[+].*/\1/p' app/pubspec.yaml)
-  export MODORI_RELEASE_VERSION CARGO_PROFILE_RELEASE_STRIP=symbols
-  test -n "$MODORI_RELEASE_VERSION"
+  export CARGO_PROFILE_RELEASE_STRIP=symbols
   # Rust strips a Mac program with a tool that looks for its library in the wrong folder. Without
   # it the build only warns, and the builder's folders stay in the file.
   DYLD_FALLBACK_LIBRARY_PATH=$(rustc --print sysroot)/lib; export DYLD_FALLBACK_LIBRARY_PATH
@@ -75,7 +72,7 @@ if [[ "$target" = hub ]]; then
   built=target/$2/release/modori
   check "$built"
   cp "$built" "$root/dist/$name"
-  echo "Hub $MODORI_RELEASE_VERSION: dist/$name"
+  echo "Hub: dist/$name"
   exit
 fi
 if [[ "$target" = android-core ]]; then

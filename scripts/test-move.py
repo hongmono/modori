@@ -232,7 +232,7 @@ def main(base):
         source.mkdir()
         kit.REPO = repo
         kit.copy_source(source, version, public, kit.NEW, github.base, False)
-        env = dict(os.environ, MODORI_RELEASE_VERSION=version, CARGO_TARGET_DIR=str(target), CARGO_PROFILE_DEV_DEBUG="0")
+        env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_PROFILE_DEV_DEBUG="0")
         subprocess.run(["cargo", "build", "--offline", "--locked", "-q", "-p", "modori-hub", "--features", "test-serve"], cwd=source, env=env, check=True)
         dest = base / f"hub-{version}"
         shutil.copy(target / "debug/modori", dest)

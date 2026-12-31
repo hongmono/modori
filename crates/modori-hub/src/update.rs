@@ -11,10 +11,7 @@ use tokio::{
     time::sleep,
 };
 
-pub const VERSION: &str = match option_env!("MODORI_RELEASE_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// GitHub repository and Ed25519 public key from branding.json. Empty in a fork
 /// until it names its own, so a fork never installs somebody else's hub.
 const RELEASES: &str = env!("BRAND_HUB_RELEASES");

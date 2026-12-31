@@ -28,7 +28,7 @@
 
 ## 서버 배포 서명
 
-1. `bash scripts/build-public.sh hub <Rust 대상>`으로 허브 두 개(`aarch64-apple-darwin`, `x86_64-apple-darwin`)를 빌드합니다. 버전은 `app/pubspec.yaml`에서 가져옵니다.
+1. `bash scripts/build-public.sh hub <Rust 대상>`으로 허브 두 개(`aarch64-apple-darwin`, `x86_64-apple-darwin`)를 빌드합니다. 버전은 `crates/modori-hub/Cargo.toml`에서 가져옵니다.
 2. `bash scripts/build-public.sh source 빈폴더`로 빌드에 쓴 소스를 받고, 그 폴더의 `dist/modori/`에 바이너리 2개를 넣습니다. 이후 명령은 그 폴더에서 실행합니다. macOS Developer ID 서명을 적용하려면 먼저 합니다.
 3. `sh scripts/package-kit.sh https://github.com/계정/저장소/releases/download/v1.2.3`으로 설치기와 해시 목록을 만듭니다. 설치기는 이 릴리스의 파일만 받습니다.
 4. 신뢰하는 컴퓨터에서 `python3 scripts/sign-hub-update.py v1.2.3 dist/modori`로 서명합니다. 비밀키는 서명 프로세스의 표준 입력으로만 전달하고 파일, 인수, CI에 넣지 않습니다. 공개는 [릴리스](modori-hub.md#릴리스) 순서를 따릅니다.

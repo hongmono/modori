@@ -49,7 +49,11 @@ cd app && flutter pub get --enforce-lockfile && flutter analyze && flutter test
 
 A release is a `v*` tag on `main`. There is no release branch.
 
-1. In `app/pubspec.yaml`, raise the version and the number after `+`. In `app/macos/Runner/Configs/AppInfo.xcconfig`, raise `MAC_BUILD`.
-2. Write `docs/release-notes/v<version>.md` in Korean, in the form of the previous one. Claim only what was tested.
+The hub and the apps have versions of their own. Release only the part that changed. The other one is not built and keeps its version.
+
+1. The new version is one above the latest release, whichever part that was. Give it to what changed:
+   - Hub: `version` in `crates/modori-hub/Cargo.toml`, then `cargo update -p modori-hub` for `Cargo.lock`.
+   - Apps: the version and the number after `+` in `app/pubspec.yaml`, and `MAC_BUILD` in `app/macos/Runner/Configs/AppInfo.xcconfig`.
+2. Write `docs/release-notes/v<version>.md` in Korean, in the form of the previous one. Say whether to update the hub, the app or both. Claim only what was tested.
 3. Ship it as `Release Modori <version>`, then tag that commit `v<version>` and push the tag.
-4. `.github/workflows/release.yml` builds and signs everything, tests the update and waits. Only the owner approves publishing. Never approve it yourself.
+4. `.github/workflows/release.yml` builds and signs what is new, tests the update and waits. Only the owner approves publishing. Never approve it yourself.

@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import socket
 import subprocess
@@ -105,6 +106,10 @@ class GitHub:
         if action == "view":
             return 0, json.dumps({"isDraft": releases[tag]["draft"], "assets": [
                 {"name": p.name, "digest": "sha256:" + sha(p), "state": "uploaded"} for p in sorted(folder.iterdir())]}), ""
+        if action == "download":
+            for name in [args[i + 1] for i, a in enumerate(args) if a == "--pattern"]:
+                shutil.copy(folder / name, args[args.index("--dir") + 1])
+            return 0, "", ""
         if action == "upload":
             for path in [Path(a) for a in args if a.startswith("/")]:
                 if self.uploads_left == 0:
@@ -130,13 +135,22 @@ class GitHub:
         return False
 
 
-def copy_source(dest, version, public, hub_releases, server, old):
+def set_hub_version(source, version):
+    for name, before in (("crates/modori-hub/Cargo.toml", ""), ("Cargo.lock", 'name = "modori-hub"\n')):
+        path = source / name
+        text, found = re.subn(f'^{before}version = "[^"]+"$', f'{before}version = "{version}"', path.read_text(encoding="utf8"), flags=re.M)
+        assert found == 1, name
+        path.write_text(text, encoding="utf8")
+
+
+def copy_source(dest, version, public, hub_releases, server, old, app=None):
     """The committed sources as build-public.sh prepares them, talking to the stand-in."""
     for name in ("crates", "skills", "docs", "hub/examples", "app/assets/character", "branding", "scripts"):
         shutil.copytree(REPO / name, dest / name, ignore=shutil.ignore_patterns("target", "__pycache__"), dirs_exist_ok=True)
     for name in ("Cargo.toml", "Cargo.lock", "branding.json"):
         shutil.copy(REPO / name, dest / name)
-    (dest / "app/pubspec.yaml").write_text(f"name: modori\nversion: {version}+7\n")
+    (dest / "app/pubspec.yaml").write_text(f"name: modori\nversion: {app or version}+7\n")
+    set_hub_version(dest, version)
     brand = json.loads((dest / "branding.json").read_text(encoding="utf8"))
     brand.update(slug="modori", nameEn="Modori", appReleases=NEW, hubReleases=hub_releases, hubUpdateKey=public)
     (dest / "branding.json").write_text(json.dumps(brand, ensure_ascii=False), encoding="utf8")
@@ -164,41 +178,43 @@ def main(base):
     public = base64.b64encode(subprocess.check_output(["openssl", "pkey", "-pubout", "-outform", "DER"], input=key)[-32:]).decode()
     (base / "key.pem").write_bytes(key)
 
-    def build(version, hub_releases=NEW, old=False):
+    def build(version, hub_releases=NEW, old=False, app=None):
         source = base / "source"
         shutil.rmtree(source, ignore_errors=True)
         source.mkdir()
-        copy_source(source, version, public, hub_releases, github.base, old)
-        env = dict(os.environ, MODORI_RELEASE_VERSION=version, CARGO_TARGET_DIR=str(base / "target"), CARGO_PROFILE_DEV_DEBUG="0")
+        copy_source(source, version, public, hub_releases, github.base, old, app)
+        env = dict(os.environ, CARGO_TARGET_DIR=str(base / "target"), CARGO_PROFILE_DEV_DEBUG="0")
         subprocess.run(["cargo", "build", "--offline", "--locked", "-q", "-p", "modori-hub", "--features", "test-serve"], cwd=source, env=env, check=True)
         dest = base / f"hub-{version}"
         shutil.copy(base / "target/debug/modori", dest)
-        kept = base / f"source-{version}"
+        kept = base / f"source-{version}-{app}"
         source.rename(kept)
         return dest, kept
 
-    def release(version):
-        """What a maintainer holds before publishing. The other hub gets a stand-in with the same strings."""
-        hub, source = build(version)
+    def release(version, hub=None, app=None):
+        """What a maintainer holds before publishing. The other hub gets a stand-in with the same strings.
+        `hub` or `app` is the earlier version of the part that is not new."""
+        built, source = build(hub or version, app=app or version)
         tool = load(source / "scripts/public-release.py", "release_" + version.replace(".", "_"))
         folder = source / "dist/modori"
         folder.mkdir(parents=True)
-        for name in tool.BINARIES:
-            if name == HOST:
-                shutil.copy(hub, folder / name)
-            else:
-                (folder / name).write_bytes(f"{name} {NEW} {version}".encode())
-        subprocess.run(["sh", "scripts/package-kit.sh", f"https://github.com/{NEW}/releases/download/v{version}"], cwd=source, check=True, stdout=subprocess.DEVNULL)
-        subprocess.run([sys.executable, "-B", "scripts/sign-hub-update.py", f"v{version}", folder], cwd=source, check=True,
-                       env={**os.environ, "MODORI_HUB_SIGNING_KEY": str(base / "key.pem")})
-        for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg"):
-            (folder / name).write_bytes(f"{name} {version}".encode())
+        if not hub:
+            for name in tool.BINARIES:
+                if name == HOST:
+                    shutil.copy(built, folder / name)
+                else:
+                    (folder / name).write_bytes(f"{name} {NEW} {version}".encode())
+            subprocess.run(["sh", "scripts/package-kit.sh", f"https://github.com/{NEW}/releases/download/v{version}"], cwd=source, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([sys.executable, "-B", "scripts/sign-hub-update.py", f"v{version}", folder], cwd=source, check=True,
+                           env={**os.environ, "MODORI_HUB_SIGNING_KEY": str(base / "key.pem")})
+        if not app:
+            for name in ("modori.apk", "modori-macos.zip", "modori-macos.dmg"):
+                (folder / name).write_bytes(f"{name} {version}".encode())
         # Reading a signed APK and a notarized app needs real ones.
         read_mac, tool.ON_MAC = tool.mac, True
         tool.read_mac = read_mac
-        tool.PACKAGES = {name: (package, lambda path: (version, 7)) for name, (package, _) in tool.PACKAGES.items()}
-        tool.disk_image = lambda path: (version, 7)
-        tool.prepare("v" + version, folder)
+        tool.PACKAGES = {name: (package, lambda path: (app or version, 7)) for name, (package, _) in tool.PACKAGES.items()}
+        tool.disk_image = lambda path: (app or version, 7)
 
         def run(*args, **_):
             code, out, err = github.gh([str(a) for a in args][1:])
@@ -219,6 +235,7 @@ def main(base):
                 return subprocess.CompletedProcess(args, code, out.encode(), err.encode())
 
         tool.run, tool.subprocess = run, Gh
+        tool.prepare("v" + version, folder)
         return tool, folder
 
     def refused(action):
@@ -386,12 +403,32 @@ os.execv("/usr/bin/curl", ["curl", "--noproxy", "*", *args])
         update("1.2.0")
         assert call(path="rooms/chat/messages")["messages"][0]["text"] == "before the move"
         print("With the old repository gone, the same hub went on to 1.2.0 from the new one")
+
+        # 6. The hub and the apps go on alone. The part that is not new stays as it was published.
+        def alone(version, **kept):
+            nonlocal server
+            before = {n: github.fetch(latest + n) for n in names}
+            tool, folder = release(version, **kept)
+            tool.publish("v" + version, folder)
+            part = "HUB" if "hub" in kept else "APPS"
+            assert all((github.fetch(latest + n) == before[n]) == (n in getattr(tool, part)) for n in names)
+            server.terminate()
+            server.wait(timeout=10)
+            server = subprocess.Popen([old, "serve"], env=env)
+
+        assert "never published" in refused(lambda: release("1.3.0", app="1.1.9"))
+        alone("1.3.0", app="1.2.0")
+        update("1.3.0")
+        install(NEW, "1.3.0")
+        apps(NEW)
+        alone("1.4.0", hub="1.3.0")
+        assert "latest" not in wait(lambda s: s["version"] == "1.3.0"), "an app release offered a hub"
+        install(NEW, "1.3.0")
+        apps(NEW)
+        print("The hub went on to 1.3.0 without the apps, then the apps to 1.4.0 without the hub")
     finally:
         server.terminate()
         server.wait(timeout=10)
-    install(NEW, "1.2.0")
-    apps(NEW)
-    print("Install command, hub and apps all read v1.2.0")
 
 
 if __name__ == "__main__":

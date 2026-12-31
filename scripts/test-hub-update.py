@@ -18,6 +18,7 @@ import base64
 
 repo = Path(__file__).resolve().parents[1]
 signer = runpy.run_path(str(repo/"scripts/sign-hub-update.py"))
+kit = runpy.run_path(str(repo/"scripts/test-public-release.py"))
 
 
 def test(base):
@@ -50,7 +51,8 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
     asset=brand["slug"]+"-macos"+("-arm64" if platform.machine() in ("arm64","aarch64") else "-x64")
     binary=base/"installed"
     for v,dest in [("1.0.0",binary),("1.1.0",release/asset)]:
-        env=dict(os.environ,MODORI_RELEASE_VERSION=v,CARGO_TARGET_DIR=str(base/"target"),CARGO_PROFILE_DEV_DEBUG="0")
+        kit["set_hub_version"](project,v)
+        env=dict(os.environ,CARGO_TARGET_DIR=str(base/"target"),CARGO_PROFILE_DEV_DEBUG="0")
         subprocess.run(["cargo","build","--offline","--locked","-q","-p","modori-hub","--features","test-serve"],cwd=project,env=env,check=True)
         shutil.copy(base/"target/debug/modori",dest)
     def publish(v):

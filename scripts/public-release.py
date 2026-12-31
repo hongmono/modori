@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Put the app, the hub and every installer of one version into one GitHub release.
+"""Put the apps, the hub and its installer into one GitHub release.
 
-usage: scripts/public-release.py prepare TAG DIR   write release.json and release-macos.json
+usage: scripts/public-release.py parts TAG         which of hub and app are new in TAG
+       scripts/public-release.py prepare TAG DIR   fetch the part that is not new, describe new apps
        scripts/public-release.py check TAG DIR     every file is there and belongs to TAG
        scripts/public-release.py draft TAG DIR     check, then put the files in a draft nobody else sees
        scripts/public-release.py publish TAG DIR   the same, then make it the latest
 
-All but publish read Apple's signatures and need a Mac. Elsewhere publish only takes a draft
-that holds exactly these files already.
+The hub and the apps have versions of their own (SOURCES), out of one row of numbers: a release
+gives its number to what is new in it. The other part keeps its version and comes, unchanged,
+from the release of that version.
+
+prepare, check and draft read Apple's signatures and need a Mac. Elsewhere publish only takes a
+draft that holds exactly these files already.
 
 Run it in the source the files were built from: branding.json names the repository.
 The install command, the hub and the apps all read the newest release. A release that
@@ -32,6 +37,9 @@ SLUG = BRAND["slug"]
 BINARIES = [f"{SLUG}-{target}" for target in ("macos-arm64", "macos-x64")]
 HUB = [*BINARIES, "install.sh", "SHA256SUMS", "SHA256SUMS.sig", "hub-update.json"]
 APPS = ["modori.apk", "release.json", "modori-macos.zip", "release-macos.json", "modori-macos.dmg"]
+FILES = {"hub": HUB, "app": APPS}
+SOURCES = {"hub": ("crates/modori-hub/Cargo.toml", r'^version = "(\S+)"$'),
+           "app": ("app/pubspec.yaml", r"^version: (\S+)\+\d+$")}
 
 
 def sha256(path):
@@ -117,15 +125,28 @@ def repository():
     return BRAND["appReleases"]
 
 
-def version_of(tag):
-    need(re.fullmatch(r"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag), "the tag must look like v1.2.3")
-    source = re.search(r"^version: (\S+)\+\d+$", (ROOT / "app/pubspec.yaml").read_text(encoding="utf8"), re.M)[1]
-    need(source == tag[1:], f"this source is {source}, not {tag[1:]}")
-    return source
+def versions_of(tag):
+    """The versions of the hub and the apps in this release. The newer one is the tag."""
+    number = r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}"
+    need(re.fullmatch("v" + number, tag), "the tag must look like v1.2.3")
+    versions = {part: re.search(line, (ROOT / path).read_text(encoding="utf8"), re.M)[1] for part, (path, line) in SOURCES.items()}
+    need(all(re.fullmatch(number, v) for v in versions.values())
+         and max(versions.values(), key=lambda v: [int(n) for n in v.split(".")]) == tag[1:],
+         f"in this source the hub is {versions['hub']} and the app {versions['app']}, so this is not {tag[1:]}")
+    return versions
 
 
 def prepare(tag, folder, notes=""):
-    version = version_of(tag)
+    versions, repo = versions_of(tag), repository()
+    for part, version in versions.items():
+        if version != tag[1:]:
+            released = view(f"v{version}", repo)
+            need(released and not released["isDraft"], f"the {part} is still {version}, which was never published")
+            run("gh", "release", "download", f"v{version}", "--repo", repo, "--dir", folder,
+                *[word for name in FILES[part] for word in ("--pattern", name)])
+    version = versions["app"]
+    if version != tag[1:]:
+        return
     for name, (package, read) in PACKAGES.items():
         found, code = read(folder / package)
         need(found == version, f"{package} is {found}, not {version}")
@@ -135,7 +156,7 @@ def prepare(tag, folder, notes=""):
 
 
 def check(tag, folder):
-    repo, version = repository(), version_of(tag)
+    repo, versions = repository(), versions_of(tag)
     present = {p.name for p in folder.iterdir()}
     names = HUB + APPS
     need(not set(names) - present, "missing " + ", ".join(sorted(set(names) - present)))
@@ -144,7 +165,7 @@ def check(tag, folder):
     # The apps refuse a package whose hash differs from this list.
     for name, (package, read) in PACKAGES.items():
         listed = json.loads((folder / name).read_text(encoding="utf8"))
-        need((listed["versionName"], listed["versionCode"]) == read(folder / package) and listed["versionName"] == version
+        need((listed["versionName"], listed["versionCode"]) == read(folder / package) and listed["versionName"] == versions["app"]
              and listed["sha256"] == sha256(folder / package), f"{name} does not describe {package}")
         need(listed.get("platform") == PLATFORMS[name].get("platform"), f"{name} must say platform {PLATFORMS[name].get('platform')}")
     need(not ON_MAC or disk_image(folder / "modori-macos.dmg") == PACKAGES["release-macos.json"][1](folder / "modori-macos.zip"), "modori-macos.dmg holds another app than modori-macos.zip")
@@ -157,14 +178,14 @@ def check(tag, folder):
     verify(manifest, base64.b64decode(signed["signature"]), "hub-update.json")
     verify((folder / "SHA256SUMS").read_bytes(), (folder / "SHA256SUMS.sig").read_bytes(), "SHA256SUMS.sig")
     hub = json.loads(manifest)
-    need(hub["product"] == SLUG and hub["version"] == version
+    need(hub["product"] == SLUG and hub["version"] == versions["hub"]
          and {name: item["sha256"] for name, item in hub["assets"].items()} == hashes, "hub-update.json describes other files")
     # A hub keeps asking the address it was built with. An installer keeps loading from the one written into it.
     for name in BINARIES:
         data = (folder / name).read_bytes()
-        need(repo.encode() in data and version.encode() in data, f"{name} was not built as {version} for {repo}")
+        need(repo.encode() in data and versions["hub"].encode() in data, f"{name} was not built as {versions['hub']} for {repo}")
     for name in ("install.sh",):
-        need(f"'https://github.com/{repo}/releases/download/{tag}'" in (folder / name).read_text(encoding="utf8"),
+        need(f"'https://github.com/{repo}/releases/download/v{versions['hub']}'" in (folder / name).read_text(encoding="utf8"),
              f"{name} loads from another address")
     return names
 
@@ -180,28 +201,29 @@ def verify(data, signature, name):
     need(done.returncode == 0, f"{name} is not signed with hubUpdateKey")
 
 
+def view(tag, repo):
+    seen = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft,assets"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if seen.returncode and b"release not found" not in seen.stderr:
+        sys.exit(seen.stderr.decode())
+    return json.loads(seen.stdout) if not seen.returncode else None
+
+
 def draft(tag, folder, fill=True):
     """Fill the draft and compare every file that GitHub holds."""
     names, repo = check(tag, folder), repository()
     local = {name: "sha256:" + sha256(folder / name) for name in names}
 
-    def view():
-        seen = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft,assets"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if seen.returncode and b"release not found" not in seen.stderr:
-            sys.exit(seen.stderr.decode())
-        return json.loads(seen.stdout) if not seen.returncode else None
-
-    release = view()
+    release = view(tag, repo)
     need(release or fill, f"there is no draft {tag}")
     if release is None:
         run("gh", "release", "create", tag, "--repo", repo, "--verify-tag", "--draft", "--title", f"{BRAND['nameEn']} {tag}", "--notes", "")
-        release = view()
+        release = view(tag, repo)
     need(release["isDraft"], f"{tag} is already published. Use a new version")
     uploaded = {a["name"]: a["digest"] for a in release["assets"]}
     missing = [name for name in names if uploaded.get(name) != local[name]]
     if missing and fill:
         run("gh", "release", "upload", tag, *[folder / name for name in missing], "--repo", repo, "--clobber")
-    held = {a["name"]: a["digest"] for a in view()["assets"] if a["state"] == "uploaded"}
+    held = {a["name"]: a["digest"] for a in view(tag, repo)["assets"] if a["state"] == "uploaded"}
     need(held == local, "the draft on GitHub differs in " + ", ".join(sorted(n for n in held.keys() | local.keys() if held.get(n) != local.get(n))))
     return repo
 
@@ -216,13 +238,17 @@ def publish(tag, folder):
 
 
 def main(args):
+    if len(args) == 2 and args[0] == "parts":
+        for part, version in versions_of(args[1]).items():
+            print(f"{part}={str(version == args[1][1:]).lower()}")
+        return
     if len(args) != 3 or args[0] not in ("prepare", "check", "draft", "publish") or not Path(args[2]).is_dir():
         sys.exit(__doc__)
     action, tag, folder = args[0], args[1], Path(args[2])
     need(ON_MAC or action == "publish", f"{action} reads Apple's signatures and needs a Mac")
     if action == "prepare":
         prepare(tag, folder)
-        print("Wrote release.json and release-macos.json")
+        print("The hub is {hub} and the app {app}".format(**versions_of(tag)))
     elif action == "check":
         print(f"{len(check(tag, folder))} files ready for {tag}")
     elif action == "draft":

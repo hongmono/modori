@@ -98,7 +98,7 @@ openssl genpkey -algorithm ED25519 -out ~/hub-signing.pem
 openssl pkey -in ~/hub-signing.pem -pubout -outform DER | tail -c 32 | base64
 ```
 
-배포할 때는 Apple 칩과 Intel용 허브를 `MODORI_RELEASE_VERSION=1.2.0`으로 빌드합니다. 버전은 `app/pubspec.yaml`의 `+` 앞부분과 같게 합니다. 실행 파일의 이름을 `<slug>-macos-arm64`와 `<slug>-macos-x64`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
+배포할 때는 `crates/modori-hub/Cargo.toml`의 `version`을 `1.2.0`으로 바꾸고 `cargo update -p modori-hub`를 실행한 뒤 Apple 칩과 Intel용 허브를 빌드합니다. 실행 파일의 이름을 `<slug>-macos-arm64`와 `<slug>-macos-x64`로 바꿔 `dist/<slug>/`에 두고 실행합니다.
 
 ```sh
 sh scripts/package-kit.sh https://github.com/계정/저장소/releases/download/v1.2.0
@@ -109,7 +109,7 @@ MODORI_HUB_SIGNING_KEY=~/hub-signing.pem python3 scripts/sign-hub-update.py v1.2
 
 앱과 허브를 같은 저장소의 같은 릴리스에 올립니다. `appReleases`와 `hubReleases`에 같은 저장소를 넣습니다. 모두 최신 릴리스를 읽으므로 **빠진 파일이 있는 릴리스를 최신으로 공개하면 업데이트가 끊깁니다.** 아래 명령은 파일이 모두 있을 때만 공개합니다.
 
-서명한 `modori.apk`, 공증한 `modori-macos.zip`과 `modori-macos.dmg`를 허브 파일과 같은 폴더에 둡니다. 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
+서명한 `modori.apk`, 공증한 `modori-macos.zip`과 `modori-macos.dmg`를 허브 파일과 같은 폴더에 둡니다. 허브만 또는 앱만 새로 낼 때는 새 파일만 두면 `prepare`가 나머지를 이전 릴리스에서 받습니다([버전](modori-hub.md#릴리스)). 저장소에는 `v1.2.0` 태그를 먼저 올립니다. [GitHub CLI](https://cli.github.com) 로그인, Android SDK, Mac이 필요합니다.
 
 ```sh
 python3 scripts/public-release.py prepare v1.2.0 dist/<slug>
@@ -119,7 +119,7 @@ python3 scripts/public-release.py publish v1.2.0 dist/<slug>
 
 ### 공식 릴리스
 
-공식 앱과 허브는 이 저장소의 [`release.yml`](../.github/workflows/release.yml)이 만듭니다. `v1.2.0` 태그를 올리면 시작합니다.
+공식 앱과 허브는 이 저장소의 [`release.yml`](../.github/workflows/release.yml)이 만듭니다. `v1.2.0` 태그를 올리면 시작합니다. 버전이 태그와 같은 쪽만 빌드합니다. 허브만 새것이면 앱과 iPhone 작업을 건너뛰고, 앱만 새것이면 허브 작업과 허브 업데이트 시험을 건너뜁니다. 건너뛴 쪽은 이미 공개한 파일을 그대로 올립니다.
 
 1. 허브 두 개(Apple 칩, Intel)와 Android, macOS 앱을 빌드합니다. 허브는 빌드한 컴퓨터에서 설치, 사용, 제거까지 해 봅니다. 같은 때 **iphone** 작업이 iPhone 앱을 빌드해 서명합니다.
 2. 하나라도 실패하면 여기서 멈춥니다. 허브가 성공하면 **sign hubs** 작업이 Mac 허브를 서명하고 공증하고, 허브 업데이트에 서명합니다. 앱도 모두 성공하면 **sign** 작업이 Mac 앱을 서명하고 공증하고, APK를 서명한 뒤 모든 파일을 확인해 비공개 초안에 올립니다.
