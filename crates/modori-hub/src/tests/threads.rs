@@ -406,3 +406,16 @@ async fn a_hub_of_before_keeps_one_link_for_each_work() {
     assert_eq!(named, [true, false, false]);
     assert_eq!(on(&h, |st| st.work(&id))["told"], 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hub_from_before_the_foreman_opens() {
+    let (_tmp, h) = setup();
+    let c = h.store.lock().unwrap().c.clone();
+    let file = c.db.clone();
+    drop(h);
+    rusqlite::Connection::open(&file)
+        .unwrap()
+        .execute_batch("ALTER TABLE works DROP COLUMN told; ALTER TABLE works DROP COLUMN archived; DROP TABLE tasks;")
+        .unwrap();
+    Store::open(c).unwrap();
+}

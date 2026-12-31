@@ -291,21 +291,29 @@ impl Store {
     /// Until 0.4.5 every message about a piece of work named it, and the chat told
     /// everything that was said in a thread.
     pub(super) fn threads_only(&self) -> Result<()> {
-        let old = self.scalar(
-            "SELECT count(*) FROM pragma_table_info('works') WHERE name='told'",
-            [],
-        )? == 0;
-        if !old {
+        let old = |table: &str| -> Result<bool> {
+            Ok(self.scalar(
+                "SELECT count(*) FROM pragma_table_info(?) WHERE name='told'",
+                [table],
+            )? == 0)
+        };
+        if !old("works")? {
             return Ok(());
         }
+        // Until 0.3.2 there were no tasks. That table has just been made as it is now.
+        let tasks = old("tasks")?;
         self.transactionally(|| {
             self.execute_batch(
                 "ALTER TABLE works ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
                  ALTER TABLE works ADD COLUMN archived INTEGER;
-                 ALTER TABLE tasks ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
-                 UPDATE works SET told=1 WHERE state NOT IN ('working','needs_input');
-                 UPDATE tasks SET told=1 WHERE state NOT IN ('working','needs_input');",
+                 UPDATE works SET told=1 WHERE state NOT IN ('working','needs_input');",
             )?;
+            if tasks {
+                self.execute_batch(
+                    "ALTER TABLE tasks ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
+                     UPDATE tasks SET told=1 WHERE state NOT IN ('working','needs_input');",
+                )?;
+            }
             let mut named = std::collections::HashSet::new();
             for row in self.rows(
                 "SELECT room,data FROM messages WHERE json_extract(data,'$.works') IS NOT NULL ORDER BY seq",
