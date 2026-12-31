@@ -95,7 +95,7 @@ class _LinkedTextState extends State<LinkedText> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // As long as what was written, so that [glyphRect] finds its way.
-                Text(_shown.substring(start, words).replaceFirst('-', '•'), style: widget.style),
+                Text(_shown.substring(start, words).replaceFirst(RegExp('[-*]'), '•'), style: widget.style),
                 Flexible(child: _text(words, end)),
               ],
             ),

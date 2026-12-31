@@ -23,8 +23,8 @@ String _enter(String text) {
 
 void main() {
   test('only a mark at the start of a line makes an item', () {
-    expect(_items('살 것\n- 우유\n  - 저지방\n1. 빵\n끝'), ['- 우유', '  - 저지방', '1. 빵']);
-    expect(_items('-우유\n1.5배\n2026. 12. 31. 회의\n12. 31. 회의\n- \n a - b\n--- 줄\n* 별'), isEmpty);
+    expect(_items('살 것\n- 우유\n  * 저지방\n1. 빵\n끝'), ['- 우유', '  * 저지방', '1. 빵']);
+    expect(_items('-우유\n1.5배\n2026. 12. 31. 회의\n12. 31. 회의\n- \n a - b\n--- 줄\n*별* 셋\n**굵게** 씀\n2 * 3'), isEmpty);
     expect(_items('```\n- a\n```\n- b\n```\n- c'), ['- b']);
     const text = '\n앞\n\n- 하나\n- 둘\n뒤\n';
     expect(listParts(text).map((p) => text.substring(p.start, p.end)).join('\n'), text);
@@ -32,6 +32,8 @@ void main() {
 
   test('a line break begins the next item and an empty item ends the list', () {
     expect(_enter('- 우유|'), '- 우유\n- |');
+    expect(_enter('  * 우유|'), '  * 우유\n  * |');
+    expect(_enter('* 우유\n* |'), '* 우유\n|');
     expect(_enter('앞\n  9. 빵|\n뒤'), '앞\n  9. 빵\n  10. |\n뒤');
     expect(_enter('- 우|유'), '- 우\n- |유');
     expect(_enter('- 우유\n- |'), '- 우유\n|');
@@ -120,7 +122,7 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: Center(
-          child: SizedBox(width: 200, child: LinkedText('- $long\n끝', style: const TextStyle(fontSize: 15, height: 1.5))),
+          child: SizedBox(width: 200, child: LinkedText('* $long\n끝', style: const TextStyle(fontSize: 15, height: 1.5))),
         ),
       ),
     );

@@ -1,6 +1,6 @@
-/// A mark at the start of a line: `- ` or `1. `. Two digits at most, and no
+/// A mark at the start of a line: `- `, `* ` or `1. `. Two digits at most, and no
 /// second number after it, so that dates stay text.
-final _item = RegExp(r'^( *)(?:-|(\d{1,2})\.(?! *\d+\.(?: |$))) +');
+final _item = RegExp(r'^( *)(?:([-*])|(\d{1,2})\.(?! *\d+\.(?: |$))) +');
 final _fence = RegExp(r'^ *(?:```|~~~)');
 
 /// A part of a message from [start] to [end]: an item of a list, whose words
@@ -40,7 +40,7 @@ List<ListPart> listParts(String text) {
   final stop = text.indexOf('\n', at);
   final after = text.substring(at, stop < 0 ? text.length : stop);
   if (mark.end == before.length && after.trim().isEmpty) return (from: start, insert: '');
-  final number = int.tryParse(mark[2] ?? '');
+  final number = int.tryParse(mark[3] ?? '');
   if (number == 99) return null;
-  return (from: at, insert: '\n${mark[1]}${number == null ? '-' : '${number + 1}.'} ');
+  return (from: at, insert: '\n${mark[1]}${number == null ? mark[2] : '${number + 1}.'} ');
 }
