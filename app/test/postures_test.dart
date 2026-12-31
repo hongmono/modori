@@ -19,6 +19,8 @@ Future<void> capture(WidgetTester tester, String name) async {
     for (final partner in ['sky', 'sea']) {
       await precacheImage(partnerImage(partner), context);
     }
+    // An icon shows once its colours are known.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
   });
   await tester.pumpAndSettle();
   await expectLater(app, matchesGoldenFile('goldens/$name'));

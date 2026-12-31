@@ -2,12 +2,14 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/dialog.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/motion.dart';
+import 'package:modori/core/ui/tap_feedback.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
@@ -87,15 +89,23 @@ class ChannelLookEditor extends StatefulWidget {
 class _ChannelLookEditorState extends State<ChannelLookEditor> {
   late final app = readApp(context);
   late final name = TextEditingController(text: widget.title);
-  late final ChannelIcon? original = app.chat.look(widget.id)?.icon;
+  late ChannelIcon? original = app.chat.look(widget.id)?.icon;
   late ChannelIcon? icon = original;
   late int? revision = app.boards.summary(widget.id)?.revision;
   PickedPicture? picked;
   Json? uploaded;
   String? error;
-  bool reading = false, saving = false;
+  bool reading = false, saving = false, deleting = false;
 
   bool get main => widget.id == 'chat';
+
+  @override
+  void initState() {
+    super.initState();
+    app.chat.loadIcons().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
@@ -132,8 +142,51 @@ class _ChannelLookEditorState extends State<ChannelLookEditor> {
     }
   }
 
+  Future<void> delete(OwnIcon own) async {
+    if (saving || reading || deleting) return;
+    final names = [for (final c in own.usedBy.take(3)) '‘${c.title}’'].join(', ');
+    final more = own.usedBy.length - 3;
+    final confirmed = await openDialog<bool>(
+      context: context,
+      builder: (context) => ModoriDialog(
+        title: const Text('이 아이콘을 지울까요?'),
+        content: Text(
+          own.usedBy.isEmpty
+              ? '쓰는 채널이 없어요. 지우면 되돌릴 수 없어요.'
+              : '$names${more > 0 ? ' 외 $more곳' : ''}에서 쓰고 있어요. 지우면 기본 모양으로 돌아가고 되돌릴 수 없어요.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('취소')),
+          MetaData(
+            metaData: TapImpact.confirm,
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: context.palette.danger, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('지우기'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      deleting = true;
+      error = null;
+    });
+    final problem = await app.chat.deleteIcon(own);
+    if (!mounted) return;
+    setState(() {
+      deleting = false;
+      error = problem;
+      if (problem != null) return;
+      if (original == own.icon) original = null;
+      if (icon == own.icon) icon = null;
+      if (uploaded?['file'] == own.icon.file) uploaded = null;
+    });
+  }
+
   Future<void> save() async {
-    if (saving || reading) return;
+    if (saving || reading || deleting) return;
     final title = name.text.trim();
     final change = <String, dynamic>{
       if (title != widget.title) 'title': title.isEmpty || main && title == '대화' ? null : title,
@@ -174,7 +227,8 @@ class _ChannelLookEditorState extends State<ChannelLookEditor> {
     final p = context.palette;
     final t = Theme.of(context).textTheme;
     final empty = picked == null && icon == null;
-    final busy = reading || saving;
+    final busy = reading || saving || deleting;
+    final own = app.chat.ownIcons;
     final preview = SizedBox.square(
       dimension: isMac ? 36 : 48,
       child: Center(
@@ -207,7 +261,7 @@ class _ChannelLookEditorState extends State<ChannelLookEditor> {
               Flexible(
                 child: SingleChildScrollView(
                   child: AbsorbPointer(
-                    absorbing: saving,
+                    absorbing: saving || deleting,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -233,7 +287,54 @@ class _ChannelLookEditorState extends State<ChannelLookEditor> {
                         const SizedBox(height: 18),
                         Text('아이콘', style: t.bodySmall!.copyWith(color: p.textMuted)),
                         const SizedBox(height: 6),
-                        _IconGrid(selected: icon?.name, onPicked: (name) => choose((name: name, file: null, type: null))),
+                        _IconGrid([
+                          for (final MapEntry(key: name, value: (symbol, label)) in channelIcons.entries)
+                            _IconCell(
+                              key: ValueKey('look-$name'),
+                              label: label,
+                              selected: name == icon?.name,
+                              onTap: () => choose((name: name, file: null, type: null)),
+                              child: Icon(symbol, size: _IconCell.glyph, color: p.text),
+                            ),
+                        ]),
+                        Unfold(
+                          child: own.isEmpty
+                              ? null
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      alignment: WrapAlignment.spaceBetween,
+                                      spacing: 12,
+                                      children: [
+                                        Text('내 아이콘', style: t.bodySmall!.copyWith(color: p.textMuted)),
+                                        Text(
+                                          isMac ? '오른쪽 클릭으로 지우기' : '길게 눌러 지우기',
+                                          style: t.bodySmall!.copyWith(color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    _IconGrid([
+                                      for (final (i, item) in own.indexed)
+                                        _IconCell(
+                                          key: ValueKey('look-${item.icon.file}'),
+                                          label: '내 아이콘 ${i + 1}',
+                                          selected: item.icon == icon,
+                                          onTap: () => choose(item.icon),
+                                          onDelete: () => delete(item),
+                                          child: ChannelGlyph(
+                                            item.icon,
+                                            size: _IconCell.glyph,
+                                            color: p.text,
+                                            fallback: Icon(Symbols.image, size: _IconCell.glyph, color: p.textMuted),
+                                          ),
+                                        ),
+                                    ]),
+                                  ],
+                                ),
+                        ),
                         const SizedBox(height: 10),
                         Material(
                           color: p.card,
@@ -313,56 +414,66 @@ class _ChannelLookEditorState extends State<ChannelLookEditor> {
 }
 
 class _IconGrid extends StatelessWidget {
-  const _IconGrid({required this.selected, required this.onPicked});
-  final String? selected;
-  final ValueChanged<String> onPicked;
+  const _IconGrid(this.cells);
+  final List<Widget> cells;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var row = 0; row < cells.length; row += 6)
+        Row(
+          children: [
+            for (var i = row; i < row + 6; i++) Expanded(child: i < cells.length ? cells[i] : const SizedBox.shrink()),
+          ],
+        ),
+    ],
+  );
+}
+
+class _IconCell extends StatelessWidget {
+  const _IconCell({super.key, required this.label, required this.selected, required this.onTap, this.onDelete, required this.child});
+  static double get glyph => isMac ? 22 : 28;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// Only the owner's own icons can be deleted.
+  final VoidCallback? onDelete;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final height = isMac ? 44.0 : 56.0;
-    final icons = channelIcons.entries.toList();
-    return Column(
-      children: [
-        for (var row = 0; row < icons.length; row += 6)
-          Row(
-            children: [
-              for (final MapEntry(key: name, value: (icon, label)) in icons.skip(row).take(6))
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: name == selected,
-                    label: label,
-                    child: Tooltip(
-                      message: label,
-                      excludeFromSemantics: true,
-                      child: InkResponse(
-                        key: ValueKey('look-$name'),
-                        radius: height / 2,
-                        onTap: () => onPicked(name),
-                        child: SizedBox(
-                          height: height,
-                          child: Center(
-                            child: AspectRatio(
-                              aspectRatio: 1,
-                              child: Container(
-                                margin: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: name == selected ? Border.all(color: p.accent, width: 2.5) : null,
-                                ),
-                                child: Icon(icon, size: isMac ? 22 : 28, color: p.text),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+    final cell = InkResponse(
+      radius: height / 2,
+      onTap: onTap,
+      onLongPress: onDelete,
+      onSecondaryTap: onDelete,
+      child: SizedBox(
+        height: height,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              margin: const EdgeInsets.all(3),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: selected ? Border.all(color: context.palette.accent, width: 2.5) : null,
+              ),
+              child: child,
+            ),
           ),
-      ],
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      onLongPressHint: onDelete == null ? null : '지우기',
+      // A tooltip would answer the long press itself.
+      child: onDelete != null ? cell : Tooltip(message: label, excludeFromSemantics: true, child: cell),
     );
   }
 }

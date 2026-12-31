@@ -380,7 +380,7 @@ class _TranscriptBubble extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!isAssistant && picture != null) ...[ExtensionPicture(picture), const SizedBox(width: 7)],
+              if (!isAssistant && picture != null) ...[ExtensionPicture(picture, color: p.text), const SizedBox(width: 7)],
               Flexible(child: Text(name, style: Theme.of(context).textTheme.labelLarge)),
             ],
           ),

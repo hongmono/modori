@@ -17,6 +17,56 @@ Future<Uint8List> readAttachment(Uri url, {bool excerpt = false, int limit = 110
   return override?.call(url, excerpt, limit) ?? core.attachment(url: url.toString(), excerpt: excerpt, limit: limit);
 }
 
+/// Pictures of channels stay on this device. What is under one address never changes.
+abstract final class KeptIcons {
+  /// Null keeps nothing.
+  static Directory? folder;
+
+  static File? _file(String id) => folder == null || !RegExp(r'^[\w-]+$').hasMatch(id) ? null : File('${folder!.path}/$id');
+
+  static Future<Uint8List> read(Uri url, {int limit = 10 << 20}) async {
+    final file = _file(url.pathSegments.last);
+    try {
+      if (file != null) return await file.readAsBytes();
+    } on FileSystemException {
+      // Not here yet.
+    }
+    final bytes = await readAttachment(url, limit: limit);
+    try {
+      if (file != null) {
+        await file.parent.create(recursive: true);
+        // Another window may read it at the same time.
+        final part = File('${file.path}.${identityHashCode(bytes)}$pid.part');
+        await part.writeAsBytes(bytes, flush: true);
+        await part.rename(file.path);
+      }
+    } on FileSystemException {
+      // A full disk must not hide the picture.
+    }
+    return bytes;
+  }
+
+  static Future<void> forget(String id) async {
+    try {
+      await _file(id)?.delete();
+    } on FileSystemException {
+      // It was never kept.
+    }
+  }
+
+  /// Drops what the hub no longer has.
+  static Future<void> only(Set<String> ids) async {
+    try {
+      await for (final file in folder?.list() ?? const Stream<FileSystemEntity>.empty()) {
+        final id = file.uri.pathSegments.last;
+        if (!ids.contains(id) && !id.endsWith('.part')) await file.delete();
+      }
+    } on FileSystemException {
+      // Nothing was kept yet.
+    }
+  }
+}
+
 /// Why a Rive file must not reach the renderer, in words for the owner.
 Future<String?> riveProblem(Uint8List bytes) => core.checkRive(bytes: bytes);
 
@@ -41,8 +91,11 @@ Stream<Uint8List> exportAttachment(Uri url) async* {
 VideoPlayerController playMedia(Uri url) => VideoPlayerController.networkUrl(url);
 
 class HubImage extends ImageProvider<HubImage> {
-  const HubImage(this.url, {this.streamToDisk = false});
+  const HubImage(this.url, {this.streamToDisk = false, this.keep = false});
   final bool streamToDisk;
+
+  /// For [KeptIcons].
+  final bool keep;
   final String url;
   @override
   Future<HubImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
@@ -69,8 +122,14 @@ class HubImage extends ImageProvider<HubImage> {
         await dir.delete(recursive: true);
       }
     }
-    final bytes = await readAttachment(Uri.parse(url));
-    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    final uri = Uri.parse(url);
+    final bytes = await (keep ? KeptIcons.read(uri) : readAttachment(uri));
+    try {
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      if (keep) await KeptIcons.forget(uri.pathSegments.last);
+      rethrow;
+    }
   }
 
   @override

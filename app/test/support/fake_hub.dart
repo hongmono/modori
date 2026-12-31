@@ -16,6 +16,7 @@ import 'package:modori/features/settings/data/updater.dart';
 import 'package:modori/core/assistant.dart';
 import 'package:modori/core/runtime.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/icon_picture.dart';
 
 // Serves what a real hub answers. scripts/app-fixtures.py compares these files with the hub.
 class FixtureHub implements HubRepository, ScreenEvents {
@@ -101,7 +102,7 @@ final exampleExtensions = [
           : e['icon'],
     },
 ];
-ImageProvider partnerImage(String id) => MemoryImage(extensionPicture(exampleExtensions.firstWhere((e) => e['id'] == id)['icon'])!);
+ImageProvider partnerImage(String id) => iconImage(MemoryImage(extensionPicture(exampleExtensions.firstWhere((e) => e['id'] == id)['icon'])!));
 
 final fixedNow = DateTime.utc(2026, 12, 11, 3);
 

@@ -293,7 +293,7 @@ python3 -c 'import json,sys; print(json.dumps({"title":sys.argv[1],"html":open(s
 
 확장에 `icon`과 `speaker`를 더할 수 있습니다. 앱은 채널 ID가 아니라 이 값만 보고 그립니다.
 
-- `icon`: 목록에 보일 아이콘입니다. `book`, `calendar`, `chat`, `checklist`, `code`, `dashboard`, `favorite`, `fitness`, `forum`, `home`, `movie`, `music`, `notifications`, `payments`, `photo`, `restaurant`, `school`, `shopping`, `travel`, `trending`, `work` 중 하나이거나, 설정 파일 기준 상대 경로의 PNG(64KB 이하)입니다.
+- `icon`: 목록에 보일 아이콘입니다. `book`, `calendar`, `chat`, `checklist`, `code`, `dashboard`, `favorite`, `fitness`, `forum`, `home`, `movie`, `music`, `notifications`, `payments`, `photo`, `restaurant`, `school`, `shopping`, `travel`, `trending`, `work` 중 하나이거나, 설정 파일 기준 상대 경로의 PNG(64KB 이하)입니다. PNG는 앱의 꾸미기 화면에 있는 “내 아이콘”에도 들어갑니다. 직접 그린 아이콘은 `extensions/icons/`에 저장하면 확장에서 쓰지 않아도 목록에 들어갑니다. 투명한 바탕에 한 가지 색으로 그리면 앱이 라이트와 다크에 맞춰 색을 바꿉니다. 지우는 방법은 [허브 문서](modori-hub.md#대화와-채널의-이름그림)에 있습니다.
 - `speaker`: 채널에 `"transcript": true`를 준 읽기 전용 대화에서 상대방 이름으로 씁니다.
 
 `provider`가 관리하는 포럼은 공간 문서에 다음 자료를 더해 화면을 꾸밉니다. 글과 색 역할(`link`, `done`, `danger`, `muted`)은 모두 확장이 정합니다.

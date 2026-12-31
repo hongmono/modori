@@ -475,6 +475,7 @@ pub(super) fn stamp(c: &Config) -> u64 {
     }
     let mut folders = vec![
         c.workspace().join("extensions"),
+        c.workspace().join("extensions/icons"),
         c.workspace().join("pages"),
     ];
     folders.extend(
@@ -503,6 +504,14 @@ fn signature(c: &Config) -> [u8; 32] {
         hash.update([0]);
         hash.update(read_limited(&path, LIMIT).unwrap_or_default());
         hash.update([0]);
+    }
+    for path in looks::drawings(c) {
+        let meta = path.metadata().ok();
+        let changed = meta.as_ref().and_then(|m| m.modified().ok());
+        hash.update(format!(
+            "{path:?} {:?} {changed:?}\0",
+            meta.map(|m| m.len())
+        ));
     }
     hash.finalize().into()
 }
@@ -661,6 +670,7 @@ impl Store {
                 .collect(),
         );
         self.files.entries = used.clone();
+        problems.extend(self.collect_drawings()?);
         self.files.problems = problems;
         self.remember(&used, &broken)?;
         self.load_extension_preferences()?;

@@ -326,7 +326,11 @@ modori watchers 메일 off
 - `GET /v1/rooms`의 `looks`에 바꾼 항목만 온다. 예: `{"chat":{"title":"수다"},"recipe":{"icon":{"name":"cooking"}}}`. 바꾼 것이 없어도 `{}`가 온다. `looks`가 없으면 이 기능이 없는 허브다.
 - `POST /v1/channels/:id`에 `title`과 `icon` 중 바꿀 것만 보낸다. `null`이면 기본값으로 되돌린다. 스페이스의 이름을 바꾸거나 되돌릴 때는 `revision`도 보내며 오래된 값이면 409를 돌려주고 그림도 바꾸지 않는다.
 - `icon`은 제공 아이콘 `{"name":"movie"}` 또는 올린 파일 `{"file":"/v1/files/<id>","type":"gif"}`다. 허브는 아이콘 이름의 형식만 검사한다. 모르는 이름이면 앱이 기본 표시를 쓴다.
-- `POST /v1/channel-icons`는 multipart의 `file` 하나를 검사해 저장하고 위의 `icon` 값을 돌려준다. 채널에는 따로 저장해야 적용된다. 대화에 첨부한 파일은 그림으로 쓸 수 없다.
+- `POST /v1/channel-icons`는 multipart의 `file` 하나를 검사해 저장하고 위의 `icon` 값을 돌려준다. 채널에는 따로 저장해야 적용된다. 대화에 첨부한 파일은 그림으로 쓸 수 없다. 같은 파일을 다시 올리면 먼저 저장한 것을 돌려준다.
+- `GET /v1/channel-icons`는 “내 아이콘”을 새것부터 돌려준다. 예: `{"icons":[{"file":"/v1/files/<id>","type":"png","usedBy":[{"id":"recipe","title":"요리"}]}]}`. `usedBy`는 지금 그 그림이 보이는 채널이다. 404면 이 목록이 없는 허브다.
+- `POST /v1/channel-icons/:id/delete`에 `{"usedBy":["recipe"]}`처럼 사용자에게 알린 채널을 보내 지운다. 알리지 않은 채널이 그사이 쓰고 있으면 409를 돌려주고 지우지 않는다. 지우면 고른 채널은 기본 표시로 돌아간다. 앱이 제공하는 아이콘은 목록에 없고 지울 수 없다.
+
+“내 아이콘”에는 앱에서 올린 그림, `workspace/extensions/icons/`의 PNG(64KB 이하), 확장의 `icon`이 가리키는 PNG가 자동으로 들어온다. 허브가 사본을 저장하므로 원래 파일이나 확장이 없어져도 목록에 남는다. 지울 때 `extensions/icons/`에 있는 같은 파일도 지운다. 다른 곳의 파일은 그대로 두고 확장 목록에서 그 그림만 뺀다. `extensions/icons/`에 같은 파일을 다시 넣거나 앱에서 다시 올리면 다시 쓸 수 있다. 열 수 없거나 너무 큰 PNG는 확장 파일의 문제와 같은 방법으로 비서에게 알린다. 비서는 로컬 소켓의 `/channel-icons`와 `/channel-icons/:id/delete`를 쓴다.
 
 | 파일 | 검사와 저장 |
 |---|---|
@@ -337,6 +341,8 @@ modori watchers 메일 off
 거절 사유는 400과 함께 `icon unsupported`, `icon too large`, `icon broken`, `icon has external file`, `icon has script`, `icon has sound`로 온다.
 
 메인 대화 줄의 이름과 모든 그림은 `channel_looks`에 저장한다. 다른 채널의 이름은 기존 `navigation`과 `spaces`에 저장하므로 이전 앱에도 바뀐 이름이 보인다. 방이 하나인 채널은 `rooms`의 이름도 함께 바뀐다. 이전 앱은 `looks`를 무시하고 비서 이름과 종류별 아이콘을 계속 표시한다. Rive 속성 표(`crates/modori-protocol/src/rive.rs`)는 앱의 `rive_native`를 올릴 때 `core_registry.hpp`와 함께 확인한다.
+
+앱은 받은 그림을 기기에 저장해 다시 받지 않고, 허브의 목록에서 없어진 그림은 기기에서도 지운다. 바탕이 투명하고 한 가지 색으로 그린 PNG는 제공 아이콘처럼 글자색을 따라 라이트와 다크에서 색이 바뀐다.
 
 앱은 화면에 보이는 그림만 움직인다. 동작 줄이기를 켰거나 앱이 뒤로 가면 멈추고, 파일을 열 수 없으면 기본 표시를 쓴다. 검사를 통과하고도 Rive 엔진을 종료시키는 파일이 드물게 있어서, 기기마다 새 Rive를 처음 열 때 성공 여부를 기록한다. 두 번 끝까지 열지 못한 파일은 그 기기에서 다시 열지 않는다.
 

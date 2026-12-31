@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show ValueNotifier, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
@@ -136,6 +137,7 @@ class ChatController extends Notifier<ChatState> {
     _attachments.clear();
     _linkedDrafts.clear();
     _lastPages.clear();
+    ownIcons = const [];
     _openingRoom = true;
     draft = _prefs.getString('draft') ?? '';
     state = ChatState(draft: draft);
@@ -164,6 +166,35 @@ class ChatController extends Notifier<ChatState> {
     final api = repository;
     if (!supportsLooks) return '허브를 업데이트해 주세요.';
     return _saveChannels(() => (api as LooksApi).saveLook(id, change));
+  }
+
+  /// The owner's own icons as last read, so the editor opens with them.
+  List<OwnIcon> ownIcons = const [];
+  int _iconReads = 0;
+
+  Future<void> loadIcons() async {
+    final api = repository;
+    if (api is! LooksApi) return;
+    final read = ++_iconReads;
+    try {
+      final rows = await (api as LooksApi).icons();
+      // A slower answer from before a deletion must not bring the icon back.
+      if (_disposed || api != repository || read != _iconReads) return;
+      ownIcons = readIcons(rows);
+      if (rows != null) await KeptIcons.only({for (final own in ownIcons) own.icon.file!.split('/').last});
+    } catch (_) {
+      // The provided icons and uploads work without the list.
+    }
+  }
+
+  Future<String?> deleteIcon(OwnIcon own) async {
+    final api = repository;
+    if (api is! LooksApi) return '허브를 업데이트해 주세요.';
+    final error = await _saveChannels(
+      () => (api as LooksApi).deleteIcon(own.icon.file!.split('/').last, [for (final c in own.usedBy) c.id]),
+    );
+    await loadIcons();
+    return error;
   }
 
   Future<String?> _saveChannels(Future<void> Function() save) async {

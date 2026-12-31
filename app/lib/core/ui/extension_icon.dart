@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import 'package:modori/core/ui/icon_picture.dart';
+
 /// Names an extension may use for its icon. Symbols must be listed so the
 /// release build keeps their glyphs.
 const _symbols = <String, IconData>{
@@ -49,20 +51,11 @@ Uint8List? extensionPicture(Object? icon) {
 }
 
 class ExtensionPicture extends StatelessWidget {
-  const ExtensionPicture(this.bytes, {super.key, this.size = 26});
+  const ExtensionPicture(this.bytes, {super.key, this.size = 26, required this.color});
   final Uint8List bytes;
   final double size;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(size * .26),
-    child: Image.memory(
-      bytes,
-      width: size,
-      height: size,
-      gaplessPlayback: true,
-      excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => SizedBox.square(dimension: size),
-    ),
-  );
+  Widget build(BuildContext context) => IconPicture(MemoryImage(bytes), size: size, color: color);
 }

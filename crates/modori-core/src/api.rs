@@ -326,6 +326,21 @@ impl Hub {
     pub async fn upload_icon(&self, file: Upload) -> Result<String> {
         crate::media::icon(&self.0, file).await
     }
+    /// The owner's own icons with the channels that show them, as JSON. Null on a
+    /// hub that does not list them.
+    pub async fn channel_icons(&self) -> Result<String> {
+        let h = &self.0;
+        let url = h.url(&["channel-icons"])?;
+        Ok(h.request(url, None, 200, true).await?.to_string())
+    }
+    /// `used_by` holds the channels the owner was told about.
+    pub async fn delete_icon(&self, id: String, used_by: Vec<String>) -> Result<()> {
+        let h = &self.0;
+        let url = h.url(&["channel-icons", &id, "delete"])?;
+        h.request(url, Some(json!({"usedBy":used_by})), 200, false)
+            .await?;
+        Ok(())
+    }
     pub async fn update_channel(&self, id: String, body: String) -> Result<()> {
         let h = &self.0;
         h.request(

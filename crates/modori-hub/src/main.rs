@@ -359,7 +359,7 @@ fn extension_icon(settings: &std::path::Path, icon: &str) -> Option<String> {
             .then(|| icon.into());
     }
     let file = settings.parent()?.join(icon);
-    if std::fs::metadata(&file).ok()?.len() > 64 * 1024 {
+    if std::fs::metadata(&file).ok()?.len() > looks::ICON_FILE {
         return None;
     }
     let bytes = std::fs::read(file).ok()?;
@@ -387,6 +387,8 @@ struct Store {
     programs: std::collections::HashMap<String, programs::Status>,
     /// A change of the profile that waits for the end of a transaction, see prefs.rs.
     later: std::cell::RefCell<Option<V>>,
+    /// Pictures of extensions that cannot be kept, by their hash. Tried once.
+    unkept_icons: std::collections::HashSet<String>,
     calls: call::Calls,
 }
 impl std::ops::Deref for Store {
@@ -432,12 +434,14 @@ impl Store {
             post_problems: vec![],
             programs: Default::default(),
             later: Default::default(),
+            unkept_icons: Default::default(),
             calls: Default::default(),
         };
         st.base = (st.c.channels.clone(), st.c.extensions.clone());
         if !st.c.dev {
             st.screen_hashes = st.screen_signatures();
             st.load_extension_preferences()?;
+            st.adopt_icons()?;
             st.seed_extensions()?;
         }
         if st.plugin.is_some() {

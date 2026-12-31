@@ -2,6 +2,8 @@ CREATE TABLE IF NOT EXISTS assistant_profiles(id TEXT PRIMARY KEY, data TEXT NOT
 CREATE TABLE IF NOT EXISTS navigation(id TEXT PRIMARY KEY, label TEXT, position INTEGER);
 -- Name of the main row and pictures of every row. Other names stay in navigation and spaces.
 CREATE TABLE IF NOT EXISTS channel_looks(id TEXT PRIMARY KEY, title TEXT, icon TEXT, original TEXT);
+-- The owner's own icons by the SHA-256 of the file they came from. One without an id was deleted while an extension still names it.
+CREATE TABLE IF NOT EXISTS icons(hash TEXT PRIMARY KEY, id TEXT UNIQUE, type TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, title TEXT, forum TEXT, tags TEXT, typingUntil INTEGER DEFAULT 0, activity INTEGER DEFAULT 0, version TEXT);
 CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY, id TEXT UNIQUE, room TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS room_page ON messages(room,seq);

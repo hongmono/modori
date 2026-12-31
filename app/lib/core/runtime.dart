@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'assistant.dart';
 import 'generated/api.dart';
 import 'generated/frb_generated.dart';
+import 'network/attachments.dart';
 
 /// Each application isolate owns one SQLite store. SharedPreferences is read
 /// only for the transactional import from installations predating Modori.
@@ -32,6 +33,7 @@ Future<void> initializeCore({String? testLibrary}) async {
   }
   final dir = await getApplicationSupportDirectory();
   final file = File('${dir.path}/modori.sqlite3');
+  KeptIcons.folder = Directory('${dir.path}/icons');
   final legacy = await SharedPreferences.getInstance();
   final values = {for (final key in legacy.getKeys()) key: legacy.get(key)};
   coreStore = await Store.open(path: file.path, legacy: jsonEncode(values));

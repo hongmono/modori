@@ -75,6 +75,20 @@ ChannelIcon? parseIcon(Object? json) => switch (json) {
   {'file': final String file, 'type': final String type} => (name: null, file: file, type: type),
   _ => null,
 };
+/// One of the owner's own icons: uploaded in the app or brought by an extension.
+typedef OwnIcon = ({ChannelIcon icon, List<({String id, String title})> usedBy});
+
+List<OwnIcon> readIcons(Object? rows) => [
+  if (rows is List)
+    for (final row in rows)
+      if (parseIcon(row) case final icon? when icon.file != null)
+        (
+          icon: icon,
+          usedBy: [
+            for (final c in row['usedBy'] as List? ?? const []) (id: c['id'] as String, title: c['title'] as String),
+          ],
+        ),
+];
 Map<String, ChannelLook>? _readLooks(Object? json) => json is! Map
     ? null
     : {

@@ -571,6 +571,7 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 return match path {
                     ["profile"] if !st.c.dev => Ok(json!(st.c.profile)),
                     ["capabilities"] => st.capabilities(),
+                    ["channel-icons"] => st.icons(),
                     ["knowledge"] if !engine && !st.c.dev => st.about(&q),
                     ["commitments"] if !engine && !st.c.dev => st.commitments(commitments::clock()),
                     ["settings"] if engine && !st.c.dev => st.setting_list(&json!({})),
@@ -632,6 +633,10 @@ async fn dispatch(ep: Endpoint, q: V, req: Request) -> Result<Response> {
                 ["channels", id] if !engine => {
                     check(files.is_empty(),400)?;
                     st.save_look(id, &body)
+                }
+                ["channel-icons", id, "delete"] => {
+                    check(files.is_empty(),400)?;
+                    st.delete_icon(id, &body)
                 }
                 ["events"] if engine => {
                     let channel = body.get("channelId").and_then(V::as_str).unwrap_or("chat");

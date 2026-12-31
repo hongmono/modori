@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
@@ -9,9 +11,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/network/repository.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/icon_picture.dart';
 import 'package:modori/core/ui/mac_controls.dart';
+import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/character.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
@@ -43,6 +48,22 @@ class LookHub extends ReadHub implements LooksApi, NavigationApi {
     return {'file': '/v1/files/new-picture', 'type': 'gif'};
   }
 
+  /// Null on a hub without the list.
+  List<Json>? own;
+  final dropped = <(String, List<String>)>[];
+
+  @override
+  Future<List<dynamic>?> icons() async => own;
+
+  @override
+  Future<void> deleteIcon(String id, List<String> usedBy) async {
+    final row = own!.firstWhere((row) => row['file'] == '/v1/files/$id');
+    if ((row['usedBy'] as List).any((c) => !usedBy.contains(c['id']))) throw const HubUnreachable('허브 오류 409');
+    dropped.add((id, usedBy));
+    own!.remove(row);
+    looks.removeWhere((_, look) => look['icon']?['file'] == row['file']);
+  }
+
   @override
   Future<void> saveLook(String id, Json change) async {
     if (refuseSave case final reason?) throw HubUnreachable(reason);
@@ -59,6 +80,13 @@ class LookHub extends ReadHub implements LooksApi, NavigationApi {
 
   @override
   Future<void> saveNavigation(Json change) async {}
+}
+
+/// Holds back its first list of icons.
+class _SlowList extends LookHub {
+  Completer<List<dynamic>?>? held = Completer();
+  @override
+  Future<List<dynamic>?> icons() => held?.future ?? super.icons();
 }
 
 class _SpaceHub extends LookHub implements SpaceApi {
@@ -340,6 +368,174 @@ void main() {
       expect(inRow('english', find.byType(Image)), findsOneWidget);
     }, {'new-picture': fixture('move.gif')});
   }, variant: mac);
+
+  /// A ring in one colour, or with a second colour inside.
+  Future<Uint8List> ring(Color color, [Color? inside]) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    if (inside != null) canvas.drawCircle(const Offset(32, 32), 12, Paint()..color = inside);
+    canvas.drawCircle(
+      const Offset(32, 32),
+      24,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4,
+    );
+    final image = await recorder.endRecording().toImage(64, 64);
+    return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+  }
+
+  Json owned(String id, [List<String> usedBy = const []]) => {
+    'file': '/v1/files/$id',
+    'type': 'png',
+    'usedBy': [
+      for (final c in usedBy) {'id': c, 'title': c},
+    ],
+  };
+  Finder ownIcon(String id) => find.byKey(ValueKey('look-/v1/files/$id'));
+
+  testWidgets('own icons are chosen below the provided ones and deleted after a question', (t) async {
+    final hub = LookHub()..own = [owned('mail', ['english', 'recipe']), owned('spare')];
+    hub.looks['english'] = {
+      'icon': {'file': '/v1/files/mail', 'type': 'png'},
+    };
+    final picture = (await t.runAsync(() => ring(const Color(0xFF86837B))))!;
+    await served(() async {
+      await pumpApp(t, const Size(410, 920), hub: hub);
+      await sidebar(t);
+      await menu(t, row('english'));
+      await tap(t, find.text('꾸미기'));
+      expect(find.text('내 아이콘'), findsOneWidget);
+      expect(t.getTopLeft(ownIcon('mail')).dy, greaterThan(t.getBottomLeft(find.byKey(const ValueKey('look-wand'))).dy));
+      expect(t.getSize(ownIcon('mail')), t.getSize(find.byKey(const ValueKey('look-wand'))));
+
+      // The provided ones have no such menu.
+      await menu(t, find.byKey(const ValueKey('look-wand')));
+      expect(find.text('지우기'), findsNothing);
+
+      await menu(t, ownIcon('spare'));
+      expect(find.textContaining('쓰는 채널이 없어요'), findsOneWidget);
+      await tap(t, find.text('취소').last);
+      expect(hub.dropped, isEmpty);
+
+      // Somebody chose it in the meantime. The owner hears of the new channel first.
+      hub.own!.first['usedBy'] = owned('', ['english', 'recipe', 'sky'])['usedBy'];
+      await menu(t, ownIcon('mail'));
+      expect(find.textContaining('‘english’, ‘recipe’에서 쓰고 있어요'), findsOneWidget);
+      await tap(t, find.text('지우기'));
+      expect(hub.dropped, isEmpty);
+      expect(find.text('내용이 바뀌었어요. 다시 시도해 주세요.'), findsOneWidget);
+      await menu(t, ownIcon('mail'));
+      expect(find.textContaining('‘sky’에서 쓰고 있어요'), findsOneWidget);
+      await tap(t, find.text('지우기'));
+      expect(hub.dropped.single.$2, ['english', 'recipe', 'sky']);
+      expect(ownIcon('mail'), findsNothing);
+
+      // The editor is back at the default and has nothing left to save.
+      await tap(t, find.text('저장'));
+      expect(hub.saved, isEmpty);
+      expect(inRow('english', find.byType(IconPicture)), findsNothing);
+      expect(inRow('english', find.byType(Icon)), findsOneWidget);
+
+      await menu(t, row('english'));
+      await tap(t, find.text('꾸미기'));
+      await tap(t, ownIcon('spare'));
+      await tap(t, find.text('저장'));
+      expect(hub.saved.single.$2, {
+        'icon': {'file': '/v1/files/spare', 'type': 'png'},
+      });
+      expect(inRow('english', find.byType(IconPicture)), findsOneWidget);
+    }, {'mail': picture, 'spare': picture});
+  }, variant: both);
+
+  testWidgets('a hub without the list shows the provided icons only', (t) async {
+    await pumpApp(t, const Size(410, 920), hub: LookHub());
+    await sidebar(t);
+    await menu(t, row('english'));
+    await tap(t, find.text('꾸미기'));
+    expect(find.text('내 아이콘'), findsNothing);
+    expect(find.byKey(const ValueKey('look-upload')), findsOneWidget);
+  }, variant: both);
+
+  testWidgets('a drawing in one colour takes the colour of the text in light and dark', (t) async {
+    final (line, art) = (await t.runAsync(
+      () async => (await ring(const Color(0xFF86837B)), await ring(const Color(0xFF86837B), const Color(0xFFD03020))),
+    ))!;
+    await served(() async {
+      for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+        final hub = LookHub();
+        for (final id in ['sea', 'sky']) {
+          hub.looks[id] = {
+            'icon': {'file': '/v1/files/${id == 'sea' ? 'line' : 'art'}', 'type': 'png'},
+          };
+        }
+        await pumpApp(t, const Size(1280, 800), hub: hub, theme: theme);
+        await load(t);
+        Image shown(String id) => t.widget(inRow(id, find.byType(Image)));
+        expect(shown('sea').color, t.element(row('sea')).palette.text);
+        expect(shown('sky').color, isNull, reason: 'it has colours of its own');
+        await t.pumpWidget(const SizedBox());
+      }
+    }, {'line': line, 'art': art});
+  }, variant: mac);
+
+  testWidgets('a picture that is replaced while it is measured still shows', (t) async {
+    final (first, second) = (await t.runAsync(() async => (await ring(const Color(0xFF112233)), await ring(const Color(0xFF445566)))))!;
+    Widget shown(Uint8List bytes) => MaterialApp(home: IconPicture(MemoryImage(bytes), size: 32, color: Colors.red));
+    await t.pumpWidget(shown(first));
+    // Decoded, and its colours are still being read.
+    await t.runAsync(() => precacheImage(iconImage(MemoryImage(first)), t.element(find.byType(IconPicture))));
+    await t.pumpWidget(shown(second));
+    await load(t);
+    expect(t.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    expect(t.widget<Image>(find.byType(Image)).color, Colors.red);
+  });
+
+  testWidgets('a slow list from before a deletion does not bring the icon back', (t) async {
+    final hub = _SlowList()..own = [owned('mail')];
+    final app = await pumpApp(t, const Size(1280, 800), hub: hub);
+    final slow = app.chat.loadIcons();
+    final late = hub.held!;
+    hub.held = null;
+    await app.chat.deleteIcon((icon: (name: null, file: '/v1/files/mail', type: 'png'), usedBy: const []));
+    late.complete([owned('mail')]);
+    await slow;
+    expect(app.chat.ownIcons, isEmpty);
+  }, variant: mac);
+
+  testWidgets('a picture is downloaded once and kept on this device', (t) async {
+    final dir = Directory.systemTemp.createTempSync('icons-');
+    KeptIcons.folder = Directory('${dir.path}/icons');
+    addTearDown(() {
+      KeptIcons.folder = null;
+      dir.deleteSync(recursive: true);
+    });
+    var requests = 0;
+    final url = Uri.parse('http://hub.test/v1/files/line');
+    await t.runAsync(
+      () => withAttachments(
+        () async {
+          expect(await KeptIcons.read(url), [1, 2]);
+          expect(await KeptIcons.read(url), [1, 2]);
+          expect(requests, 1);
+          await KeptIcons.only({'line'});
+          expect(KeptIcons.folder!.listSync(), hasLength(1));
+          await KeptIcons.only({});
+          expect(KeptIcons.folder!.listSync(), isEmpty);
+          await KeptIcons.read(url);
+          expect(requests, 2);
+          // An address cannot lead out of the folder.
+          await KeptIcons.read(Uri.parse('http://hub.test/v1/files/a.b'));
+          expect(KeptIcons.folder!.listSync(), hasLength(1));
+        },
+        () => MockClient((_) async {
+          requests++;
+          return http.Response.bytes([1, 2], 200);
+        }),
+      ),
+    );
+  });
 
   testWidgets('pictures are prepared by content, not by file name', (t) async {
     await t.runAsync(() async {

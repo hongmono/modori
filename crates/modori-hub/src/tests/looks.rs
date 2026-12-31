@@ -364,3 +364,230 @@ fn a_renamed_chat_channel_has_one_name_in_the_list_and_the_room() {
     st.save_look("tea", &json!({"title":null})).unwrap();
     assert_eq!(title(&st, "rooms", "tea", false), "Tea");
 }
+
+fn extension(st: &Store, id: &str, icon: &str) {
+    let dir = st.c.workspace().join("extensions");
+    fs::create_dir_all(dir.join("icons")).unwrap();
+    fs::write(
+        dir.join(format!("{id}.json")),
+        json!({"name":id,"icon":icon,"channels":[{"id":id,"title":id,"kind":"chat"}]}).to_string(),
+    )
+    .unwrap();
+}
+fn list(st: &mut Store) -> Vec<V> {
+    items(&st.icons().unwrap()["icons"]).to_vec()
+}
+fn icon_of(st: &mut Store, extension: &str) -> V {
+    items(&st.capabilities().unwrap()["extensions"])
+        .iter()
+        .find(|e| e["id"] == extension)
+        .unwrap()["icon"]
+        .clone()
+}
+fn file_id(icon: &V) -> String {
+    s(&icon["file"])
+        .strip_prefix("/v1/files/")
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn uploads_join_the_list_once_and_deleting_one_restores_the_default() {
+    let (_tmp, st) = fixture();
+    let config = st.c.clone();
+    let h = hub(st);
+    let (first, second) = (gif(8, 8, 2), gif(8, 8, 3));
+    let icon = upload(&h, true, &first).await.1["icon"].clone();
+    let newer = upload(&h, true, &second).await.1["icon"].clone();
+    assert_eq!(upload(&h, true, &first).await.1["icon"], icon);
+    let look = json!({"title":"수다","icon":icon});
+    assert_eq!(
+        req(&h, "channels/chat", USER, true, Some(look)).await.0,
+        200
+    );
+    let icons = req(&h, "channel-icons", USER, false, None).await.1;
+    assert_eq!(
+        icons["icons"],
+        json!([{"file":newer["file"],"type":"gif","usedBy":[]},
+            {"file":icon["file"],"type":"gif","usedBy":[{"id":"chat","title":"수다"}]}])
+    );
+
+    let delete = format!("channel-icons/{}/delete", file_id(&icon));
+    let told = |ids: V| Some(json!({"usedBy":ids}));
+    assert_eq!(req(&h, &delete, USER, false, told(json!([]))).await.0, 403);
+    // The owner has not been told that a channel shows it.
+    assert_eq!(req(&h, &delete, USER, true, told(json!([]))).await.0, 409);
+    let done = req(&h, &delete, USER, true, told(json!(["chat"]))).await;
+    assert_eq!(done.0, 200);
+    assert_eq!(done.1["usedBy"], json!([{"id":"chat","title":"수다"}]));
+    let rooms = req(&h, "rooms", USER, false, None).await.1;
+    assert_eq!(rooms["looks"], json!({"chat":{"title":"수다"}}));
+    assert_eq!(
+        req(&h, &file_path(&icon), USER, false, None).await.0,
+        404,
+        "the file is gone too"
+    );
+    assert_eq!(
+        req(&h, &delete, USER, true, told(json!(["chat"]))).await.0,
+        404
+    );
+    let back = json!({"icon":icon});
+    assert_eq!(
+        req(&h, "channels/chat", USER, true, Some(back)).await.0,
+        400
+    );
+    // The app's own icons are names, not files.
+    let builtin = "channel-icons/movie/delete";
+    assert_eq!(req(&h, builtin, USER, true, told(json!([]))).await.0, 404);
+
+    let again = upload(&h, true, &first).await.1["icon"].clone();
+    let mut reopened = Store::open(config).unwrap();
+    let files: Vec<_> = list(&mut reopened)
+        .iter()
+        .map(|i| i["file"].clone())
+        .collect();
+    assert_eq!(files, [again["file"].clone(), newer["file"].clone()]);
+}
+fn file_path(icon: &V) -> String {
+    s(&icon["file"]).strip_prefix("/v1/").unwrap().to_owned()
+}
+
+#[test]
+fn drawings_and_extension_pictures_are_collected_and_stay_deleted() {
+    let (_tmp, mut st) = fixture();
+    let folder = st.c.workspace().join("extensions");
+    let (mail, remote) = (
+        picture(image::ImageFormat::Png, 20, 20),
+        picture(image::ImageFormat::Png, 24, 24),
+    );
+    extension(&st, "mail", "icons/envelope.png");
+    extension(&st, "tv", "remote.png");
+    fs::write(folder.join("icons/envelope.png"), &mail).unwrap();
+    fs::write(folder.join("remote.png"), &remote).unwrap();
+    fs::write(folder.join("icons/huge.png"), vec![0; 65 * 1024]).unwrap();
+    fs::write(folder.join("icons/half.png"), &mail[..40]).unwrap();
+    st.poll_files().unwrap();
+    let problems = st.file_problems().join("\n");
+    assert!(problems.contains("extensions/icons/huge.png: 파일이 64KB보다 큼"));
+    assert!(problems.contains("extensions/icons/half.png: 그림을 열 수 없음"));
+    st.capabilities().unwrap();
+    let by = |icons: &[V], id: &str| {
+        icons
+            .iter()
+            .find(|i| i["usedBy"] == json!([{"id":id,"title":id}]))
+            .cloned()
+    };
+    let icons = list(&mut st);
+    assert_eq!(icons.len(), 2);
+    let (envelope, tv) = (by(&icons, "mail").unwrap(), by(&icons, "tv").unwrap());
+
+    // Another row may take it. The one that chose something else no longer counts.
+    let chosen = json!({"file":envelope["file"],"type":"png"});
+    st.save_look("tv", &json!({"icon":chosen})).unwrap();
+    let icons = list(&mut st);
+    assert_eq!(
+        icons
+            .iter()
+            .find(|i| i["file"] == envelope["file"])
+            .unwrap()["usedBy"],
+        json!([{"id":"mail","title":"mail"},{"id":"tv","title":"tv"}])
+    );
+    assert_eq!(
+        icons.iter().find(|i| i["file"] == tv["file"]).unwrap()["usedBy"],
+        json!([])
+    );
+
+    st.delete_icon(&file_id(&envelope), &json!({"usedBy":["mail","tv"]}))
+        .unwrap();
+    assert!(!folder.join("icons/envelope.png").exists());
+    assert_eq!(icon_of(&mut st, "mail"), V::Null);
+    assert_eq!(st.looks().unwrap(), json!({}));
+    // A picture outside the folder belongs to its extension and stays on disk.
+    st.delete_icon(&file_id(&tv), &json!({"usedBy":["tv"]}))
+        .unwrap();
+    assert!(folder.join("remote.png").exists());
+    for _ in 0..2 {
+        st.poll_files().unwrap();
+        assert_eq!(icon_of(&mut st, "tv"), V::Null);
+        assert!(list(&mut st).is_empty());
+    }
+
+    // Drawn once more, it is wanted again.
+    fs::write(folder.join("icons/envelope.png"), &mail).unwrap();
+    st.poll_files().unwrap();
+    assert!(icon_of(&mut st, "mail").is_string());
+    assert!(by(&list(&mut st), "mail").is_some());
+}
+
+#[test]
+fn icons_chosen_before_there_was_a_list_are_in_it() {
+    let (_tmp, mut st) = fixture();
+    let icon = st.save_icon(looks::prepare(gif(8, 8, 2)).unwrap()).unwrap();
+    st.save_look("chat", &icon).unwrap();
+    st.execute("DELETE FROM icons", []).unwrap();
+    // The same picture was stored once per upload.
+    let twin = st.save_icon(looks::prepare(gif(8, 8, 2)).unwrap()).unwrap();
+    st.execute(
+        "INSERT INTO rooms(id,title,tags) VALUES('tea','Tea','[]')",
+        [],
+    )
+    .unwrap();
+    st.save_look("tea", &twin).unwrap();
+    st.execute("DELETE FROM icons", []).unwrap();
+    let mut st = Store::open(st.c.clone()).unwrap();
+    let icons = list(&mut st);
+    assert_eq!(icons.len(), 1);
+    assert_eq!(
+        icons[0]["usedBy"],
+        json!([{"id":"chat","title":"대화"},{"id":"tea","title":"Tea"}])
+    );
+    let looks = st.looks().unwrap();
+    assert_eq!(looks["chat"]["icon"], looks["tea"]["icon"]);
+}
+
+#[test]
+fn a_picture_that_cannot_be_kept_never_breaks_the_channel_list() {
+    let (_tmp, mut st) = fixture();
+    let folder = st.c.workspace().join("extensions");
+    extension(&st, "mail", "mail.png");
+    fs::write(folder.join("mail.png"), b"png").unwrap();
+    extension(&st, "tv", "tv.png");
+    fs::write(
+        folder.join("tv.png"),
+        picture(image::ImageFormat::Png, 9, 9),
+    )
+    .unwrap();
+    // Nothing can be written where the pictures are kept.
+    let kept = st.c.dir.join("attachments");
+    fs::remove_dir_all(&kept).ok();
+    fs::write(&kept, b"").unwrap();
+    st.poll_files().unwrap();
+    assert!(icon_of(&mut st, "mail").is_string());
+    assert!(icon_of(&mut st, "tv").is_string());
+    assert!(list(&mut st).is_empty());
+}
+
+#[test]
+fn only_channels_in_the_list_count_as_users() {
+    let (_tmp, mut st) = fixture();
+    use base64::Engine as _;
+    let icon =
+        base64::engine::general_purpose::STANDARD.encode(picture(image::ImageFormat::Png, 9, 9));
+    let space = |st: &mut Store, title: &str| {
+        let made = st
+            .create_space(&json!({"title":title,"html":"<p>Hi</p>"}), true)
+            .unwrap();
+        s(&made["id"]).to_owned()
+    };
+    let (kept, gone) = (space(&mut st, "Kept"), space(&mut st, "Gone"));
+    st.c.extensions = vec![
+        json!({"id":"two","name":"Two","enabled":true,"channels":[],"spaces":[kept,gone],
+        "icon":format!("data:image/png;base64,{icon}")}),
+    ];
+    st.execute("UPDATE spaces SET archived=1 WHERE id=?", [&gone])
+        .unwrap();
+    assert_eq!(
+        list(&mut st)[0]["usedBy"],
+        json!([{"id":kept,"title":"Kept"}])
+    );
+}

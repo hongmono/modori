@@ -108,6 +108,7 @@ impl Store {
         } else {
             V::Array(self.local_extensions(&self.preferences()?)?)
         };
+        self.collect_manifests(&mut extensions)?;
         // A screen's own name comes from its file. A name the owner chose wins.
         for ext in extensions.as_array_mut().into_iter().flatten() {
             for surface in ext["surfaces"].as_array_mut().into_iter().flatten() {

@@ -67,6 +67,12 @@ abstract interface class ProfileApi {
 abstract interface class LooksApi {
   Future<Map<String, dynamic>> uploadIcon(String name, String? path, Uint8List? bytes);
   Future<void> saveLook(String id, Map<String, dynamic> change);
+
+  /// The owner's own icons, newest first. Null on a hub that does not list them.
+  Future<List<dynamic>?> icons();
+
+  /// Refused when a channel that is not in [usedBy] shows it by now.
+  Future<void> deleteIcon(String id, List<String> usedBy);
 }
 
 abstract interface class ScreensApi {
@@ -111,6 +117,10 @@ class HttpHubRepository
   );
   @override
   Future<void> saveLook(String id, Map<String, dynamic> change) => client.call(client.core.updateChannel(id: id, body: jsonEncode(change)));
+  @override
+  Future<List<dynamic>?> icons() async => (await client.decode(client.core.channelIcons()))?['icons'];
+  @override
+  Future<void> deleteIcon(String id, List<String> usedBy) => client.call(client.core.deleteIcon(id: id, usedBy: usedBy));
   @override
   Future<void> updateProfile(Map<String, dynamic> profile) => client.call(client.core.updateProfile(body: jsonEncode(profile)));
 

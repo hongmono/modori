@@ -93,6 +93,10 @@ abstract class Hub implements RustOpaqueInterface {
 
   Future<CallTicket> call();
 
+  /// The owner's own icons with the channels that show them, as JSON. Null on a
+  /// hub that does not list them.
+  Future<String> channelIcons();
+
   Future<String> character({String? body});
 
   Future<void> chooseEngine({required String id});
@@ -103,6 +107,9 @@ abstract class Hub implements RustOpaqueInterface {
   Future<String> commitments({String? change});
 
   Future<void> deleteExtension({required String id, required bool deleted});
+
+  /// `used_by` holds the channels the owner was told about.
+  Future<void> deleteIcon({required String id, required List<String> usedBy});
 
   Future<Dictation> dictate();
 

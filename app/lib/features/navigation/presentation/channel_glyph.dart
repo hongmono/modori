@@ -10,6 +10,7 @@ import 'package:rive/rive.dart' as rive;
 import 'package:modori/core/network/attachments.dart';
 import 'package:modori/core/state/app_state.dart';
 import 'package:modori/core/ui/extension_icon.dart';
+import 'package:modori/core/ui/icon_picture.dart';
 import 'package:modori/core/ui/quiet.dart';
 import 'package:modori/features/chat/domain/conversations.dart';
 import 'package:modori/features/chat/presentation/character.dart';
@@ -43,7 +44,7 @@ const channelIcons = <String, (IconData, String)>{
 Widget defaultGlyph(AppState app, String id, {required String kind, required double size, required Color color}) {
   final look = app.assistant.value.extensionFor(id)?['icon'];
   final picture = extensionPicture(look);
-  if (picture != null) return ExtensionPicture(picture, size: size);
+  if (picture != null) return ExtensionPicture(picture, size: size, color: color);
   final icon = extensionSymbol(look) ?? switch (kind) {
     'forum' => Symbols.forum,
     'tasks' => Symbols.checklist,
@@ -87,8 +88,9 @@ class ChannelGlyph extends StatelessWidget {
                 key: ValueKey(picked ?? url),
                 url: url,
                 bytes: picked?.bytes,
-                rive: (picked?.type ?? icon?.type) == 'riv',
+                type: picked?.type ?? icon?.type,
                 size: size,
+                color: color,
                 fallback: fallback,
               )
             : known != null
@@ -100,11 +102,12 @@ class ChannelGlyph extends StatelessWidget {
 }
 
 class _Upload extends ConsumerStatefulWidget {
-  const _Upload({super.key, required this.url, required this.bytes, required this.rive, required this.size, required this.fallback});
+  const _Upload({super.key, required this.url, required this.bytes, required this.type, required this.size, required this.color, required this.fallback});
   final String? url;
   final Uint8List? bytes;
-  final bool rive;
+  final String? type;
   final double size;
+  final Color color;
   final Widget fallback;
   @override
   ConsumerState<_Upload> createState() => _UploadState();
@@ -128,26 +131,15 @@ class _UploadState extends ConsumerState<_Upload> {
     final bytes = widget.bytes;
     return _Motion(
       key: ValueKey(attempt),
-      child: widget.rive
+      child: widget.type == 'riv'
           ? _RivePlayer(url: widget.url, bytes: bytes, size: widget.size, fallback: widget.fallback, onFailed: () => failed = true)
-          : _Rounded(
-              widget.size,
-              Image(
-                image: ResizeImage(
-                  bytes == null ? HubImage(widget.url!) : MemoryImage(bytes) as ImageProvider,
-                  width: 256,
-                  height: 256,
-                  policy: ResizeImagePolicy.fit,
-                ),
-                width: widget.size,
-                height: widget.size,
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.medium,
-                errorBuilder: (_, _, _) {
-                  failed = true;
-                  return widget.fallback;
-                },
-              ),
+          : IconPicture(
+              bytes == null ? HubImage(widget.url!, keep: true) : MemoryImage(bytes) as ImageProvider,
+              size: widget.size,
+              color: widget.color,
+              moving: widget.type != 'png',
+              fallback: widget.fallback,
+              onFailed: () => failed = true,
             ),
     );
   }
@@ -237,7 +229,7 @@ class _RivePlayer extends StatefulWidget {
   // Reopening the sidebar should not download the same file again.
   static final _recent = <String, Future<Uint8List>>{};
   static Future<Uint8List> _read(String url) {
-    final bytes = _recent.remove(url) ?? readAttachment(Uri.parse(url), limit: 4 << 20);
+    final bytes = _recent.remove(url) ?? KeptIcons.read(Uri.parse(url), limit: 4 << 20);
     _recent[url] = bytes;
     if (_recent.length > 8) _recent.remove(_recent.keys.first);
     return bytes;
