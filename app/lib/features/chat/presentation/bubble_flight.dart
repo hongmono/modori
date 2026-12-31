@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
+import 'package:modori/features/chat/domain/arrows.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/skill_tags.dart';
 
@@ -208,7 +209,7 @@ class _LiftText extends SingleChildRenderObjectWidget {
         child: RepaintBoundary(
           child: SkillTags(
             color: palette.userBubbleText.withValues(alpha: .1),
-            child: Text(flight.label, style: style.copyWith(color: palette.userBubbleText)),
+            child: Text(withArrows(flight.label), style: style.copyWith(color: palette.userBubbleText)),
           ),
         ),
       );

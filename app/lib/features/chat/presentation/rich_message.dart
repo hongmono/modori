@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart' as mui;
+import 'package:modori/features/chat/domain/arrows.dart';
 import 'package:modori/features/chat/domain/link_label.dart';
 import 'package:html/parser.dart' as parser;
 import 'package:url_launcher/url_launcher.dart';
@@ -187,7 +188,7 @@ class MarkdownText extends StatelessWidget {
       child: GptMarkdownTheme(
         gptThemeData: data,
         child: GptMarkdown(
-          streaming ? closeMarks(text) : text,
+          withArrows(streaming ? closeMarks(text) : text),
           style: style,
           styleSheet: sheet,
           isStreaming: streaming,

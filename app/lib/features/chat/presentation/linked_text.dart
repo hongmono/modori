@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:modori/features/chat/domain/arrows.dart';
 import 'package:modori/features/chat/domain/commands.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart' show openLink;
 import 'package:modori/features/chat/presentation/skill_tags.dart';
@@ -30,7 +31,7 @@ List<TextRange> webLinks(String text) {
   return found;
 }
 
-/// Text exactly as written, with its web addresses underlined and tappable and its skills marked.
+/// Text as written, with whole arrows, its web addresses underlined and tappable and its skills marked.
 class LinkedText extends StatefulWidget {
   const LinkedText(this.text, {super.key, required this.style});
   final String text;
@@ -40,11 +41,12 @@ class LinkedText extends StatefulWidget {
 }
 
 class _LinkedTextState extends State<LinkedText> {
+  late var _shown = withArrows(widget.text);
   var _links = <(TextRange, TapGestureRecognizer)>[];
 
   void _find() => _links = [
-    for (final range in webLinks(widget.text))
-      (range, TapGestureRecognizer()..onTap = () => openLink(range.textInside(widget.text))),
+    for (final range in webLinks(_shown))
+      (range, TapGestureRecognizer()..onTap = () => openLink(range.textInside(_shown))),
   ];
 
   void _release() {
@@ -63,6 +65,7 @@ class _LinkedTextState extends State<LinkedText> {
   void didUpdateWidget(LinkedText old) {
     super.didUpdateWidget(old);
     if (old.text == widget.text) return;
+    _shown = withArrows(widget.text);
     _release();
     _find();
   }
@@ -74,12 +77,12 @@ class _LinkedTextState extends State<LinkedText> {
   }
 
   @override
-  Widget build(BuildContext context) => mayNameSkill(widget.text)
-      ? SkillTags(text: widget.text, color: widget.style.color!.withValues(alpha: .1), child: _text())
+  Widget build(BuildContext context) => mayNameSkill(_shown)
+      ? SkillTags(text: _shown, color: widget.style.color!.withValues(alpha: .1), child: _text())
       : _text();
 
   Widget _text() {
-    final text = widget.text;
+    final text = _shown;
     if (_links.isEmpty) return Text(text, style: widget.style);
     var at = 0;
     final spans = <TextSpan>[];
