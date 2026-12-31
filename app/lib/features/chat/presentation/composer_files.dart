@@ -19,6 +19,18 @@ import 'package:modori/features/chat/presentation/sharp_photo.dart';
 import 'package:modori/features/chat/presentation/video_preview.dart';
 
 const composerChannel = MethodChannel('modori/composer');
+/// The Mac's Korean input method writes each syllable at once and keeps the last
+/// one in mind. Unless it is told that the text was replaced, it writes that
+/// syllable again when the language is switched.
+Future<void> forgetSyllable() async {
+  if (!isMac) return;
+  try {
+    await composerChannel.invokeMethod<void>('restartInput');
+  } on MissingPluginException {
+    // No input method in a widget test.
+  }
+}
+
 const dropChannel = OptionalMethodChannel('modori/drop');
 
 final class LocalAttachment extends PlatformFile {
@@ -221,6 +233,7 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
+    forgetSyllable();
   }
 
   @override

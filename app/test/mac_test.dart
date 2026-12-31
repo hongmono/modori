@@ -375,6 +375,27 @@ void main() {
     expect(input.focusNode!.hasFocus, isTrue);
   }, variant: mac);
 
+  testWidgets('the input method forgets the last syllable once the field is empty', (tester) async {
+    final hub = ChatHub()..fillChat(2);
+    await pumpApp(tester, const Size(900, 680), hub: hub);
+    await tester.enterText(draft, '글하');
+    final input = tester.widget<TextField>(draft);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final left = <String>[];
+    messenger.setMockMethodCallHandler(composerChannel, (call) async {
+      if (call.method == 'restartInput') left.add('${tester.testTextInput.editingState!['text']}');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(composerChannel, null));
+    await tester.pump();
+    expect(left, isEmpty, reason: 'typing goes on undisturbed');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(hub.actions.single['text'], '글하');
+    expect(left, [''], reason: 'told after the engine has the empty text');
+    expect(input.controller!.text, isEmpty);
+  }, variant: mac);
+
   testWidgets('Mac Cmd+L focuses composer preserving draft, cursor and selection, and handles other screens safely', (
     tester,
   ) async {

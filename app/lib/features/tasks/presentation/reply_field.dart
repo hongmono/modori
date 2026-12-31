@@ -58,7 +58,10 @@ class _ReplyFieldState extends State<ReplyField> {
   }
 
   void _changed() {
-    if (_text.text != _note!.text) _text.text = _note!.text;
+    if (_text.text != _note!.text) {
+      _text.text = _note!.text;
+      forgetSyllable();
+    }
     setState(() {});
   }
 

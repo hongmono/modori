@@ -17,6 +17,9 @@ enum MacFiles {
     let args = call.arguments as? [String: Any] ?? [:]
     let failure = FlutterError(code: "file", message: "파일을 열 수 없어요.", details: nil)
     switch call.method {
+    case "restartInput":
+      NSTextInputContext.current?.discardMarkedText()
+      result(nil)
     case "paste":
       let board = NSPasteboard.general
       var files = urls(board)
