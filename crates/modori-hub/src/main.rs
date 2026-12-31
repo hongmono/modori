@@ -615,6 +615,7 @@ async fn main() -> Result<()> {
                 provide::use_own(&hub.c);
                 provide::tidy();
             }
+            update::resume(&hub);
             update::tidy(&hub.c);
             http::serve(hub).await
         }

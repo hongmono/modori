@@ -1837,6 +1837,33 @@ async fn update_is_owner_only_and_engine_writes_are_drained() {
 }
 
 #[tokio::test]
+async fn messages_get_through_while_an_update_waits_for_work_and_a_call() {
+    let (_temp, st) = fixture();
+    let h = hub(st);
+    let turn = h.writes.clone().read_owned().await;
+    let call = h.calls.open("one");
+    let waiting = tokio::spawn({
+        let h = h.clone();
+        async move { update::rest(&h).await }
+    });
+    for end in [Some(turn), None] {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let msg = json!({"text":"hello","clientId":uid()});
+        assert_eq!(
+            req(&h, "rooms/chat/send", USER, true, Some(msg)).await.0,
+            200
+        );
+        assert!(!waiting.is_finished());
+        drop(end);
+    }
+    drop(call);
+    tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
 async fn library_reads_workspace_files_and_schedules_fire_once() {
     let (tmp, st) = fixture();
     let ws = tmp.path().join("workspace");

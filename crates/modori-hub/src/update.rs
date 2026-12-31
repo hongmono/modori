@@ -163,6 +163,10 @@ pub async fn status(c: &Config) -> V {
     }
     if let Ok(state) = read_json(directory(c).join("status.json")) {
         merge(&mut out, state);
+        // The name that apps know for it.
+        if out["phase"] == "waiting" {
+            out["phase"] = json!("draining")
+        }
     }
     if s(&out["phase"]) == "restarting" || JOB.try_lock().is_err() {
         return out;
@@ -204,14 +208,49 @@ async fn apply(h: &Hub, dir: &Path, pkg: &Package) -> Result<()> {
     let bytes = download(&format!("download/v{}/{}", pkg.version, asset()?), pkg.size).await?;
     progress(dir, "verifying", &pkg.version)?;
     pkg.stage(dir, &bytes)?;
-    progress(dir, "draining", &pkg.version)?;
-    // An active engine turn owns a read permit through its cursor commit.
-    let _drain = tokio::time::timeout(Duration::from_secs(300), h.writes.write()).await?;
+    progress(dir, "waiting", &pkg.version)?;
+    let _rest = rest(h).await;
     h.run(|st| st.scalar("SELECT count(*) FROM rooms", []))
         .await?;
     progress(dir, "restarting", &pkg.version)?;
     sleep(Duration::from_millis(500)).await;
     std::process::exit(RESTART)
+}
+/// Waits until nothing is at work, for as long as that takes. An engine turn holds a read
+/// permit until its cursor is written. Queueing for the write permit would turn away
+/// every message and tool in the meantime, so this only looks whether it is free.
+pub async fn rest(h: &Hub) -> tokio::sync::OwnedRwLockWriteGuard<()> {
+    loop {
+        if !h.calls.any()
+            && let Ok(guard) = h.writes.clone().try_write_owned()
+        {
+            return guard;
+        }
+        sleep(Duration::from_secs(1)).await
+    }
+}
+/// Goes on with an update that was still waiting when the hub stopped.
+pub fn resume(h: &Hub) {
+    if !enabled(&h.c) {
+        return;
+    }
+    let dir = directory(&h.c);
+    let state = read_json(dir.join("status.json")).unwrap_or_default();
+    if state["phase"] != "waiting" {
+        return;
+    }
+    let h = h.clone();
+    tokio::spawn(async move {
+        let target = s(&state["target"]);
+        // After a start of the computer the network can take a while.
+        for _ in 0..30 {
+            if request(h.clone(), target).await.is_ok() {
+                return;
+            }
+            sleep(Duration::from_secs(20)).await
+        }
+        let _ = progress(&dir, "failed", target);
+    });
 }
 
 /// Deletes the versions before the previous one. The worker does it, because the

@@ -85,6 +85,13 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
             assert res.status==code,(res.status,code)
             return json.loads(res.read())
         finally: conn.close()
+    # A request that is not complete yet counts as work.
+    def busy():
+        work=socket.create_connection(("127.0.0.1",port))
+        work.sendall(b"POST /v1/rooms/chat/send HTTP/1.1\r\nHost: 127.0.0.1\r\nTailscale-User-Login: owner@test.invalid\r\n"
+                     b"X-Modori-App: 1\r\nContent-Length: 100\r\n\r\n{")
+        time.sleep(.3)
+        return work
     def wait(phase):
         for _ in range(180):
             try:
@@ -113,9 +120,14 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
         entry=dict(id="req_test1234",thread="mcp:1234",text="one",at="2026-12-15T00:00:00Z",host="mac",hostname="example",cwd="/tmp")
         assert call(entry,"session-requests")["ok"]
         call({"version":"0.0.1"},code=409)
+        work=busy()
         call({"version":"1.1.0"})
         call({"version":"1.1.0"},code=409)
+        wait("draining")
         sent=call(msg,"rooms/chat/send")
+        time.sleep(1.5)
+        assert call()["phase"]=="draining"
+        work.close()
         assert wait("completed")["version"]=="1.1.0"
         command(asset_hash)
         assert sent==call(msg,"rooms/chat/send")
@@ -130,7 +142,15 @@ async fn download(path:&str, limit:usize)->Result<Vec<u8>>{
         time.sleep(.5)
         proc=start()
         assert wait("completed")["latest"]=="1.2.0"
+        # The update still comes when the hub was stopped while it waited.
+        work=busy()
         call({"version":"1.2.0"})
+        wait("draining")
+        proc.terminate()
+        proc.wait(timeout=4)
+        work.close()
+        time.sleep(.5)
+        proc=start()
         assert wait("rolledBack")["version"]=="1.1.0"
         command(asset_hash)
         assert sent==call(msg,"rooms/chat/send")

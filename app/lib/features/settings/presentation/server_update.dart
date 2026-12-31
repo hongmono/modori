@@ -16,6 +16,8 @@ class ServerVersion {
   final String phase;
   final String? current, latest, target;
   bool get busy => const {'downloading', 'verifying', 'draining', 'restarting', 'reconnecting'}.contains(phase);
+  /// The hub works on as usual until nothing is left to do, which can take hours.
+  bool get waiting => phase == 'draining';
   bool get available => latest != null && !busy;
   bool get notify => available || busy;
   String get title => current == null ? '허브 버전' : '허브 $current';
@@ -25,7 +27,7 @@ class ServerVersion {
     'unavailable' => '새 버전을 확인하지 못했어요',
     'downloading' => '$target 다운로드 중',
     'verifying' => '서명과 파일 확인 중',
-    'draining' => '메시지 저장과 진행 중인 작업을 기다리고 있어요',
+    'draining' => '하던 일이 끝나면 $target 버전으로 업데이트할게요',
     'restarting' => '허브를 다시 시작하고 있어요',
     'reconnecting' => '다시 연결한 뒤 결과를 확인할게요',
     'rolledBack' => '새 버전이 응답하지 않아 이전 버전으로 복구했어요',
@@ -79,7 +81,9 @@ class ServerUpdateController extends Notifier<ServerVersion> {
     } finally {
       checking = false;
       if (ref.mounted && api == app.repository) {
-        final delay = state.busy
+        final delay = state.waiting
+            ? const Duration(seconds: 10)
+            : state.busy
             ? const Duration(seconds: 2)
             : state.phase == 'unavailable'
             ? const Duration(minutes: 1)
@@ -104,7 +108,7 @@ class ServerUpdateTile extends ConsumerWidget {
         context: context,
         builder: (ctx) => ModoriDialog(
           title: Text('허브를 ${info.latest} 버전으로 업데이트할까요?'),
-          content: Text('$server\n\n연결된 모든 기기에서 잠시 연결이 끊겨요. 허브가 응답하지 않으면 이전 버전으로 돌아가요.'),
+          content: Text('$server\n\n모도리가 일하는 중이면 끝난 뒤에 업데이트해요. 그때 연결된 모든 기기에서 잠시 연결이 끊겨요. 허브가 응답하지 않으면 이전 버전으로 돌아가요.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('업데이트 시작')),
@@ -126,7 +130,7 @@ class ServerUpdateTile extends ConsumerWidget {
               children: [
                 Text(info.title, style: Theme.of(context).textTheme.titleSmall),
                 Text(info.subtitle, style: Theme.of(context).textTheme.bodySmall),
-                if (info.busy) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
+                if (info.busy && !info.waiting) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
               ],
             ),
           ),

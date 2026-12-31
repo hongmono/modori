@@ -72,8 +72,13 @@ void main() {
       expect(find.text('1.1.0 다운로드 중'), findsOneWidget);
       for (final phase in ['verifying', 'draining', 'restarting', 'offline', 'completed']) {
         hub.phase = phase;
-        await tester.pump(const Duration(seconds: 2));
+        // It asks less often while the hub waits for its work to end.
+        await tester.pump(Duration(seconds: phase == 'restarting' ? 10 : 2));
         await tester.pump();
+        if (phase == 'draining') {
+          expect(find.text('하던 일이 끝나면 1.1.0 버전으로 업데이트할게요'), findsOneWidget);
+          expect(find.byType(LinearProgressIndicator), findsNothing);
+        }
         expect(app.container.read(serverUpdateProvider).phase, phase == 'offline' ? 'reconnecting' : phase);
       }
       await tester.pumpAndSettle();

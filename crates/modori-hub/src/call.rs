@@ -34,6 +34,9 @@ impl Calls {
             .as_ref()
             .is_some_and(|c| c.id == id && !c.out.is_closed())
     }
+    pub fn any(&self) -> bool {
+        self.now().as_ref().is_some_and(|c| !c.out.is_closed())
+    }
     /// Has the agent end this call. False when it is not on.
     pub fn hang_up(&self, room: &str) -> bool {
         self.now().as_ref().is_some_and(|c| {
