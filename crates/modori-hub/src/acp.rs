@@ -116,6 +116,12 @@ pub fn fake(program: &str) -> &'static Agent {
         mode: None,
     }))
 }
+/// How omo gives Claude Code an earlier conversation. Its own way, `frames`, puts
+/// it into a new settings folder. On a Mac the login is in the keychain under the
+/// name of the old folder, so there it is "not logged in": no summary of a long
+/// conversation was ever written, and omo forgot what came before. `flat` needs no
+/// folder. Seen with senpi 2026.12.19-12, compared on 2026-12-31.
+const REPLAY: &str = "SENPI_CLAUDE_SDK_OAUTH_REPLAY";
 impl Agent {
     /// Whether its adapter writes what happens to the conversation into the answer.
     fn notes(&self) -> bool {
@@ -216,6 +222,9 @@ impl Agent {
                     var,
                     script(c, "omo-acp", &cli, "--permission-preset full-access")?,
                 );
+                if cfg!(target_os = "macos") && std::env::var_os(REPLAY).is_none() {
+                    p.env(REPLAY, "flat");
+                }
             }
             Launcher::Adapter { cli: var, .. } => {
                 p.env(var, cli);
@@ -1208,6 +1217,9 @@ mod tests {
             script.contains("/bin/omo' --permission-preset full-access \"$@\""),
             "{script}"
         );
+        if cfg!(target_os = "macos") && std::env::var_os(REPLAY).is_none() {
+            assert_eq!(envs[REPLAY], "flat");
+        }
         // Claude Code in its mode that asks nothing but keeps deny rules, and
         // without settings found in the working folder.
         let meta = agent("claude").unwrap().meta();
