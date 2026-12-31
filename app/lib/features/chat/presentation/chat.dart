@@ -38,6 +38,7 @@ import 'package:modori/features/chat/presentation/chat_controller.dart';
 import 'package:modori/features/chat/presentation/command_bar.dart';
 import 'package:modori/features/chat/presentation/composer_files.dart';
 import 'package:modori/features/chat/presentation/keyboard_swipe.dart';
+import 'package:modori/features/chat/presentation/linked_text.dart';
 import 'package:modori/features/chat/presentation/message.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
 import 'package:modori/features/chat/presentation/rich_message.dart';
@@ -1293,11 +1294,7 @@ class _Bubble extends StatelessWidget {
             Container(
               padding: ownerInsets,
               decoration: BoxDecoration(color: p.userBubble, borderRadius: BorderRadius.circular(bubbleRadius)),
-              child: SkillTags(
-                text: text,
-                color: p.userBubbleText.withValues(alpha: .1),
-                child: Text(text, style: bubbleStyle(context).copyWith(color: p.userBubbleText)),
-              ),
+              child: LinkedText(text, style: bubbleStyle(context).copyWith(color: p.userBubbleText)),
             )
           else
             RichMessage(

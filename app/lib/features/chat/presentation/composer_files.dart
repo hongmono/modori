@@ -12,6 +12,7 @@ import 'package:modori/core/ui/notice.dart';
 import 'package:modori/core/ui/theme.dart';
 import 'package:modori/features/chat/domain/attachment_names.dart';
 import 'package:modori/features/chat/domain/commands.dart';
+import 'package:modori/features/chat/domain/lists.dart';
 import 'package:modori/features/chat/presentation/attachment_motion.dart';
 import 'package:modori/features/chat/presentation/bubble_flight.dart';
 import 'package:modori/features/chat/presentation/sharp_photo.dart';
@@ -224,7 +225,7 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    newValue = _deleteName(oldValue, newValue);
+    newValue = _continueList(oldValue, _deleteName(oldValue, newValue));
     final count = marker.allMatches(newValue.text).length;
     if (count == _files.length) return newValue;
     // IMEs can replace the entire buffer, omitting object placeholders.
@@ -238,6 +239,20 @@ class LinkedDraft extends TextEditingController implements TextInputFormatter {
       next = next.replaced(TextRange.collapsed(index), marker);
     }
     return next;
+  }
+
+  /// A line break in a list begins the next item, or ends the list on an empty one.
+  TextEditingValue _continueList(TextEditingValue old, TextEditingValue next) {
+    final at = old.selection;
+    if (!at.isValid || next.selection != TextSelection.collapsed(offset: at.start + 1)) return next;
+    if (next.text != old.text.replaceRange(at.start, at.end, '\n')) return next;
+    final kept = old.text.replaceRange(at.start, at.end, '');
+    final item = continueList(kept, at.start);
+    if (item == null) return next;
+    return TextEditingValue(
+      text: kept.replaceRange(item.from, at.start, item.insert),
+      selection: TextSelection.collapsed(offset: item.from + item.insert.length),
+    );
   }
 
   // Compares the texts, because a keyboard on the phone sends no key.

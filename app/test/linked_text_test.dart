@@ -11,7 +11,7 @@ import 'conversations_test.dart' show ChatHub;
 import 'support/fake_hub.dart';
 
 const _long = 'https://example.com/a/very/long/path/that/never/breaks/on/its/own/0123456789012345678901234567890123456789?q=1&r=2';
-const _text = '**여기** 봐 줘 (https://example.com/wiki/A_(b)), 그리고 $_long.\n- 끝';
+const _text = '**여기** 봐 줘 (https://example.com/wiki/A_(b)), 그리고 $_long.\n-끝';
 
 List<String> _links(String text) => [for (final range in webLinks(text)) range.textInside(text)];
 

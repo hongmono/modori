@@ -8,9 +8,8 @@ import 'package:flutter/rendering.dart';
 import 'package:modori/core/ui/mac_controls.dart';
 import 'package:modori/core/ui/surface.dart';
 import 'package:modori/core/ui/theme.dart';
-import 'package:modori/features/chat/domain/arrows.dart';
+import 'package:modori/features/chat/presentation/linked_text.dart';
 import 'package:modori/features/chat/presentation/progress.dart';
-import 'package:modori/features/chat/presentation/skill_tags.dart';
 
 part 'package:modori/features/chat/presentation/photo_transfer.dart';
 
@@ -207,10 +206,7 @@ class _LiftText extends SingleChildRenderObjectWidget {
     : super(
         key: const ValueKey('send-flight'),
         child: RepaintBoundary(
-          child: SkillTags(
-            color: palette.userBubbleText.withValues(alpha: .1),
-            child: Text(withArrows(flight.label), style: style.copyWith(color: palette.userBubbleText)),
-          ),
+          child: LinkedText(flight.label, style: style.copyWith(color: palette.userBubbleText)),
         ),
       );
 
@@ -266,12 +262,8 @@ class _LiftRender extends RenderProxyBox {
   void measure() {
     landing = bubbleBounds(surface, flight.textTarget);
     final draft = flight.draft;
-    final paragraph = _descendant<RenderParagraph>(child!);
-    if (draft == null || paragraph == null) return;
-    final glyphs = paragraph.getBoxesForSelection(TextSelection(baseOffset: draft.start, extentOffset: draft.end));
-    if (glyphs.isNotEmpty) {
-      glyphOffset = glyphs.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b)).topLeft;
-    }
+    if (draft == null) return;
+    glyphOffset = glyphRect(child!, flight.label, draft.start, draft.end)?.topLeft ?? glyphOffset;
   }
 
   @override
