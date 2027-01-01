@@ -194,7 +194,7 @@ impl Store {
         self.order(id, text)?;
         self.works_moved()?;
         Ok(json!({"sent":true,"title":row["title"],"note":if busy {
-            "it is taken into account while the work goes on"
+            "it reads this when its present turn ends; if that turn is wrong now, stop it and start anew"
         } else {
             "the work goes on in the background; you will be told when it ends"
         }}))

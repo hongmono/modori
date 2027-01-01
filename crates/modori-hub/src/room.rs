@@ -101,6 +101,9 @@ struct Work {
     capsule: Capsule,
     /// When the hub ended a turn that had stalled.
     cancelled: Option<Instant>,
+    /// The owner said more about it, and the turn is ended for that. What it
+    /// wrote so far is not told.
+    overtaken: bool,
     /// Turns that have ended. Each answers its own message, in order.
     answered: usize,
     /// When the app was last shown what is being written.
@@ -128,6 +131,7 @@ impl Work {
             replied: false,
             capsule,
             cancelled: None,
+            overtaken: false,
             answered: 0,
             drawn: None,
             before: None,
@@ -228,6 +232,23 @@ fn first(later: &mut VecDeque<V>) -> Option<V> {
         .position(|e| engine::acknowledged(e) || matches!(s(&e["kind"]), "edit" | "task"))
         .unwrap_or(0);
     later.remove(owner)
+}
+/// What was said about one task as one request: the newest, with the others in it.
+fn joined(mut all: Vec<V>) -> Option<V> {
+    all.sort_by_key(|e| n(&e["seq"]));
+    let mut newest = all.pop()?;
+    let mut earlier = vec![];
+    for mut event in all {
+        earlier.extend(items(&event["earlier"]).to_vec());
+        remove(&mut event, "earlier");
+        earlier.push(event);
+    }
+    earlier.extend(items(&newest["earlier"]).to_vec());
+    if !earlier.is_empty() {
+        earlier.sort_by_key(|e| n(&e["seq"]));
+        newest["earlier"] = json!(earlier);
+    }
+    Some(newest)
 }
 async fn next(live: &mut Option<Live>) -> Option<String> {
     match live {
@@ -471,7 +492,7 @@ impl Room {
             .partition(|e| e["task"] == *task);
         self.later = stay.into();
         for event in gone {
-            self.ledger.finish(n(&event["seq"]));
+            self.done(&event);
         }
         let Some(work) = &mut self.work else { return };
         if work.events.iter().any(|e| e["task"] == *task) {
@@ -484,6 +505,46 @@ impl Room {
             let lines = live.wire.cancel();
             self.write(lines).await;
         }
+    }
+    /// The request and those it took in are finished.
+    fn done(&self, event: &V) {
+        for event in items(&event["earlier"]).iter().chain([event]) {
+            self.ledger.finish(n(&event["seq"]));
+        }
+    }
+    /// Whether the owner says more about the task the foreman is busy with.
+    fn overtakes(&self, event: &V) -> bool {
+        event["kind"] == "task"
+            && self.foreman()
+            && self.work.as_ref().is_some_and(|w| {
+                w.cancelled.is_none()
+                    && !w.replied
+                    && w.events.iter().any(|e| e["task"] == event["task"])
+            })
+    }
+    /// Ends the turn in progress, so that the foreman goes on at once with what
+    /// the owner has said now.
+    async fn overtake(&mut self, event: V) {
+        let (Some(live), Some(work)) = (&mut self.live, &mut self.work) else {
+            return self.later.push_back(event);
+        };
+        let mut all = std::mem::take(&mut work.events);
+        all.push(event);
+        if let Some(event) = joined(all) {
+            self.later.push_front(event);
+        }
+        work.overtaken = true;
+        work.replied = true;
+        if live.wire.take_back() {
+            // It has not read what was said in the chat either.
+            if self.h.run(|st| st.hear_again()).await.is_err() {
+                eprintln!("cannot tell the foreman the chat again");
+            }
+            return self.finish().await;
+        }
+        work.cancelled = Some(Instant::now());
+        let lines = live.wire.cancel();
+        self.write(lines).await;
     }
     async fn event(&mut self, event: V) {
         let seq = n(&event["seq"]);
@@ -541,7 +602,7 @@ impl Room {
             && let Some(id) = event["task"].as_str().map(str::to_owned)
             && !matches!(self.h.run(move |st| st.task_wanted(&id)).await, Ok(true))
         {
-            return self.ledger.finish(seq);
+            return self.done(&event);
         }
         if self.work.is_none() && !self.foreman() && foreman::only_handed(&event) {
             if self.h.run(move |st| st.show_handed(&event)).await.is_err() {
@@ -558,7 +619,22 @@ impl Room {
                 Some(_) => return self.hold(event),
                 None => (),
             }
+            let event = match event["kind"] == "task" {
+                true => {
+                    // All that was said about it meanwhile is done in one go.
+                    let (mut all, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later)
+                        .into_iter()
+                        .partition(|e| e["kind"] == "task" && e["task"] == event["task"]);
+                    self.later = stay.into();
+                    all.push(event);
+                    joined(all).unwrap_or_default()
+                }
+                false => event,
+            };
             return self.begin(event).await;
+        }
+        if self.overtakes(&event) {
+            return self.overtake(event).await;
         }
         // What the user says now belongs to the work. A schedule is its own task,
         // and an answer to the other side of a conversation goes there alone.
@@ -1147,8 +1223,9 @@ impl Room {
         work.answered += 1;
         work.cancelled = None;
         // Nothing to say after work of its own, or after more than one answer.
-        if (work.events.is_empty() || work.replied)
-            && answer.as_ref().is_ok_and(|a| a.text.trim().is_empty())
+        if work.overtaken
+            || (work.events.is_empty() || work.replied)
+                && answer.as_ref().is_ok_and(|a| a.text.trim().is_empty())
         {
             return;
         }
@@ -1227,7 +1304,7 @@ impl Room {
         // receipt goes too.
         work.capsule.clear(!work.replied).await;
         for event in &work.events {
-            self.ledger.finish(n(&event["seq"]));
+            self.done(event);
             // Nothing more comes, also when it was not answered at all.
             if event["call"].is_object() {
                 let place = spoken::place(event, &self.name);
@@ -1472,7 +1549,8 @@ impl Room {
                     .work
                     .as_mut()
                     .map(|w| {
-                        let keep = w.events.len().saturating_sub(queued).max(1);
+                        let all = w.events.len();
+                        let keep = all.saturating_sub(queued).max(1).min(all);
                         w.events.split_off(keep)
                     })
                     .unwrap_or_default();

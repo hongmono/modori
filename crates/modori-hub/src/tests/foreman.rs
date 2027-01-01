@@ -515,6 +515,67 @@ async fn told(tmp: &tempfile::TempDir, words: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_the_owner_adds_to_a_task_is_done_at_once_and_told_once() {
+    let (tmp, h) = setup();
+    let id = start(&h, "SLOW-ONE");
+    told(&tmp, "SLOW-ONE").await;
+    let other = start(&h, "다른 일");
+    let send = |id: &str, text: &str| {
+        on(&h, |st| st.task_send(&json!({"id":id,"text":text}), &[]));
+    };
+    // Said before its turn has come, it is part of it.
+    send(&other, "빨간 걸로");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(prompts(&tmp).len(), 1);
+    send(&id, "내일 말고 모레로");
+    let all = heard(&h, 2).await;
+    assert_eq!(
+        (&all[0]["workId"], &all[0]["text"], &all[0]["state"]),
+        (&json!(id), &json!("새로 했어요"), &json!("done"))
+    );
+    assert_eq!(
+        (&all[1]["workId"], &all[1]["state"]),
+        (&json!(other), &json!("done"))
+    );
+    let mut seen = prompts(&tmp);
+    seen.retain(|p| p.contains("\"kind\":\"task\""));
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    let event = |p: &str| serde_json::from_str::<V>(p.rsplit("Event: ").next().unwrap()).unwrap();
+    for (at, new, old) in [
+        (1, "내일 말고 모레로", "SLOW-ONE"),
+        (2, "빨간 걸로", "다른 일"),
+    ] {
+        let event = event(&seen[at]);
+        assert_eq!(event["text"], new);
+        assert_eq!(event["earlier"][0]["text"], old);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(reports(&h).len(), 2);
+    // Nothing of it comes again after a restart.
+    let left = on(&h, |st| st.scalar("SELECT max(seq) FROM deliveries", []));
+    until("cursor", || {
+        let cursor = fs::read_to_string(tmp.path().join("engine.cursor")).ok()?;
+        (cursor.parse::<i64>().ok()? >= left - 2).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_can_be_stopped_right_after_it_was_changed() {
+    let (tmp, h) = setup();
+    let id = start(&h, "SLOW-ONE");
+    told(&tmp, "SLOW-ONE").await;
+    on(&h, |st| {
+        st.task_send(&json!({"id":id,"text":"모레로"}), &[])?;
+        st.task_send(&json!({"id":id,"stop":true}), &[])
+    });
+    let next = start(&h, "다음 일");
+    let report = heard(&h, 1).await;
+    assert_eq!((report.len(), &report[0]["workId"]), (1, &json!(next)));
+    assert_eq!(state(&h, &id), "stopped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn what_comes_while_the_foreman_is_busy_with_a_task_is_not_lost() {
     let (tmp, h) = setup();
     let id = start(&h, "HOLD");
@@ -524,10 +585,9 @@ async fn what_comes_while_the_foreman_is_busy_with_a_task_is_not_lost() {
     });
     work_ended(&h, &id, "첫째 결과");
     work_ended(&h, &id, "둘째 결과");
-    let first = chat_heard(&h, 1).await.remove(0);
-    assert_eq!(first["state"], "started");
-    let all = chat_heard(&h, 4).await;
-    assert_eq!(all[3]["state"], "done");
+    let all = chat_heard(&h, 3).await;
+    assert_eq!(all[0]["text"], "새로 했어요");
+    assert_eq!(all[2]["state"], "done");
     for words in ["주차되는 곳으로", "첫째 결과", "둘째 결과"] {
         told(&tmp, words).await;
     }

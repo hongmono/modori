@@ -75,6 +75,8 @@ for line in sys.stdin:
                 for u in [{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": line}}, {"sessionUpdate": "tool_call", "toolCallId": "t%d" % n, "title": "ls", "kind": "execute", "status": "in_progress"}, {"sessionUpdate": "tool_call_update", "toolCallId": "t%d" % n, "status": "completed"}]:
                     out({"method": "session/update", "params": {"sessionId": sid, "update": u}})
             end(v["id"], sid, "세 곳을 찾았어요")
+        elif '"earlier":' in task:
+            end(v["id"], sid, "새로 했어요")
         elif "SLOW-ONE" in task:
             waiting[sid] = v["id"]
         elif "HOLD" in task:
@@ -84,7 +86,10 @@ for line in sys.stdin:
         else:
             end(v["id"], sid, "다 했어요: " + task.strip()[:40])
     elif m == "session/cancel" and v["params"]["sessionId"] in waiting:
-        out({"id": waiting.pop(v["params"]["sessionId"]), "result": {"stopReason": "cancelled"}})
+        sid = v["params"]["sessionId"]
+        note({"cancelled": sid})
+        out({"method": "session/update", "params": {"sessionId": sid, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "하다 만 말"}}}})
+        out({"id": waiting.pop(sid), "result": {"stopReason": "cancelled"}})
     elif v.get("id") in waiting:
         id, sid = waiting.pop(v["id"])
         end(id, sid, "권한 " + v["result"]["outcome"].get("optionId", "none"))
