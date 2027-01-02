@@ -52,7 +52,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   final _inbox = ShareInbox();
   static const _desktop = MethodChannel('modori/desktop');
-  AppState? _macState;
+  AppState? _shown;
 
   /// The call covers the phone's screen. On the Mac it takes the place of the conversation.
   Route<void>? _callRoute;
@@ -89,12 +89,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!isMac) return;
     final s = readApp(context);
-    if (s == _macState) return;
-    _macState?.revealRoom = null;
-    _macState = s;
+    if (s == _shown) return;
+    _shown?.revealRoom = null;
+    _shown = s;
     s.revealRoom = _reveal;
+    if (!isMac) return;
     _desktop.setMethodCallHandler((call) async {
       if (!mounted) return false;
       if (call.method == 'fullScreen') {
@@ -277,8 +277,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       ..removeListener(_callChanged)
       ..notice = null;
     FocusManager.instance.removeEarlyKeyEventHandler(_key);
-    if (_macState != null) {
-      _macState!.revealRoom = null;
+    if (_shown != null) {
+      _shown!.revealRoom = null;
       _desktop.setMethodCallHandler(null);
       MacWindow.fullScreen.value = false;
     }

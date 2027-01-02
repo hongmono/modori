@@ -8,6 +8,7 @@ import 'package:modori/features/chat/presentation/mac_rooms.dart';
 import 'package:modori/features/navigation/presentation/channel_links.dart';
 import 'package:modori/features/navigation/presentation/sidebar.dart' show desktopChannels;
 import 'package:modori/features/navigation/presentation/channels_screen.dart';
+import 'package:modori/features/settings/presentation/settings.dart';
 
 import 'conversations_test.dart' show ReadHub;
 import 'support/fake_hub.dart';
@@ -168,6 +169,17 @@ void main() {
     expect(s.chat.roomId, 'english');
     await tapped('chat');
     expect(s.atHome, isTrue);
+    showSettings(t.element(find.byType(Scaffold).first));
+    await t.pumpAndSettle();
+    expect(find.byType(SettingsSheet), findsOneWidget);
+    await tapped('english');
+    expect(find.byType(SettingsSheet), findsNothing, reason: 'nothing may stay in front of the channel');
+    expect(s.chat.roomId, 'english');
+    await t.tap(find.byTooltip('메뉴'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('channel-english')), findsOneWidget);
+    await tapped('chat');
+    expect(find.byKey(const ValueKey('channel-english')), findsNothing);
   });
 
   testWidgets('command K and the number shortcut follow the extension', (t) async {

@@ -10,7 +10,8 @@
 //! Tried on 2026-12-29 with 30 questions whose answer was nowhere and 30 lines of
 //! small talk that the rules were not made with: Opus 5.6 and Sonnet 5.6 made up
 //! none, and one line of small talk was held back.
-use regex::Regex;
+use chrono::{Datelike, Local, NaiveDate};
+use regex::{Captures, Regex};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
@@ -49,6 +50,22 @@ static DATE: LazyLock<Regex> =
 static CLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2}):(\d{2})\b").unwrap());
 static MONTH_DAY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d{1,2})월\s*(\d{1,2})일").unwrap());
+/// A date as it is written: the whole of it, its month or its day alone.
+static WRITTEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?:(?<y1>\d{4})년\s*)?(?<m1>\d{1,2})월\s*(?<d1>\d{1,2})일",
+        r"|(?<y2>\d{4})-(?<m2>\d{2})-(?<d2>\d{2})",
+        r"|(?<m3>\d{1,2})/(?<d3>\d{1,2})\s*\([월화수목금토일]\)",
+        r"|(?<y4>\d{4})년(?:\s*(?<m4>\d{1,2})월)?",
+        r"|(?<m5>\d{1,2})월",
+        r"|(?:(?<from>\d{1,2})\s*[~-]\s*)?(?<d6>\d{1,2})일",
+    ))
+    .unwrap()
+});
+/// What makes a day alone a number of days, such as "3일 전" and "3일 걸려요".
+static COUNTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:간|째|치|씩|\s*(?:동안|정도|쯤|전(?:\W|에|까|부|이|$)|후|뒤|안에|안으|내로|내에|이내|만에|만이|남았|남은|남아|걸려|걸리|걸렸|걸릴|더|연속|내내))").unwrap()
+});
 static LISTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+[.)]\s*$").unwrap());
 static LIST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+[.)]\s+").unwrap());
 
@@ -79,8 +96,7 @@ pub struct Judged {
 }
 
 /// The numbers and weekdays of a text, with what follows from its dates.
-fn known(text: &str) -> HashSet<String> {
-    use chrono::{Datelike, Local, NaiveDate};
+fn known(text: &str, today: NaiveDate) -> HashSet<String> {
     let mut out: HashSet<String> = numbers(text).collect();
     out.extend(WEEKDAY.find_iter(text).map(|m| m.as_str().to_owned()));
     let hour = |h: &str| {
@@ -98,7 +114,6 @@ fn known(text: &str) -> HashSet<String> {
         out.extend(hour(part(4)));
     }
     out.extend(CLOCK.captures_iter(text).filter_map(|c| hour(&c[1])));
-    let today = Local::now().date_naive();
     for c in MONTH_DAY.captures_iter(text) {
         let (Ok(m), Ok(d)) = (c[1].parse(), c[2].parse()) else {
             continue;
@@ -111,23 +126,44 @@ fn known(text: &str) -> HashSet<String> {
     }
     out
 }
-fn weekday(day: chrono::NaiveDate) -> String {
-    use chrono::Datelike;
+fn weekday(day: NaiveDate) -> String {
     let name =
         ["월", "화", "수", "목", "금", "토", "일"][day.weekday().num_days_from_monday() as usize];
     format!("{name}요일")
 }
-/// Today and the days beside it, which everybody can work out. The time counts
-/// only for a sentence about now, or its numbers would vouch for others.
-fn clock() -> String {
-    let now = chrono::Local::now();
-    (-1..=1)
-        .map(|n| {
-            (now + chrono::Duration::days(n))
-                .format("%Y-%m-%d ")
-                .to_string()
-        })
+/// Today and the days beside it, which everybody can work out.
+fn beside(today: NaiveDate) -> Vec<NaiveDate> {
+    [today.pred_opt(), Some(today), today.succ_opt()]
+        .into_iter()
+        .flatten()
         .collect()
+}
+/// The text without the dates of these days. They need no source, and only as
+/// dates: on the 2nd the 3rd is known, but not a meeting at three.
+fn undated(text: &str, days: &[NaiveDate]) -> String {
+    WRITTEN
+        .replace_all(text, |c: &Captures| {
+            let whole = c.get(0).unwrap();
+            let part = |names: &[&str]| {
+                let found = names.iter().find_map(|n| c.name(n));
+                found.and_then(|m| m.as_str().parse::<u32>().ok())
+            };
+            let year = part(&["y1", "y2", "y4"]);
+            let month = part(&["m1", "m2", "m3", "m4", "m5"]);
+            let holds = |day: Option<u32>| {
+                days.iter().any(|x| {
+                    year.is_none_or(|y| x.year() as u32 == y)
+                        && month.is_none_or(|m| x.month() == m)
+                        && day.is_none_or(|d| x.day() == d)
+                })
+            };
+            let length = c.name("d6").is_some() && COUNTED.is_match(&text[whole.end()..]);
+            match !length && holds(part(&["d1", "d2", "d3", "d6"])) && holds(part(&["from"])) {
+                true => " ".into(),
+                false => whole.as_str().to_owned(),
+            }
+        })
+        .into_owned()
 }
 /// Without separators and leading zeros, so that 09 is 9 and 45,000 is 45000.
 fn numbers(text: &str) -> impl Iterator<Item = String> + '_ {
@@ -232,6 +268,9 @@ fn kind(raw: &str, end: bool) -> Option<(&str, &str)> {
 /// What of a reply the user may see. `end` is false while it is still written:
 /// then only sentences that are whole come back.
 pub fn judge(raw: &str, end: bool, sources: &Sources, mode: Mode) -> Judged {
+    judge_on(Local::now().date_naive(), raw, end, sources, mode)
+}
+fn judge_on(today: NaiveDate, raw: &str, end: bool, sources: &Sources, mode: Mode) -> Judged {
     let mut out = Judged {
         text: String::new(),
         look: false,
@@ -242,8 +281,9 @@ pub fn judge(raw: &str, end: bool, sources: &Sources, mode: Mode) -> Judged {
     };
     out.look = kind == "look" && mode == Mode::Answer;
     let strict = kind == "fact" && mode == Mode::Answer;
-    let now = clock();
-    let said = known(&format!("{now}{}", sources.said));
+    let days = beside(today);
+    let mut said = known(&sources.said, today);
+    said.extend(days.iter().copied().map(weekday));
     // Sentences without a source that wait for one that has it.
     let mut held = String::new();
     let mut sourced = false;
@@ -265,12 +305,15 @@ pub fn judge(raw: &str, end: bool, sources: &Sources, mode: Mode) -> Judged {
             .collect();
         let mut have = said.clone();
         if bare.contains("지금") {
-            have.extend(known(&chrono::Local::now().format("%H:%M").to_string()));
+            have.extend(known(&Local::now().format("%H:%M").to_string(), today));
         }
         for text in texts.iter().flatten() {
-            have.extend(known(text));
+            have.extend(known(text, today));
         }
-        let wanted = claims(&bare, strict || !ids.is_empty() || mode == Mode::Report);
+        let wanted = claims(
+            &undated(&bare, &days),
+            strict || !ids.is_empty() || mode == Mode::Report,
+        );
         let numbers = wanted.iter().all(|c| have.contains(c));
         let done = !DONE.is_match(&bare)
             || !ids.is_empty()
@@ -321,8 +364,18 @@ mod tests {
             did: false,
         }
     }
+    fn day(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+    fn answer_on(today: NaiveDate, raw: &str) -> Judged {
+        judge_on(today, raw, true, &sources(), Mode::Answer)
+    }
     fn answer(raw: &str) -> Judged {
-        judge(raw, true, &sources(), Mode::Answer)
+        answer_on(day("2026-12-29"), raw)
+    }
+    /// Every day of two years, so that no month, its end or a leap day is left out.
+    fn every_day() -> impl Iterator<Item = NaiveDate> {
+        day("2027-01-01").iter_days().take(731)
     }
     #[test]
     fn a_fact_needs_a_source_that_holds_its_numbers() {
@@ -339,6 +392,60 @@ mod tests {
             let v = answer(bad);
             assert_eq!((v.text.as_str(), v.look), (LOOK, true), "{bad}");
         }
+    }
+    #[test]
+    fn the_calendar_speaks_only_for_dates_on_every_day() {
+        for today in every_day() {
+            for bad in [
+                "fact\n치과는 3시예요. [m2]",
+                "look\n3시에 온 메일이 있어요.",
+                "talk\n회의는 5시예요.",
+                "fact\n보리는 9살이에요. [m2]",
+                "fact\n메일이 31개 왔어요. [m2]",
+                "fact\n값은 2,027원이에요. [m2]",
+                "fact\n1일 전에 왔어요. [m2]",
+                "fact\n28일 남았어요. [m2]",
+            ] {
+                let v = answer_on(today, bad);
+                assert!(v.look && v.text == LOOK, "{today} {bad} {v:?}");
+            }
+            for (n, name) in ["어제", "오늘", "내일"].into_iter().enumerate() {
+                let d = beside(today)[n];
+                let (y, m, date, week) = (d.year(), d.month(), d.day(), weekday(d));
+                for good in [
+                    format!("{name}은 {y}년 {m}월 {date}일 {week}이에요."),
+                    format!("{name}은 {m}월 {date}일이에요."),
+                    format!("{name}은 {date}일이에요."),
+                    format!("{name}은 {d}이에요."),
+                    format!("{name}은 {m}/{date}({})이에요.", &week[..3]),
+                    format!("{name}은 {y}년 {m}월이에요."),
+                ] {
+                    for kind in ["talk", "fact"] {
+                        let source = if kind == "fact" { " [said]" } else { "" };
+                        let v = answer_on(today, &format!("{kind}\n{good}{source}"));
+                        assert!(!v.failed && v.text == good, "{today} {good} {v:?}");
+                    }
+                }
+                // Right as a date, and still nothing for the hour behind it.
+                let v = answer_on(today, &format!("talk\n{m}월 {date}일 5시에 봐요."));
+                assert!(v.failed, "{today} {v:?}");
+            }
+        }
+    }
+    #[test]
+    fn a_date_is_known_as_a_whole() {
+        let on = |today: &str, text: &str| !answer_on(day(today), &format!("talk\n{text}")).failed;
+        assert!(on("2026-12-31", "내일은 2027년 1월 1일 금요일이에요."));
+        assert!(on("2027-01-01", "어제는 2026년 12월 31일이었어요."));
+        assert!(on("2027-02-28", "내일은 3월 1일이에요."));
+        assert!(on("2028-02-28", "내일은 2월 29일이에요."));
+        assert!(on("2027-01-02", "1월 2~3일은 주말이에요."));
+        assert!(!on("2026-12-31", "12월 1일이에요."));
+        assert!(!on("2027-01-01", "2027년 12월 31일이에요."));
+        assert!(!on("2028-02-28", "3월 1일이에요."));
+        assert!(!on("2027-01-02", "1월 2~9일이에요."));
+        // What a source holds counts as before, also on the same numbers.
+        assert!(!answer_on(day("2027-01-02"), "fact\n치과는 3시예요. [m1]").failed);
     }
     #[test]
     fn dates_of_the_machine_are_read_as_people_say_them() {
@@ -361,11 +468,8 @@ mod tests {
             "talk\n메일은 제가 보냈어요.",
             "talk\n목요일에 만나기로 하셨죠.",
         ] {
-            // Yesterday, today and tomorrow are known, so the weekday may be one of them.
-            if bad.contains("목요일") && known(&clock()).contains("목요일") {
-                continue;
-            }
-            assert!(answer(bad).failed, "{bad}");
+            // Yesterday, today and tomorrow are known, and on this Saturday none is a Thursday.
+            assert!(answer_on(day("2027-01-02"), bad).failed, "{bad}");
         }
         let v = judge(
             "talk\n저장했어요.",

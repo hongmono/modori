@@ -113,7 +113,7 @@ class _HtmlHub extends _ReadHub implements HtmlApi {
   final loads = <int>[];
   _HtmlHub() {
     rooms['rooms'].removeWhere((r) => r['forum'] == 'recipe');
-    rooms['rooms'].add({'id': 'recipe', 'title': 'HTML', 'tags': [], 'readSeq': 0, 'unreadCount': 1, 'lastReply': 9});
+    rooms['rooms'].add(<String, dynamic>{'id': 'recipe', 'title': 'HTML', 'tags': [], 'readSeq': 0, 'unreadCount': 1, 'lastReply': 9});
     final room = doc('recipe');
     room.addAll({
       'kind': 'html',
@@ -492,6 +492,62 @@ void main() {
     expect(disposals, 2);
     expect(tester.takeException(), isNull);
   }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
+  for (final size in [const Size(410, 920), const Size(880, 900)]) {
+    testWidgets('an HTML channel also reads what arrives while it is on the screen, at $size', (tester) async {
+      final hub = _HtmlHub();
+      hub.rooms['pages']['recipe'] = <String, dynamic>{'messages': <dynamic>[]};
+      final messenger = tester.binding.defaultBinaryMessenger;
+      late MethodChannel channel;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+        if (call.method == 'create') {
+          channel = MethodChannel('modori/html/${call.arguments['id']}');
+          messenger.setMockMethodCallHandler(channel, (_) async => null);
+          return 1;
+        }
+        if (call.method == 'resize') return {'width': call.arguments['width'], 'height': call.arguments['height']};
+        return null;
+      });
+      Future<void> emit(String method, [Json? args]) async {
+        final bytes = channel.codec.encodeMethodCall(MethodCall(method, args == null ? null : jsonEncode(args)));
+        await messenger.handlePlatformMessage(channel.name, bytes, (_) {});
+        await tester.pump();
+      }
+
+      final s = await pumpApp(tester, size, hub: hub);
+      addTearDown(s.dispose);
+      s.chat.openRoom('recipe');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      await emit('ready');
+      await emit('request', {'version': 1, 'id': 0, 'op': 'drawn'});
+      await tester.pumpAndSettle();
+      expect(hub.reads.last, ('recipe', 9));
+
+      Future<void> arrives(int seq) async {
+        hub.addReply('recipe', seq);
+        await s.chat.syncChat(chatOnly: true);
+        await tester.pumpAndSettle();
+      }
+
+      await arrives(10);
+      expect(hub.reads.last, ('recipe', 10));
+      expect(s.chat.channelUnreadCount('recipe'), 0);
+
+      // Nobody looks at it while the app is in the background or another channel is open.
+      s.setActive(false);
+      await arrives(11);
+      expect(s.chat.channelUnreadCount('recipe'), 1);
+      s.setActive(true);
+      await tester.pumpAndSettle();
+      expect(s.chat.channelUnreadCount('recipe'), 0);
+      s.chat.openRoom('chat', conversation: true);
+      await tester.pumpAndSettle();
+      await arrives(12);
+      expect(s.chat.channelUnreadCount('recipe'), 1);
+      expect(hub.reads.last, isNot(('recipe', 12)));
+    }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}));
+  }
 
   test('HTML downloads are bounded UTF-8, versioned, never follow redirects', () async {
     for (final status in [200, 302, 413]) {
